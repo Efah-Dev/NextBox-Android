@@ -152,7 +152,7 @@ private fun ColumnScope.AutoSelectPage() {
             }
         }
     }
-    Note(T("使用「测延迟」中的测试地址，结果同步到节点列表。"))
+    Note(T("使用「测延迟」中的测试地址，结果同步到节点列表。测试地址打不开时，先用备用地址再试一次，都不通才换节点。判定超时不会短于测速的超时时间。"))
     if (dialog) {
         ChoiceDialog(T("判定超时"), listOf(2000, 3000, 5000, 8000).map { it to T("%d 秒", it / 1000) }, timeout, { dialog = false }) {
             dialog = false
@@ -163,9 +163,12 @@ private fun ColumnScope.AutoSelectPage() {
 
 // ---------------------------------------------------------------- latency test
 
+private const val CLOUDFLARE_TEST_URL = "https://cp.cloudflare.com/generate_204"
+
 private val testUrls = listOf(
+    "gstatic" to "https://www.gstatic.com/generate_204",
     "Google" to "https://www.google.com/generate_204",
-    "Cloudflare" to "https://cp.cloudflare.com/generate_204",
+    "Cloudflare" to CLOUDFLARE_TEST_URL,
 )
 
 private fun testUrlLabel(url: String): String = testUrls.firstOrNull { it.second == url }?.first ?: url.removePrefix("https://").removePrefix("http://")
@@ -240,8 +243,18 @@ private fun TestUrlDialog(current: String, onDismiss: () -> Unit, onConfirm: (St
                     ) {
                         RadioButton(selected = choice == name, onClick = { choice = name })
                         Column {
-                            Text(if (name == "custom") T("自定义") else name, style = NbType.body, color = c.text)
+                            Text(
+                                when (name) {
+                                    "custom" -> T("自定义")
+                                    "gstatic" -> T("gstatic（推荐）")
+                                    else -> name
+                                },
+                                style = NbType.body, color = c.text,
+                            )
                             if (url.isNotEmpty()) Text(url, style = NbType.small, color = c.muted)
+                            if (url == CLOUDFLARE_TEST_URL) {
+                                Text(T("经 Cloudflare 中转的节点（Workers、优选 IP）打不开 Cloudflare 自己的网站，用这个地址会测不通"), style = NbType.small, color = c.mid)
+                            }
                         }
                     }
                 }

@@ -33,13 +33,16 @@ data class NbColors(
     val accentSoft: Color,
     val accentInk: Color,
     val accentStrong: Color,
+    /** The second theme colour (two-colour themes); with one colour, a blend of the first that the background glow used before. */
+    val accent2: Color,
+    val duo: Boolean,
     val good: Color,
     val mid: Color,
     val slow: Color,
     val bad: Color,
 )
 
-private fun tokens(dark: Boolean, accent: Color): NbColors = if (!dark) {
+private fun tokens(dark: Boolean, accent: Color, second: Color?): NbColors = if (!dark) {
     NbColors(
         dark = false,
         bg = Color(0xFFF6F3F8),
@@ -52,6 +55,8 @@ private fun tokens(dark: Boolean, accent: Color): NbColors = if (!dark) {
         accentSoft = lerp(accent, Color.White, 0.84f),
         accentInk = lerp(accent, Color.Black, 0.45f),
         accentStrong = lerp(accent, Color.Black, 0.3f),
+        accent2 = second ?: lerp(accent, Color(0xFF7C9BFF), 0.7f),
+        duo = second != null,
         good = Color(0xFF0F7A43),
         mid = Color(0xFF8A6100),
         slow = Color(0xFFB3470A),
@@ -70,6 +75,8 @@ private fun tokens(dark: Boolean, accent: Color): NbColors = if (!dark) {
         accentSoft = lerp(accent, Color(0xFF1B2230), 0.78f),
         accentInk = lerp(accent, Color.White, 0.45f),
         accentStrong = lerp(accent, Color.Black, 0.2f),
+        accent2 = second ?: lerp(accent, Color(0xFF7C9BFF), 0.7f),
+        duo = second != null,
         good = Color(0xFF4ADE80),
         mid = Color(0xFFF5C451),
         slow = Color(0xFFFB923C),
@@ -77,7 +84,7 @@ private fun tokens(dark: Boolean, accent: Color): NbColors = if (!dark) {
     )
 }
 
-val LocalNb = staticCompositionLocalOf { tokens(false, Color(0xFFF472B6)) }
+val LocalNb = staticCompositionLocalOf { tokens(false, Color(0xFFF472B6), null) }
 
 object Nb {
     val c: NbColors
@@ -93,14 +100,15 @@ fun parseHex(hex: String?, fallback: Color = Color(0xFFF472B6)): Color = try {
 
 /** theme: "auto" | "light" | "dark" (shared with the Windows settings). */
 @Composable
-fun NextBoxTheme(theme: String, accentHex: String, content: @Composable () -> Unit) {
+fun NextBoxTheme(theme: String, accentHex: String, accent2Hex: String? = null, content: @Composable () -> Unit) {
     val dark = when (theme) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
     val accent by animateColorAsState(parseHex(accentHex), tween(400), label = "accent")
-    val nb = tokens(dark, accent)
+    val second by animateColorAsState(accent2Hex?.let { parseHex(it) } ?: lerp(accent, Color(0xFF7C9BFF), 0.7f), tween(400), label = "accent2")
+    val nb = tokens(dark, accent, if (accent2Hex != null) second else null)
     val scheme = if (dark) {
         darkColorScheme(
             primary = nb.accent,

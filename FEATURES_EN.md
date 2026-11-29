@@ -16,10 +16,10 @@
 - **Clash conversion**: the groups of a subscription become policy groups, its rules become rule sets (one per target), its DNS settings DNS overrides; you tick what to take the first time (rules are off by default), and it follows every update. *Groups and rules of the subscription* in the group menu (long-press a group) chooses again
 - **Subscription DNS**: when a subscription names its provider's own DNS servers, the import offers them; they are used only for that subscription's nodes. Switch them per subscription in *Settings → Advanced → DNS → Subscription DNS*
 - **Import**: QR codes, the clipboard, share links opened from other apps (confirmed first); `clash://` and `sing-box://` links too
-- **Nodes**: form or JSON editing, search, multi-select delete, test and copying share links, QR sharing; remove duplicates; flags before node names, protocol and server address below them; long-press and drag to reorder, or sort by default order, latency, name, protocol or region (the subscription card switches the direction); long-press the add button to test the nodes listed; in multi-select mode, long-press and drag to tick several at once; tapping the current node on Home opens its group; long-press a group for its menu, or long-press and drag it to reorder the groups
+- **Nodes**: form or JSON editing, search, multi-select delete, test and copying share links, QR sharing; remove duplicates; flags before node names, protocol and server address below them; long-press and drag to reorder, or sort by default order, latency, name, protocol or region (the subscription card switches the direction); long-press the add button to test the nodes listed; in multi-select mode, long-press and drag to tick several at once; tapping the current node on Home opens its group; tap the title to switch groups: the list shows node counts, usage and last updates; long-press a group for its menu, or hold and drag it to reorder the groups
 - **Chain proxies**: 2 to 8 nodes in turn; or long-press a node and pick *Connect through other nodes*
 - **Latency tests**: by URL (the default for new installs) or TCP, the same setting as in the Windows app; UDP protocols and chains always use the URL test. After testing a whole group the nodes go back to the order of the subscription, keep their order or are sorted by latency, asked once on the first test and changed later in *Settings → Test*
-- **Automatic node choice** (optional): if the selected node does not answer when connecting, the fastest working node of its group is used
+- **Automatic node choice** (optional): if the selected node does not answer when connecting, the fastest working node of its group is used; when the test URL does not open, a fallback URL is tried first, so a working node is not switched away from
 
 ### Routing
 
@@ -34,7 +34,7 @@
 
 ### Everyday use
 
-- **Home page**: one screen, no scrolling; once connected, the status shows the exit IP (masked, tap to show), country, network (ASN) and latency; the result is kept, so coming back does not check again
+- **Home page**: one screen, no scrolling; once connected, the status shows the exit IP (masked, tap to show), country, network (ASN) and latency; the result is kept, so coming back does not check again; yellow means the node works but the test URL does not open, red that the node does not answer (tap for the reason)
 - **Swipe** between Home, Nodes, Usage, Activity and Settings
 - **DNS overrides**: chosen domains answered by another DNS server, or given fixed IPs
 - **Notification**: live speed, session / today / month usage; disconnect, switch nodes or the bypass from it
@@ -42,7 +42,7 @@
 - **Usage**: today, this month (billing day of your choice), the last 30 days, and per node
 - **Activity**: live connections (with the matched rule and exit node) and the core log; tap a connection to add its site or app to a rule; copy the whole log at once
 - **Modes**: VPN, or proxy only (local HTTP + SOCKS5 port)
-- **Appearance**: light / dark / system, custom accent colour; glass effect (can be turned off); can be hidden from the recent apps
+- **Appearance**: light / dark / system, custom accent colour or a two-colour theme; glass effect (can be turned off); can be hidden from the recent apps
 - **Backups**: shared with the Windows app; nodes and subscriptions, routing rules, appearance and other settings each optional; local settings such as ports and TUN stay as they are
 - **Updates**: check in *About*, or turn on the automatic check (off by default)
 - **Languages**: Simplified Chinese, Traditional Chinese, English

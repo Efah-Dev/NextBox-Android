@@ -184,12 +184,17 @@ func measureRTT(ctx context.Context, proxy *url.URL, testURL string, timeout tim
 		}
 		return nil
 	}
-	if err := get(); err != nil {
-		return -1, simplify(err)
-	}
+	// the node works when the first request is answered in time; should only
+	// the second one fail, the first one's time stands in for it (as
+	// geo.Measure on both systems)
 	start := time.Now()
 	if err := get(); err != nil {
 		return -1, simplify(err)
+	}
+	first := time.Since(start)
+	start = time.Now()
+	if err := get(); err != nil {
+		return max(1, int(first.Milliseconds())), nil
 	}
 	return max(1, int(time.Since(start).Milliseconds())), nil
 }

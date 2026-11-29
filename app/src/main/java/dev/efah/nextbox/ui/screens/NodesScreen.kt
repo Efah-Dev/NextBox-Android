@@ -1,5 +1,6 @@
 package dev.efah.nextbox.ui.screens
 
+import dev.efah.nextbox.ui.LeaveWhenEmpty
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
@@ -32,7 +33,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -61,11 +62,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.Group
@@ -74,7 +70,6 @@ import dev.efah.nextbox.data.protocolName
 import dev.efah.nextbox.data.Repo
 import dev.efah.nextbox.ui.BarIcon
 import dev.efah.nextbox.ui.BtnKind
-import dev.efah.nextbox.ui.Chip
 import dev.efah.nextbox.ui.ChoiceOption
 import dev.efah.nextbox.ui.ChoiceSheet
 import dev.efah.nextbox.ui.dragRow
@@ -152,6 +147,10 @@ fun NodesScreen(
     val policies by Repo.policies.collectAsState()
     val runningNode by dev.efah.nextbox.bg.Box.runningNode.collectAsState()
     var showPolicies by remember { mutableStateOf(false) }
+    // 多选 of the policy groups (分组代理 tab): test or delete several
+    val policySel = dev.efah.nextbox.ui.rememberSelection<Long>()
+    policySel.LeaveWhenEmpty(policies.size)
+    if (!showPolicies && policySel.active) policySel.stop()
     LaunchedEffect(Unit) { Repo.loadPolicies() }
     LaunchedEffect(state.selectedPolicy, runningNode) { if (showPolicies) Repo.loadPolicies() }
     if (policies.isEmpty()) showPolicies = false
@@ -167,13 +166,10 @@ fun NodesScreen(
     val dragPick = rememberDragSelectState()
     // what a reveal (NodesReveal) lights up for a moment: a node id, or "p" + a policy group id
     var flash by remember { mutableStateOf<Any?>(null) }
-    // the group chips: long press and drag to reorder them
-    val chipDrag = rememberDragState()
-    val chipList = rememberLazyListState()
-    var arrangedGroups by remember { mutableStateOf<List<Group>?>(null) }
-    val groups = arrangedGroups ?: state.groups
+    // the group list, opened from the title (GroupSheet.kt)
+    var groupSheet by remember { mutableStateOf(false) }
     // picking several nodes: sideways moves are ours, not a swipe to the next page
-    val busy = picked != null || drag.key != null || chipDrag.key != null
+    val busy = picked != null || drag.key != null || policySel.active
     LaunchedEffect(busy) { dev.efah.nextbox.ui.PageSwipe.blocked = busy }
     DisposableEffect(Unit) { onDispose { dev.efah.nextbox.ui.PageSwipe.blocked = false } }
 
@@ -269,17 +265,18 @@ fun NodesScreen(
         header = {
             val sel = picked
             if (sel != null) {
-                TopBar(T("已选 %d 个", sel.size), leading = { BarIcon(NbIcons.Close, T("退出多选"), { picked = null }) }) {
+                val all = sel.size == shown.size && shown.isNotEmpty()
+                dev.efah.nextbox.ui.SelectionTopBar(sel.size, all, { picked = if (all) emptySet() else shown.map { it.id }.toSet() }, { picked = null }) {
                     if (sel.isNotEmpty()) BarIcon(NbIcons.Link, T("复制分享链接"), { copyLinks(sel) })
-                    val all = sel.size == shown.size && shown.isNotEmpty()
-                    Text(
-                        if (all) T("取消全选") else T("全选"), color = c.accentInk, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(10.dp))
-                            .clickable { picked = if (all) emptySet() else shown.map { it.id }.toSet() }.padding(horizontal = 10.dp, vertical = 8.dp),
-                    )
                 }
+            } else if (policySel.active) {
+                val ids = policies.map { it.id }
+                dev.efah.nextbox.ui.SelectionTopBar(policySel.count, policySel.all(ids), { policySel.toggleAll(ids) }, { policySel.stop() })
             } else {
-                TopBar(T("节点")) {
+                TopBar(
+                    if (showPolicies) T("分组代理") else group?.displayName ?: T("节点"),
+                    onTitleClick = { groupSheet = true },
+                ) {
                     if (testing.isNotEmpty()) {
                         BarIcon(NbIcons.Close, T("停止测速"), { Repo.cancelTest() })
                     } else {
@@ -308,74 +305,25 @@ fun NodesScreen(
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                 )
             }
-            LazyRow(
-                state = chipList,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                // scrolling the chips past their end does not turn the page:
-                // only a swipe elsewhere does
-                modifier = Modifier.padding(bottom = 12.dp).nestedScroll(keepScroll),
-            ) {
-                if (policies.isNotEmpty()) {
-                    item(key = "policies") {
-                        Chip(T("分组代理"), showPolicies, onClick = {
-                            picked = null
-                            query = null
-                            showPolicies = true
-                            scope.launch { Repo.loadPolicies() }
-                        })
-                    }
-                }
-                items(groups, key = { it.id }) { g ->
-                    var chipMenu by remember { mutableStateOf(false) }
-                    // held still and released, a long press opens the group's menu;
-                    // held and moved, it drags the chip to another place
-                    val openMenu = {
-                        picked = null
-                        if (g.id != state.currentGroupId) scope.launch { Repo.selectGroup(g.id) }
-                        chipMenu = true
-                    }
-                    val canDragChips = groups.size > 1
-                    Box(
-                        Modifier.animateItem(placementSpec = if (chipDrag.key != null) null else androidx.compose.animation.core.spring())
-                            .dragRow(chipDrag, g.id, horizontal = true, shape = RoundedCornerShape(18.dp))
-                            .longPressDrag(
-                                chipDrag, chipList, g.id, groups.map { it.id }, gap = 8.dp, enabled = canDragChips,
-                                onMove = { from, to -> arrangedGroups = groups.toMutableList().also { it.add(to, it.removeAt(from)) } },
-                                onDrop = {
-                                    val ids = arrangedGroups?.map { it.id }
-                                    if (ids != null && ids != state.groups.map { it.id }) {
-                                        scope.launch {
-                                            Repo.reorderGroups(ids).onFailure { toast.error(it.message ?: T("保存失败")) }
-                                            arrangedGroups = null
-                                        }
-                                    } else {
-                                        arrangedGroups = null
-                                    }
-                                },
-                                onHold = openMenu,
-                                horizontal = true,
-                            ),
-                    ) {
-                        Chip(g.displayName, g.id == state.currentGroupId && !showPolicies, onClick = {
-                            picked = null
-                            showPolicies = false
-                            scope.launch { Repo.selectGroup(g.id) }
-                        }, onLongClick = if (canDragChips) null else openMenu)
-                        NbMenu(chipMenu, { chipMenu = false }, offset = DpOffset(0.dp, 6.dp)) {
-                            if (g.default) {
-                                NbMenuItem(T("测速这个分组"), NbIcons.Bolt, { chipMenu = false; groupAction(g, "test") })
-                            } else {
-                                GroupMenuItems(g, { chipMenu = false }) { groupAction(g, it) }
-                            }
-                        }
-                    }
-                }
-            }
         },
         floating = { backdrop ->
             val sel = picked
-            if (sel != null) {
+            if (policySel.active) {
+                val ids = policySel.picked.orEmpty()
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = LocalBottomInset.current + 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NbButton(T("测速"), {
+                        Repo.testLatency(policies.filter { it.id in ids }.flatMap { p -> p.nodes.map { it.id } }.distinct())
+                    }, Modifier.weight(1f), kind = BtnKind.Secondary, enabled = ids.isNotEmpty(), icon = NbIcons.Bolt)
+                    NbButton(
+                        if (ids.isEmpty()) T("删除") else T("删除 %d 个", ids.size), { dialog = "delete-policies" },
+                        Modifier.weight(1f), kind = BtnKind.Danger, enabled = ids.isNotEmpty(), icon = NbIcons.Trash,
+                    )
+                }
+            } else if (sel != null) {
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, bottom = LocalBottomInset.current + 8.dp),
@@ -436,6 +384,19 @@ fun NodesScreen(
             }
         },
     ) { pad ->
+        // another group (or 分组代理): the list comes in from the side of the
+        // group's place in the group list, as on Windows
+        val swap = remember { androidx.compose.animation.core.Animatable(0f) }
+        val sideKey: Any = if (showPolicies) "policies" else state.currentGroupId
+        var lastKey by remember { mutableStateOf(sideKey) }
+        LaunchedEffect(sideKey) {
+            if (sideKey == lastKey) return@LaunchedEffect
+            val keys: List<Any> = state.groups.map { it.id } + "policies"
+            val dir = if (keys.indexOf(sideKey) >= keys.indexOf(lastKey)) 1f else -1f
+            lastKey = sideKey
+            swap.snapTo(dir)
+            swap.animateTo(0f, tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+        }
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(
@@ -443,7 +404,12 @@ fun NodesScreen(
                 top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 72.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxSize().dragSelect(
+            modifier = Modifier.fillMaxSize()
+                .graphicsLayer {
+                    translationX = swap.value * 40.dp.toPx()
+                    alpha = 1f - kotlin.math.abs(swap.value)
+                }
+                .dragSelect(
                 dragPick, list, shown.map { it.id }, picked.orEmpty(), enabled = picked != null,
             ) { picked = it },
         ) {
@@ -454,8 +420,10 @@ fun NodesScreen(
                     Box(Modifier.border(2.dp, lit, RoundedCornerShape(20.dp))) {
                     PolicyUseCard(
                         p, used, if (used) runningNode else 0L,
+                        picking = policySel.active, picked = policySel.has(p.id),
+                        onLongPress = { if (!policySel.active) policySel.start(p.id) },
                         onUse = {
-                            scope.launch {
+                            if (policySel.active) policySel.toggle(p.id) else scope.launch {
                                 Repo.usePolicy(if (used) 0L else p.id)
                                     .onSuccess { toast.ok(if (used) T("已改回单个节点") else T("已改用分组代理“%s”", p.name)) }
                                     .onFailure { toast.error(it.message ?: T("切换失败")) }
@@ -571,6 +539,36 @@ fun NodesScreen(
         }
     }
 
+    if (groupSheet) {
+        GroupSheet(
+            state.groups, state.currentGroupId, showPolicies, policies, state.selectedPolicy,
+            onPick = { g ->
+                groupSheet = false
+                picked = null
+                showPolicies = false
+                scope.launch { Repo.selectGroup(g.id) }
+            },
+            onPolicies = {
+                groupSheet = false
+                picked = null
+                query = null
+                showPolicies = true
+                scope.launch { Repo.loadPolicies() }
+            },
+            onNewGroup = { groupSheet = false; dialog = "group" },
+            onAction = { g, action ->
+                groupSheet = false
+                picked = null
+                scope.launch {
+                    if (g.id != state.currentGroupId) Repo.selectGroup(g.id)
+                    // the page's list may still be the group switched away from
+                    if (action == "test") testGroup(Repo.allProfiles().filter { it.groupId == g.id }.map { it.id }) else groupAction(g, action)
+                }
+            },
+            onDismiss = { groupSheet = false },
+        )
+    }
+
     if (sheet) {
         NbSheet({ sheet = false }) {
             Text(T("添加"), style = NbType.big, color = c.text, modifier = Modifier.padding(bottom = 12.dp))
@@ -627,6 +625,25 @@ fun NodesScreen(
         ) { name, url ->
             dialog = null
             Repo.addInBackground(name, url)
+        }
+        "delete-policies" -> {
+            val ids = policySel.picked.orEmpty()
+            dev.efah.nextbox.ui.NbAlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text(T("删除分组代理")) },
+                text = { Text(T("确定删除选中的 %d 个分组代理吗？用到它们的规则会改走当前节点。", ids.size)) },
+                confirmButton = {
+                    NbButton(T("删除"), {
+                        dialog = null
+                        scope.launch {
+                            for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) }
+                            // still picking among the rest; none left: done
+                            if (Repo.policies.value.isEmpty()) policySel.stop() else policySel.start()
+                        }
+                    }, kind = BtnKind.Danger)
+                },
+                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+            )
         }
         "group" -> TwoFieldDialog(
             title = T("新建分组"), first = T("分组名称"), second = null, initialFirst = "", initialSecond = "",
@@ -695,7 +712,7 @@ fun NodesScreen(
 
 /** The menu items of a group (not the default one): on the ⋮ menu, a long press on its card or its chip. */
 @Composable
-private fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> Unit) {
+internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> Unit) {
     fun act(a: String) { close(); onAction(a) }
     if (g.isSubscription) NbMenuItem(T("更新订阅"), NbIcons.Refresh, { act("update") })
     NbMenuItem(if (g.isSubscription) T("编辑订阅") else T("编辑分组"), NbIcons.Edit, { act("edit-group") })
@@ -734,7 +751,7 @@ private fun SubscriptionCard(g: Group, count: Int, updating: Boolean, onRefresh:
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(T("%s · %d 个节点", g.name, count), style = NbType.bodyBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(T("%d 个节点", count), style = NbType.bodyBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(if (updating) T("节点正在更新，请等待……") else fmtAgo(g.updatedAt), style = NbType.small, color = if (updating) c.accentInk else c.muted)
                 }
                 // once a sort was chosen (排列方式), its direction is one tap away
@@ -824,16 +841,7 @@ private fun NodeRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // multi-select: the tick box slides in on the left
-        androidx.compose.animation.AnimatedVisibility(picked != null, enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start), exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start)) {
-            val on = picked == true
-            Box(
-                Modifier.padding(end = 12.dp).size(22.dp).clip(CircleShape).background(if (on) c.accentStrong else Color.Transparent)
-                    .border(1.5.dp, if (on) c.accentStrong else c.muted, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (on) Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp))
-            }
-        }
+        dev.efah.nextbox.ui.SelectTick(picked != null, picked == true)
         Column(Modifier.weight(1f)) {
             dev.efah.nextbox.ui.FlagText(
                 p.label, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -930,13 +938,4 @@ fun TwoFieldDialog(
 
 fun copyToClipboard(text: String) {
     dev.efah.nextbox.App.clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NextBox", text))
-}
-
-/**
- * Takes the sideways scroll a row leaves over at its ends, so that it does not
- * reach the pager and turn the page.
- */
-private val keepScroll = object : NestedScrollConnection {
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = Offset(available.x, 0f)
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = Velocity(available.x, 0f)
 }

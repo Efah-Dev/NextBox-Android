@@ -335,7 +335,9 @@ object Repo {
 
     private val _exit = MutableStateFlow<ExitState?>(null)
     val exit: StateFlow<ExitState?> = _exit.asStateFlow()
-    private val exitLock = kotlinx.coroutines.sync.Mutex()
+    // the node and connection pairs being checked: one check each, while a
+    // check of a node switched away from never holds up the new node's
+    private val exitRunning = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Long, Long>>()
 
     /** Milliseconds until the result for this node and connection is due again; 0 = now. */
     fun exitDueIn(nodeId: Long, session: Long): Long {
@@ -344,17 +346,33 @@ object Repo {
         return (e.at + e.validFor - System.currentTimeMillis()).coerceAtLeast(0)
     }
 
-    /** Checks again when the result is due (or [force]); one check at a time. */
+    /**
+     * Checks again when the result is due (or [force]). When the node does
+     * not answer, once more 3 seconds later before that is shown: right after
+     * connecting or switching, the first request (no DNS cache, new
+     * handshakes) is the slowest.
+     */
     suspend fun refreshExit(nodeId: Long, session: Long, force: Boolean = false) {
-        exitLock.lock()
+        val key = nodeId to session
+        if (!exitRunning.add(key)) return
+        fun mine() = _exit.value.let { it == null || (it.nodeId == nodeId && it.session == session) }
         try {
             if (!force && exitDueIn(nodeId, session) > 0) return
             val prev = _exit.value?.takeIf { it.nodeId == nodeId && it.session == session }
             _exit.value = ExitState(nodeId, session, prev?.info, checking = true, at = prev?.at ?: 0)
-            val info = checkExit().getOrElse { ExitInfo(latency = -1, error = it.message ?: T("检测失败")) }
-            _exit.value = ExitState(nodeId, session, info, checking = false, at = System.currentTimeMillis())
+            val check = suspend { checkExit().getOrElse { ExitInfo(latency = -1, error = it.message ?: T("检测失败")) } }
+            var info = check()
+            if (!info.nodeWorks && mine()) {
+                kotlinx.coroutines.delay(3000)
+                if (mine()) info = check()
+            }
+            if (info.error.isNotEmpty() || info.testError.isNotEmpty()) {
+                dev.efah.nextbox.bg.DebugLog.note("exit check: " + info.log.ifEmpty { info.error })
+            }
+            // a node or connection that took over meanwhile shows its own
+            if (mine()) _exit.value = ExitState(nodeId, session, info, checking = false, at = System.currentTimeMillis())
         } finally {
-            exitLock.unlock()
+            exitRunning.remove(key)
         }
     }
 

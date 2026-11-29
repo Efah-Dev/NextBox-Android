@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"nextbox/internal/config"
 	"nextbox/internal/geo"
 	"nextbox/internal/i18n"
 )
@@ -31,9 +32,9 @@ var probe struct {
 	secret string
 }
 
-// probeInbound is a mixed inbound on a free loopback port, with a new
-// password each time the config is built.
-func probeInbound() map[string]any {
+// newProbe picks a free loopback port and a new password for the exit
+// check's inbound (config.TagProbe), each time the config is built.
+func newProbe() *config.Probe {
 	port := 0
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		port = l.Addr().(*net.TCPAddr).Port
@@ -45,10 +46,7 @@ func probeInbound() map[string]any {
 	probe.port, probe.secret = port, hex.EncodeToString(b)
 	secret := probe.secret
 	probe.Unlock()
-	return map[string]any{
-		"type": "mixed", "tag": "probe-in", "listen": "127.0.0.1", "listen_port": port,
-		"users": []any{map[string]any{"username": probeUser, "password": secret}},
-	}
+	return &config.Probe{Port: port, User: probeUser, Password: secret}
 }
 
 type exitInfo struct {
@@ -58,10 +56,19 @@ type exitInfo struct {
 	Org     string `json:"org,omitempty"`
 	Latency int    `json:"latency"` // ms; -1 failed
 	Error   string `json:"error,omitempty"`
-	// Failed is the request that failed: geo.ProbeStepTest (the test URL)
-	// or geo.ProbeStepTrace (Cloudflare).
+	// Failed is the request that failed: geo.ProbeStepTest (no test URL
+	// answered: the node is down) or geo.ProbeStepTrace (where it leaves).
 	Failed string `json:"failed,omitempty"`
+	// TestError is set when the test URL did not answer through the node
+	// but the fallback test URL did: the node works, the test URL does not.
+	TestError string `json:"testError,omitempty"`
+	// Log tells what was asked and how it went, for the debug log.
+	Log string `json:"log,omitempty"`
 }
+
+// FallbackTestURL is the test URL asked before a node counts as down when
+// testURL does not answer through it (see geo.FallbackTestURL).
+func FallbackTestURL(testURL string) string { return geo.FallbackTestURL(testURL) }
 
 // CheckExit measures a request through the running core and asks where it
 // leaves (JSON exitInfo). It takes a few seconds; call it off the main thread.
@@ -79,18 +86,25 @@ func CheckExit() (string, error) {
 	set := s.Settings()
 	proxy := &url.URL{Scheme: "http", User: url.UserPassword(probeUser, secret), Host: "127.0.0.1:" + strconv.Itoa(port)}
 	timeout := time.Duration(max(set.TestTimeout, 3000)) * time.Millisecond
-	// two requests to the test URL, the trace and its fallback, then the ASN
-	ctx, cancel := context.WithTimeout(context.Background(), 4*timeout+5*time.Second)
+	// the test URL and its fallback (two requests each), the location (up
+	// to three services), then the ASN
+	ctx, cancel := context.WithTimeout(context.Background(), 8*timeout+5*time.Second)
 	defer cancel()
-	ms, loc, err := geo.ProbeExit(ctx, proxy, set.TestURL, timeout)
-	e := exitInfo{Latency: ms, IP: loc.IP, Country: loc.Country}
+	r, err := geo.ProbeExit(ctx, proxy, set.TestURL, timeout)
+	e := exitInfo{Latency: r.MS, IP: r.IP, Country: r.Country, Log: r.Log}
+	if r.TestErr != nil {
+		e.TestError = r.TestErr.Error()
+	}
 	if err != nil {
 		e.Latency, e.Error, e.Failed = -1, err.Error(), geo.ProbeStepTest
 		var pe *geo.ProbeError
 		if errors.As(err, &pe) {
 			e.Failed = pe.Step
+			if pe.Step == geo.ProbeStepTrace {
+				e.Latency = r.MS // the node works, only the location is unknown
+			}
 		}
-	} else if n, err := cachedNetwork(ctx, proxy, loc.IP, timeout); err == nil {
+	} else if n, err := cachedNetwork(ctx, proxy, r.IP, timeout); err == nil {
 		e.ASN, e.Org = n.ASN, n.Org
 	}
 	b, err := json.Marshal(e)

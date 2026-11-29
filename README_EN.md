@@ -30,39 +30,29 @@ the same rules route the same way on your phone and your PC, and encrypted backu
 
 > NextBox is an independent project, not affiliated with or endorsed by SagerNet / sing-box or MatsuriDayo / nekoray.
 
-## What's new in 2.3.2
+## What's new in 2.3.3
 
 **New**
 
-- The last routing step, "Everything else", can go direct or to a policy group
-- Long press the add button of the nodes page to test the nodes listed
-- The node picker can test and sort by latency
-- In the node picker and in multi-select mode, long press and drag to tick several nodes at once
-- Tapping the current node on the home page opens its group and points it out
-- Sort by protocol; once a sort is chosen, the subscription card has a sort button for normal, low to high and high to low
-- A subscription from the clipboard or a scan is added right away; you are asked for a name only when it has none
+- Two-colour themes: one colour or two in the theme sheet; six preset pairs or two colours of your own, used by the connect button, the background and the speed chart
+- Select several policy groups (nodes page and rules page) to test or delete them, and several DNS overrides to turn them on or off or delete them; long press to start
+- Tap the nodes page's title to switch groups: every group with its node count, usage and last update; long press for its menu, hold and drag to reorder; policy groups at the top
 
 **Improved**
 
-- Automatic policy groups test their nodes right after a network change, and their test interval starts again from then
-- sing-box 1.14.6
-- Automatic node selection with "check while connected" also checks after a network change
-- Routing rule cards come compact (the default, one line per step) or detailed (full names, contents and targets); long press a card to drag it
-- The test interval is set with minus and plus buttons, or typed by tapping the number
-- The add button of the nodes page is a round plus button
-- The node picker's sort button has three states: normal, low to high, high to low
-- Names sort with numbers by value (Japan 2 before Japan 10); subscription updates keep the sort
-- The tick boxes of multi-select are on the left
+- Switching groups on the nodes page, the list slides in from the group's side
+- The default test URL is now gstatic (`www.gstatic.com/generate_204`). Settings still on the old default (Google) move to it; a URL you picked stays. Choosing Cloudflare shows that nodes relayed by Cloudflare fail with it
+- The home page's exit check goes straight through the node in use, whatever the routing rules say; when the test URL does not open, a fallback URL is tried. Three states: fine, yellow "Node works, test URL unreachable", red "Node unreachable"; tap for the reason and a way to the test URL setting
+- Automatic node selection: when the selected node fails the test URL, a fallback URL is tried first, and a working node is kept; it is no longer switched away from or disconnected because of the test URL. The timeout is 5 seconds by default and never shorter than the latency test's
+- URL test: a node counts as working once the first request is answered; a failed second request no longer counts as a timeout
+- The subscription card no longer repeats the group name
 
 **Fixed**
 
-- The node picker closed on a quick swipe, bounced after a light pull, and kept moving up at the end of the list
-- On some phones the keyboard covered the text fields of dialogs
-- The node list left a gap on the right, so latencies were not at the edge
-- After sorting, the node picker stayed in the middle of the list, so it looked unsorted
-- After a backup was merged in, a subscription's normal order was wrong
+- After switching nodes the home page often said the test URL could not be reached, and checked again only 30 seconds later: it now checks once the new core runs, and retries once after 3 seconds
+- Nodes with a usage note such as "123.45 GB" in their name were taken for British nodes (a British flag, and a place in a "United Kingdom" policy group)
 
-2.3.1 brought gost-plugin nodes, the proxy-providers of Clash subscriptions and Hysteria nodes.
+2.3.2 brought a last routing step that can go direct or to a policy group, testing in the node picker, a jump from the home page to the current node's group, and sing-box 1.14.6. See [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) for the full history.
 
 Every release is on the [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) page.
 

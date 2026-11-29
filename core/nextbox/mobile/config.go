@@ -56,6 +56,7 @@ func BuildConfig(ruleSetDir, options string) (string, error) {
 		return "", err
 	}
 	in.RuleSetDir, in.SkipMissingRuleSets = ruleSetDir, true
+	in.Probe = newProbe() // the exit check's own way in, straight to the node (exit.go)
 	cfg, err := config.Build(in)
 	if err != nil {
 		return "", err
@@ -181,7 +182,7 @@ func adaptForAndroid(cfg map[string]any, s store.Settings, opt androidOptions) {
 		kept := inbounds[:0]
 		for _, in := range inbounds {
 			m, ok := in.(map[string]any)
-			if ok && m["type"] == "mixed" && s.TunEnabled && !s.AllowLAN {
+			if ok && m["type"] == "mixed" && m["tag"] != config.TagProbe && s.TunEnabled && !s.AllowLAN {
 				// In VPN mode nothing needs the local proxy port, and an open,
 				// unauthenticated port lets any app on the phone use or detect it.
 				continue
@@ -198,8 +199,7 @@ func adaptForAndroid(cfg map[string]any, s store.Settings, opt androidOptions) {
 			m["stack"] = "gvisor"
 			excludeLAN(m, s.EnableIPv6)
 		}
-		// the exit check's own way in (see exit.go)
-		cfg["inbounds"] = append(kept, probeInbound())
+		cfg["inbounds"] = kept
 	}
 	usesPackages := false
 	if route, ok := cfg["route"].(map[string]any); ok {

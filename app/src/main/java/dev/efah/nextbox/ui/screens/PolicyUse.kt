@@ -8,6 +8,7 @@ package dev.efah.nextbox.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,9 +47,12 @@ import dev.efah.nextbox.ui.theme.NbType
  * the node); in a manual group, tap a member to use it. [now] is the member
  * in use while connected through this group (0 otherwise).
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun PolicyUseCard(p: PolicyView, used: Boolean, now: Long, onUse: () -> Unit, onPick: (Long) -> Unit) {
+fun PolicyUseCard(
+    p: PolicyView, used: Boolean, now: Long, onUse: () -> Unit, onPick: (Long) -> Unit,
+    picking: Boolean = false, picked: Boolean = false, onLongPress: (() -> Unit)? = null,
+) {
     val c = Nb.c
     val current = when {
         used && now != 0L -> now
@@ -56,16 +60,21 @@ fun PolicyUseCard(p: PolicyView, used: Boolean, now: Long, onUse: () -> Unit, on
         else -> 0L
     }
     NbCard(
-        onClick = onUse,
+        // a long press starts multi-select (多选); while picking, a tap ticks
+        modifier = Modifier.combinedClickable(onClick = onUse, onLongClick = onLongPress),
         padding = PaddingValues(14.dp),
-        border = if (used) c.accent.copy(alpha = 0.6f) else c.cardBorder,
+        color = if (picked) c.accentSoft else c.card,
+        border = if (used && !picking) c.accent.copy(alpha = 0.6f) else c.cardBorder,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(18.dp).clip(CircleShape)
-                    .border(if (used) 5.dp else 2.dp, if (used) c.accent else c.line, CircleShape),
-            )
-            Spacer(Modifier.width(12.dp))
+            dev.efah.nextbox.ui.SelectTick(picking, picked)
+            if (!picking) {
+                Box(
+                    Modifier.size(18.dp).clip(CircleShape)
+                        .border(if (used) 5.dp else 2.dp, if (used) c.accent else c.line, CircleShape),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = NbType.bodyBold, color = if (used) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

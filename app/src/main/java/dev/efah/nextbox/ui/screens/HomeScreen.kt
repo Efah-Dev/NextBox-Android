@@ -90,6 +90,7 @@ import dev.efah.nextbox.ui.fmtSpeed
 import dev.efah.nextbox.ui.glass
 import dev.efah.nextbox.ui.LocalBottomInset
 import dev.efah.nextbox.ui.LocalToast
+import dev.efah.nextbox.ui.BtnKind
 import dev.efah.nextbox.ui.NbAlertDialog
 import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbCard
@@ -172,7 +173,7 @@ private fun RouteSection(onPickApps: () -> Unit) {
 }
 
 @Composable
-fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> Unit, onPickApps: () -> Unit) {
+fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> Unit, onPickApps: () -> Unit, onTestSettings: () -> Unit) {
     val c = Nb.c
     val state by Repo.state.collectAsState()
     val status by Box.status.collectAsState()
@@ -199,7 +200,9 @@ fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> U
         }
         value = if (id != 0L) Repo.profile(id) else null
     }
-    val exitNode = if (state.selectedPolicy != 0L) runningNode else state.selectedId
+    // the node the core runs (set once a switch has reloaded it), so the check
+    // never runs against a core being replaced
+    val exitNode = runningNode
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(status) {
@@ -245,7 +248,7 @@ fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> U
                         ConnectButton(status, size.coerceAtLeast(56.dp), onConnect)
                     }
 
-                    StatusBlock(status, now - startedAt, startedAt, error, exitNode, policy?.name, compact)
+                    StatusBlock(status, now - startedAt, startedAt, error, exitNode, policy?.name, compact, onTestSettings)
 
                     // a tap shows the node in its group (or the policy group) on the nodes page
                     if (policy != null) {
@@ -314,7 +317,7 @@ private fun ConnectButton(status: Status, diameter: Dp, onClick: () -> Unit) {
     }
 
     val backdrop = rememberBackdrop()
-    val second = lerp(c.accent, Color(0xFF7C9BFF), 0.75f)
+    val second = c.accent2
     val third = lerp(c.accent, Color(0xFFFFC46B), 0.6f)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().backdropSource(backdrop)) {
@@ -519,7 +522,7 @@ private fun SpeedValue(label: String, value: String, modifier: Modifier) {
     }
 }
 
-/** Download (accent) and upload (grey) speed over the last minute. */
+/** Download (accent) and upload (grey, or the second colour of a two-colour theme) speed over the last minute. */
 @Composable
 private fun Sparkline(history: List<Speed>, modifier: Modifier) {
     val c = Nb.c
@@ -545,7 +548,7 @@ private fun Sparkline(history: List<Speed>, modifier: Modifier) {
             return p
         }
         drawLine(c.line, Offset(0f, size.height - 1f), Offset(size.width, size.height - 1f), strokeWidth = 2f)
-        drawPath(line(history.map { it.up }), c.muted.copy(alpha = 0.7f), style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(line(history.map { it.up }), if (c.duo) c.accent2 else c.muted.copy(alpha = 0.7f), style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawPath(line(history.map { it.down }), c.accent, style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
@@ -557,7 +560,7 @@ private fun Sparkline(history: List<Speed>, modifier: Modifier) {
  * long error is cut to one line; tapping it shows all of it.
  */
 @Composable
-private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error: String?, nodeId: Long, via: String?, compact: Boolean) {
+private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error: String?, nodeId: Long, via: String?, compact: Boolean, onTestSettings: () -> Unit) {
     val c = Nb.c
     var showError by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().height(if (compact) 46.dp else 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -578,7 +581,7 @@ private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error:
         }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             when (status) {
-                Status.Started -> ExitLine(nodeId, session, via)
+                Status.Started -> ExitLine(nodeId, session, via, onTestSettings)
                 Status.Starting -> Text(T("正在启动内核"), style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1)
                 Status.Stopping -> {}
                 Status.Stopped -> Text(
@@ -610,7 +613,7 @@ private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error:
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ExitLine(nodeId: Long, session: Long, via: String?) {
+private fun ExitLine(nodeId: Long, session: Long, via: String?, onTestSettings: () -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
@@ -618,27 +621,36 @@ private fun ExitLine(nodeId: Long, session: Long, via: String?) {
     val state = all?.takeIf { it.nodeId == nodeId && it.session == session }
     var reveal by remember { mutableStateOf(false) }
     LaunchedEffect(nodeId, session) {
-        // a new connection or node: let the core settle first
-        if (Repo.exitDueIn(nodeId, session) == 0L && state?.info == null) delay(1500)
+        // a new connection or node: the core has started; give its first
+        // connections a moment
+        if (Repo.exitDueIn(nodeId, session) == 0L && state?.info == null) delay(1000)
         while (true) {
             Repo.refreshExit(nodeId, session)
             delay(Repo.exitDueIn(nodeId, session).coerceAtLeast(1000))
         }
     }
     val e = state?.info
-    val ok = state?.ok == true
     val checking = state == null || (state.checking && e == null)
+    // green: works; yellow: works, but the test address or the location could
+    // not be reached through it; red: the node does not answer
+    val down = !checking && e?.nodeWorks != true
+    val partly = !checking && !down && (e!!.testError.isNotEmpty() || e.error.isNotEmpty())
+    val ok = !checking && !down && !partly
+    var details by remember { mutableStateOf(false) }
     val dot = when {
         checking -> c.muted
-        !ok -> c.bad
+        down -> c.bad
+        partly -> c.mid
         e!!.latency < 300 -> c.good
         else -> c.mid
     }
     val text = (via?.let { "$it · " } ?: "") + when {
         checking -> T("检测落地 IP…")
-        !ok -> if (e?.failed == "test") T("无法访问测试地址，点击重试") else T("落地检测失败，点击重试")
+        down -> T("节点连不上 · 点击查看")
+        e!!.testError.isNotEmpty() -> T("节点可用，测试地址打不开 · 点击查看")
+        partly -> T("节点可用 · %d ms · 查不到落地 IP", e.latency)
         else -> listOfNotNull(
-            (dev.efah.nextbox.ui.flagOf(e!!.country) + " " + if (reveal) e.ip else maskIp(e.ip)).trim(),
+            (dev.efah.nextbox.ui.flagOf(e.country) + " " + if (reveal) e.ip else maskIp(e.ip)).trim(),
             e.asn.takeIf { it > 0 }?.let { "AS$it" + if (e.org.isNotEmpty()) " " + shortOrg(e.org) else "" },
             T("%d ms", e.latency),
         ).joinToString(" · ")
@@ -646,7 +658,7 @@ private fun ExitLine(nodeId: Long, session: Long, via: String?) {
     Row(
         Modifier.clip(RoundedCornerShape(10.dp))
             .combinedClickable(
-                onClick = { if (ok) reveal = !reveal else scope.launch { Repo.refreshExit(nodeId, session, force = true) } },
+                onClick = { if (ok) reveal = !reveal else if (!checking) details = true },
                 onLongClick = { if (ok) { dev.efah.nextbox.App.clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NextBox", e!!.ip)); toast.ok(T("已复制")) } },
             )
             .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -654,8 +666,39 @@ private fun ExitLine(nodeId: Long, session: Long, via: String?) {
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
         dev.efah.nextbox.ui.FlagText(
-            text, style = NbType.small.copy(fontSize = 13.sp), color = if (ok || checking) c.muted else c.bad,
+            text, style = NbType.small.copy(fontSize = 13.sp),
+            color = when {
+                down -> c.bad
+                partly -> c.mid
+                else -> c.muted
+            },
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+    if (details && e != null) {
+        val body = when {
+            down -> T("测试地址和备用地址都无法通过这个节点访问，节点可能已失效或在维护。\n\n原因：%s", e.error)
+            e.testError.isNotEmpty() -> T("节点能正常使用，但通过它打不开测试地址（%s），所以改用备用地址测出了 %d ms。经 Cloudflare 中转的节点打不开 Cloudflare 的测试地址，可以换一个测试地址。", e.testError, e.latency) +
+                (if (e.ip.isNotEmpty()) "\n\n" + T("落地 IP：%s", e.ip) else "")
+            else -> T("节点能正常使用，延迟 %d ms，但查不到落地 IP。\n\n原因：%s", e.latency, e.error)
+        }
+        NbAlertDialog(
+            onDismissRequest = { details = false },
+            title = { Text(if (down) T("节点连不上") else T("节点可用")) },
+            text = { Text(body) },
+            confirmButton = {
+                NbButton(T("重新检测"), {
+                    details = false
+                    scope.launch { Repo.refreshExit(nodeId, session, force = true) }
+                })
+            },
+            dismissButton = {
+                if (down || e.testError.isNotEmpty()) {
+                    NbButton(T("测试地址设置"), { details = false; onTestSettings() }, kind = BtnKind.Secondary)
+                } else {
+                    NbButton(T("知道了"), { details = false }, kind = BtnKind.Secondary)
+                }
+            },
         )
     }
 }

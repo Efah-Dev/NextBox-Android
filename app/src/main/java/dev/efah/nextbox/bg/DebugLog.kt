@@ -24,6 +24,13 @@ object DebugLog {
     // files/, not the cache: a phone cleaner empties the cache
     val file: File get() = File(App.app.filesDir, "box.log")
 
+    /** Adds a line of NextBox's own (debug builds; logcat in every build). */
+    fun note(line: String) {
+        android.util.Log.i("NextBox", line)
+        if (!BuildConfig.DEBUG) return
+        runCatching { FileOutputStream(file, true).use { it.write("[NextBox] $line\n".toByteArray()) } }
+    }
+
     /** Moves the older part away once the log is past its size; called at start and every few minutes. */
     fun trim() {
         if (!BuildConfig.DEBUG) return

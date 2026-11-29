@@ -186,11 +186,13 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
             Prefs.setLanguage(v)
             Lang.apply(v)
         }
-        "theme" -> ThemeSheet(s.theme, s.accentColor, s.recentColors, { dialog = null }) { theme, accent, recent ->
+        "theme" -> ThemeSheet(ThemePick(s.theme, s.accentColor, s.themeStyle, s.accentColor2, s.recentColors), { dialog = null }) { p ->
             patch(reload = false) {
-                put("theme", theme)
-                put("accentColor", accent)
-                put("recentColors", kotlinx.serialization.json.JsonArray(recent.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("theme", p.theme)
+                put("accentColor", p.accent)
+                put("themeStyle", p.style)
+                put("accentColor2", p.accent2)
+                put("recentColors", kotlinx.serialization.json.JsonArray(p.recent.map { kotlinx.serialization.json.JsonPrimitive(it) }))
             }
         }
     }

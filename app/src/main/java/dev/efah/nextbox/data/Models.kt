@@ -208,6 +208,9 @@ data class BackupParts(
 data class Settings(
     val theme: String = "auto",
     val accentColor: String = "#F472B6",
+    /** "duo": two theme colours, accentColor and accentColor2; "" one */
+    val themeStyle: String = "",
+    val accentColor2: String = "#60A5FA",
     /** Custom accent colours, newest first (shared with NextBox for Windows). */
     val recentColors: List<String> = emptyList(),
     val language: String = "zh-CN",
@@ -227,7 +230,7 @@ data class Settings(
     val remoteDns: String = "",
     val directDns: String = "",
     val enableIpv6: Boolean = false,
-    val testUrl: String = "https://www.google.com/generate_204",
+    val testUrl: String = "https://www.gstatic.com/generate_204",
     val testTimeout: Int = 5000,
     val testConcurrency: Int = 16,
     /** How speed tests measure: "tcp" (the default) or "url"; UDP protocols and chain proxies always use URL. */
@@ -287,9 +290,16 @@ data class ExitInfo(
     val org: String = "",
     val latency: Int = 0,
     val error: String = "",
-    /** "test" (the test address) or "trace" (Cloudflare) when it failed */
+    /** "test" (no test address answered: the node is down) or "trace" (where it leaves is unknown) when it failed */
     val failed: String = "",
-)
+    /** The test address did not answer through the node but the fallback did: the node works. */
+    val testError: String = "",
+    /** What was asked and how it went, for the log. */
+    val log: String = "",
+) {
+    /** The node answers (even if the test address or the location did not). */
+    val nodeWorks: Boolean get() = failed != "test" && latency >= 0
+}
 
 @Serializable
 data class AppState(

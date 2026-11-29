@@ -58,7 +58,19 @@ import kotlin.math.roundToInt
 /** The preset accent colours, the same as NextBox for Windows. */
 val accentPresets = listOf("#F472B6", "#1370F3", "#0EA5E9", "#10B981", "#8B5CF6", "#F97316", "#E5484D", "#475569")
 
+/** The two-colour presets (main, second), the same as NextBox for Windows. */
+val accentPairs = listOf(
+    "#F472B6" to "#60A5FA", "#8B5CF6" to "#34D399", "#F97316" to "#6366F1",
+    "#F43F5E" to "#22D3EE", "#0EA5E9" to "#A3E635", "#EC4899" to "#FACC15",
+)
+
 private fun isPreset(hex: String) = accentPresets.any { it.equals(hex, ignoreCase = true) }
+private fun isPair(a: String, b: String) = accentPairs.any { it.first.equals(a, ignoreCase = true) && it.second.equals(b, ignoreCase = true) }
+
+/** What the theme sheet sets: style "duo" = two colours (accent and accent2), "" = one. */
+data class ThemePick(val theme: String, val accent: String, val style: String, val accent2: String, val recent: List<String>) {
+    val duo: Boolean get() = style == "duo"
+}
 
 private fun hexOf(color: Color): String = "#%06X".format(color.toArgb() and 0xFFFFFF)
 
@@ -70,66 +82,97 @@ private fun colorOf(hsv: FloatArray): Color = Color(android.graphics.Color.HSVTo
 private fun whiteContrast(c: Color) = 1.05f / (c.luminance() + 0.05f)
 
 /**
- * 主题: light / dark / system and the accent colour: presets, the custom
- * colours used lately (recentColors, as on Windows, so backups carry them
- * both ways) and a colour panel of its own. onChange(theme, accent, recent)
- * saves; the panel previews without saving until 完成.
+ * 主题: light / dark / system and the colours: one colour (presets, the
+ * custom colours used lately, as on Windows, so backups carry them both ways)
+ * or two (单色 / 双色, one of the two: preset pairs, or a main and a second
+ * colour of one's own). The colour panel edits the one colour, or the main or
+ * the second one; it previews without saving until 完成.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ThemeSheet(theme: String, accent: String, recent: List<String>, onDismiss: () -> Unit, onChange: (String, String, List<String>) -> Unit) {
+fun ThemeSheet(pick: ThemePick, onDismiss: () -> Unit, onChange: (ThemePick) -> Unit) {
     val c = Nb.c
     val themes = listOf("auto", "light", "dark")
-    var custom by remember { mutableStateOf(false) }
+    val accent = pick.accent
+    val recent = pick.recent
+    // the colour the panel edits: "main" or "second"; null = closed
+    var editing by remember { mutableStateOf<String?>(null) }
+    val custom = editing != null
+    var duoCustom by remember { mutableStateOf(pick.duo && !isPair(pick.accent, pick.accent2)) }
     var hsv by remember { mutableStateOf(hsvOf(accent)) }
     var hexText by remember { mutableStateOf(accent.uppercase()) }
     val current = colorOf(hsv)
 
     fun choose(hex: String) {
-        custom = false
-        onChange(theme, hex.uppercase(), recent)
+        editing = null
+        onChange(pick.copy(accent = hex.uppercase()))
+    }
+
+    fun edit(which: String) {
+        val hex = if (which == "second") pick.accent2 else pick.accent
+        hsv = hsvOf(hex)
+        hexText = hex.uppercase()
+        editing = which
     }
 
     fun finishCustom() {
         val hex = hexOf(current)
-        val next = if (isPreset(hex)) recent else (listOf(hex) + recent.filterNot { it.equals(hex, ignoreCase = true) }).take(4)
-        custom = false
-        onChange(theme, hex, next)
+        when {
+            editing == "second" -> onChange(pick.copy(accent2 = hex))
+            pick.duo -> onChange(pick.copy(accent = hex))
+            else -> {
+                val next = if (isPreset(hex)) recent else (listOf(hex) + recent.filterNot { it.equals(hex, ignoreCase = true) }).take(4)
+                onChange(pick.copy(accent = hex, recent = next))
+            }
+        }
+        editing = null
     }
 
     NbSheet(onDismiss) {
         Text(T("主题"), style = NbType.big, color = c.text, modifier = Modifier.padding(bottom = 12.dp))
-        Segmented(listOf(T("跟随系统"), T("浅色"), T("深色")), themes.indexOf(theme).coerceAtLeast(0), onSelect = { onChange(themes[it], accent, recent) })
-        Text(T("主题色"), style = NbType.section, color = c.muted, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            accentPresets.forEach { Swatch(it, it.equals(accent, ignoreCase = true) && !custom) { choose(it) } }
-            if (recent.isNotEmpty()) {
-                Box(Modifier.width(1.dp).height(22.dp).background(c.line))
-                recent.forEach { Swatch(it, it.equals(accent, ignoreCase = true) && !custom) { choose(it) } }
-            }
-            // a colour wheel chip opens the panel
-            val customOn = custom || (!isPreset(accent) && recent.none { it.equals(accent, ignoreCase = true) })
-            Row(
-                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, if (customOn) c.accent else c.line, RoundedCornerShape(18.dp))
-                    .clickable {
-                        if (custom) {
-                            custom = false
-                        } else {
-                            hsv = hsvOf(accent)
-                            hexText = accent.uppercase()
-                            custom = true
-                        }
+        Segmented(listOf(T("跟随系统"), T("浅色"), T("深色")), themes.indexOf(pick.theme).coerceAtLeast(0), onSelect = { onChange(pick.copy(theme = themes[it])) })
+        Text(T("配色"), style = NbType.section, color = c.muted, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
+        Segmented(listOf(T("单色"), T("双色")), if (pick.duo) 1 else 0, onSelect = {
+            editing = null
+            val duo = it == 1
+            duoCustom = duo && !isPair(pick.accent, pick.accent2)
+            onChange(pick.copy(style = if (duo) "duo" else ""))
+        })
+        Text(if (pick.duo) T("主题双色") else T("主题色"), style = NbType.section, color = c.muted, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
+        if (pick.duo) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                accentPairs.forEach { (a, b) ->
+                    PairSwatch(a, b, !duoCustom && a.equals(pick.accent, ignoreCase = true) && b.equals(pick.accent2, ignoreCase = true)) {
+                        editing = null
+                        duoCustom = false
+                        onChange(pick.copy(accent = a, accent2 = b))
                     }
-                    .padding(start = 5.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(26.dp).clip(CircleShape).background(
-                        Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)),
-                    ),
-                )
-                Text(T("自定义"), color = if (customOn) c.accentInk else c.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                }
+                WheelChip(duoCustom) {
+                    duoCustom = !duoCustom
+                    if (!duoCustom) editing = null
+                }
+            }
+            AnimatedVisibility(duoCustom) {
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ColorChip(T("主色"), pick.accent, editing == "main") { if (editing == "main") editing = null else edit("main") }
+                    dev.efah.nextbox.ui.NbTextButton(T("对调"), {
+                        editing = null
+                        onChange(pick.copy(accent = pick.accent2, accent2 = pick.accent))
+                    })
+                    ColorChip(T("副色"), pick.accent2, editing == "second") { if (editing == "second") editing = null else edit("second") }
+                }
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                accentPresets.forEach { Swatch(it, it.equals(accent, ignoreCase = true) && !custom) { choose(it) } }
+                if (recent.isNotEmpty()) {
+                    Box(Modifier.width(1.dp).height(22.dp).background(c.line))
+                    recent.forEach { Swatch(it, it.equals(accent, ignoreCase = true) && !custom) { choose(it) } }
+                }
+                // a colour wheel chip opens the panel
+                val customOn = custom || (!isPreset(accent) && recent.none { it.equals(accent, ignoreCase = true) })
+                WheelChip(customOn) { if (custom) editing = null else edit("main") }
             }
         }
 
@@ -195,11 +238,61 @@ fun ThemeSheet(theme: String, accent: String, recent: List<String>, onDismiss: (
                     }
                 }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NbButton(T("取消"), { custom = false }, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
+                    NbButton(T("取消"), { editing = null }, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
                     NbButton(T("使用这个颜色"), ::finishCustom, Modifier.weight(2f).height(48.dp))
                 }
             }
         }
+    }
+}
+
+/** The colour wheel chip that opens the colour panel (自定义). */
+@Composable
+private fun WheelChip(on: Boolean, onClick: () -> Unit) {
+    val c = Nb.c
+    Row(
+        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp))
+            .border(1.dp, if (on) c.accent else c.line, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(start = 5.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(26.dp).clip(CircleShape).background(
+                Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)),
+            ),
+        )
+        Text(T("自定义"), color = if (on) c.accentInk else c.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** A two-colour preset: the main colour top left, the second bottom right. */
+@Composable
+private fun PairSwatch(main: String, second: String, selected: Boolean, onClick: () -> Unit) {
+    val c = Nb.c
+    val a = parseHex(main)
+    val b = parseHex(second)
+    Box(
+        Modifier.size(36.dp).border(2.dp, if (selected) c.text else Color.Transparent, CircleShape).padding(4.dp)
+            .clip(CircleShape).background(Brush.linearGradient(0f to a, 0.5f to a, 0.5f to b, 1f to b)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp))
+    }
+}
+
+/** One colour of a two-colour theme, to edit in the colour panel. */
+@Composable
+private fun ColorChip(label: String, hex: String, on: Boolean, onClick: () -> Unit) {
+    val c = Nb.c
+    Row(
+        Modifier.height(36.dp).clip(RoundedCornerShape(12.dp))
+            .border(1.dp, if (on) c.accent else c.line, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(start = 6.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(parseHex(hex)))
+        Text(label, color = c.text, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
     }
 }
 

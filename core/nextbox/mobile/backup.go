@@ -42,8 +42,8 @@ type backupDoc struct {
 // The look of the app (外观), a part of its own (as in the desktop app): a
 // backup takes it along by default, also to and from the other system.
 var appearanceSettings = []string{
-	"theme", "accentColor", "language", "lightLevel", "darkLevel", "themeScale", "recentColors",
-	"nodeView", "trayItems", // the desktop app's, kept for its backups
+	"theme", "accentColor", "themeStyle", "accentColor2", "language", "lightLevel", "darkLevel", "themeScale", "recentColors",
+	"nodeView", "trayItems", "trayScheme", "mica", // the desktop app's, kept for its backups
 }
 
 // Other settings that mean the same on every platform (as in the desktop app).

@@ -212,7 +212,7 @@ object Prefs {
     private val autoConnectPref = Pref("auto_connect", false)
     private val autoSelectPref = Pref("auto_select", false)
     private val autoSelectAllPref = Pref("auto_select_all", false)
-    private val autoSelectTimeoutPref = Pref("auto_select_timeout", 3000)
+    private val autoSelectTimeoutPref = Pref("auto_select_timeout", 5000)
     private val autoSelectWatchPref = Pref("auto_select_watch", false)
 
     // ---- added in 2.3.2 ----

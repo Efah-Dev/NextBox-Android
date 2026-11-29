@@ -74,7 +74,14 @@ fun NbCard(
 }
 
 @Composable
-fun TopBar(title: String, modifier: Modifier = Modifier, leading: @Composable (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+/** [onTitleClick]: the title opens something (a list to pick from), shown by a ▾ after it. */
+fun TopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    leading: @Composable (() -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -84,7 +91,23 @@ fun TopBar(title: String, modifier: Modifier = Modifier, leading: @Composable ((
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.invoke()
-        Text(title, style = NbType.title, color = Nb.c.text, modifier = Modifier.weight(1f))
+        if (onTitleClick == null) {
+            Text(title, style = NbType.title, color = Nb.c.text, modifier = Modifier.weight(1f))
+        } else {
+            Box(Modifier.weight(1f)) {
+                Row(
+                    Modifier.offset(x = (-8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .clickable(onClick = onTitleClick).padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        title, style = NbType.title, color = Nb.c.text, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(NbIcons.ChevronDown, T("切换分组"), tint = Nb.c.accentInk, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+                }
+            }
+        }
         actions()
     }
 }
@@ -187,17 +210,29 @@ fun SwitchRow(label: String, sub: String?, checked: Boolean, onChange: (Boolean)
     }
 }
 
+/**
+ * A row that opens something. In a list that can be picked from (多选,
+ * Selection.kt): a long press starts picking, and while [picking] the row
+ * shows its tick ([picked]) instead of the arrow, and a tap ticks it.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun NavRow(label: String, sub: String? = null, value: String = "", info: String? = null, onClick: () -> Unit) {
+fun NavRow(
+    label: String, sub: String? = null, value: String = "", info: String? = null,
+    picking: Boolean = false, picked: Boolean = false, onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val c = Nb.c
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .clickable(onClick = onClick)
+            .background(if (picked) c.accentSoft else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        SelectTick(picking, picked)
         Column(Modifier.weight(1f)) {
             RowLabel(label, info, c.text)
             if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)
@@ -205,7 +240,7 @@ fun NavRow(label: String, sub: String? = null, value: String = "", info: String?
         if (value.isNotEmpty()) {
             Text(value, style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
-        Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+        if (!picking) Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
 }
 

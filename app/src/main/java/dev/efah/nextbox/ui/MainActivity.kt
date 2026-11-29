@@ -87,6 +87,7 @@ import dev.efah.nextbox.ui.screens.ChainEditorScreen
 import dev.efah.nextbox.ui.screens.HomeScreen
 import dev.efah.nextbox.ui.screens.NodeEditorScreen
 import dev.efah.nextbox.ui.screens.NodesScreen
+import dev.efah.nextbox.ui.screens.SettingsPages
 import dev.efah.nextbox.ui.screens.PerAppScreen
 import dev.efah.nextbox.ui.screens.PolicyEditorScreen
 import dev.efah.nextbox.ui.screens.RouteTestScreen
@@ -147,7 +148,7 @@ class MainActivity : ComponentActivity() {
                 am?.appTasks?.forEach { runCatching { it.setExcludeFromRecents(hideRecents) } }
             }
             val state by Repo.state.collectAsState()
-            NextBoxTheme(state.settings.theme, state.settings.accentColor) {
+            NextBoxTheme(state.settings.theme, state.settings.accentColor, state.settings.accentColor2.takeIf { state.settings.themeStyle == "duo" }) {
                 NextBoxApp(pendingIntent)
             }
         }
@@ -394,6 +395,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                             Tab.Home -> HomeScreen(
                                                 onConnect = ::connect, onOpenNodes = { tab = Tab.Nodes },
                                                 onImport = ::importClipboard, onPickApps = { open(Overlay.PerApp) },
+                                                onTestSettings = { open(Overlay.Page(SettingsPages.TEST)) },
                                             )
                                             Tab.Nodes -> NodesScreen(
                                                 onEdit = { id ->

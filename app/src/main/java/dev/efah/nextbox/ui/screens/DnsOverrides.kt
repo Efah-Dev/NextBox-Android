@@ -1,6 +1,9 @@
 package dev.efah.nextbox.ui.screens
 
+import dev.efah.nextbox.ui.LeaveWhenEmpty
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -81,6 +84,7 @@ private fun SheetButtons(secondary: String, onSecondary: () -> Unit, primary: St
 }
 
 /** The list, and in its place the editor of one entry (index -1 for a new one). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit) {
     val c = Nb.c
@@ -88,6 +92,9 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
     val toast = LocalToast.current
     var list by remember { mutableStateOf(initial) }
     var editing by remember { mutableIntStateOf(-2) } // -2 the list, -1 a new entry, else its index
+    val sel = dev.efah.nextbox.ui.rememberSelection<Int>()
+    var deleting by remember { mutableStateOf(false) }
+    sel.LeaveWhenEmpty(list.size)
     fun save(next: List<DnsOverride>) {
         list = next
         scope.launch {
@@ -104,26 +111,59 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
             return@NbSheet
         }
         SheetHead(T("DNS 复写"), T("优先于远程 / 直连 DNS。机场提供的解锁 DNS 一般需要「经代理查询」。"))
+        // 多选 (long press a row): turn several on or off, or delete them
+        val indexes = list.indices.toList()
+        androidx.compose.animation.AnimatedVisibility(sel.active) {
+            val ids = sel.picked.orEmpty()
+            dev.efah.nextbox.ui.SelectionBar(sel.count, sel.all(indexes), { sel.toggleAll(indexes) }, { sel.stop() }, Modifier.padding(bottom = 8.dp)) {
+                dev.efah.nextbox.ui.NbTextButton(T("启用"), { save(list.mapIndexed { j, x -> if (j in ids) x.copy(disabled = false) else x }) })
+                dev.efah.nextbox.ui.NbTextButton(T("停用"), { save(list.mapIndexed { j, x -> if (j in ids) x.copy(disabled = true) else x }) })
+                dev.efah.nextbox.ui.BarIcon(NbIcons.Trash, T("删除"), { if (ids.isNotEmpty()) deleting = true }, tint = c.bad)
+            }
+        }
         if (list.isEmpty()) {
             Text(T("还没有 DNS 复写"), style = NbType.body, color = c.muted, modifier = Modifier.padding(vertical = 16.dp))
         }
         list.forEachIndexed { i, o ->
             if (i > 0) HorizontalDivider(color = c.line, thickness = 0.5.dp)
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp)).clickable { editing = i }.padding(start = 4.dp),
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (sel.has(i)) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+                    .combinedClickable(
+                        onClick = { if (sel.active) sel.toggle(i) else editing = i },
+                        onLongClick = { if (!sel.active && list.size > 1) sel.start(i) },
+                    )
+                    .padding(start = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                dev.efah.nextbox.ui.SelectTick(sel.active, sel.has(i))
                 Column(Modifier.weight(1f)) {
                     Text(o.domains.joinToString(", "), style = NbType.bodyBold, color = if (o.disabled) c.muted else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val to = if (o.ips.isNotEmpty()) "IP · " + o.ips.joinToString(", ") else "DNS · " + o.server + if (o.viaProxy) T(" · 经代理") else ""
                     Text(to + if (o.disabled) T(" · 已停用") else "", style = NbType.small, color = c.muted, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { save(list.filterIndexed { j, _ -> j != i }) }) {
+                if (!sel.active) IconButton(onClick = { save(list.filterIndexed { j, _ -> j != i }) }) {
                     Icon(NbIcons.Trash, T("删除"), tint = c.muted, modifier = Modifier.size(18.dp))
                 }
             }
         }
         SheetButtons(T("添加"), { editing = -1 }, T("完成"), onDismiss)
+    }
+    if (deleting) {
+        val ids = sel.picked.orEmpty()
+        dev.efah.nextbox.ui.NbAlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text(T("删除 DNS 复写")) },
+            text = { Text(T("确定删除选中的 %d 条 DNS 复写吗？", ids.size)) },
+            confirmButton = {
+                NbButton(T("删除"), {
+                    deleting = false
+                    save(list.filterIndexed { j, _ -> j !in ids })
+                    sel.start() // still picking among the rest (LeaveWhenEmpty ends it when none are left)
+                }, kind = BtnKind.Danger)
+            },
+            dismissButton = { NbButton(T("取消"), { deleting = false }, kind = BtnKind.Secondary) },
+        )
     }
 }
 

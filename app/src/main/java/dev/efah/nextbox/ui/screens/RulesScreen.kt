@@ -1,5 +1,6 @@
 package dev.efah.nextbox.ui.screens
 
+import dev.efah.nextbox.ui.LeaveWhenEmpty
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -94,12 +95,16 @@ private val modeOptions = listOf("global" to "全局代理", "rule" to "规则�
  */
 @Composable
 fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, onEditSet: (Int) -> Unit, onEditPolicy: (Long) -> Unit) {
+    // 多选 of the policy groups (分组代理 below the rules)
+    val policySel = dev.efah.nextbox.ui.rememberSelection<Long>()
+    var deletingPolicies by remember { mutableStateOf(false) }
     val c = Nb.c
     val ctx = LocalContext.current
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val state by Repo.state.collectAsState()
     val policies by Repo.policies.collectAsState()
+    policySel.LeaveWhenEmpty(policies.size)
     val textMode by Prefs.ruleTextMode.collectAsState()
     val detailed by Prefs.ruleCardsDetailed.collectAsState()
     val routeScope by Prefs.routeScope.collectAsState()
@@ -302,6 +307,20 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                 T("一组节点（例如全部日本节点），自动选用最快的或手动指定。可作为规则的出口，也可在节点页直接用它连接。"),
                 style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 8.dp),
             )
+            // 多选 (long press a group): test or delete several
+            val policyIds = policies.map { it.id }
+            androidx.compose.animation.AnimatedVisibility(policySel.active) {
+                dev.efah.nextbox.ui.SelectionBar(
+                    policySel.count, policySel.all(policyIds), { policySel.toggleAll(policyIds) }, { policySel.stop() },
+                    Modifier.padding(bottom = 8.dp),
+                ) {
+                    val ids = policySel.picked.orEmpty()
+                    dev.efah.nextbox.ui.BarIcon(NbIcons.Bolt, T("测速"), {
+                        Repo.testLatency(policies.filter { it.id in ids }.flatMap { p -> p.nodes.map { it.id } }.distinct())
+                    })
+                    dev.efah.nextbox.ui.BarIcon(NbIcons.Trash, T("删除"), { if (ids.isNotEmpty()) deletingPolicies = true }, tint = c.bad)
+                }
+            }
             NbCard(padding = PaddingValues(0.dp)) {
                 policies.forEach { p ->
                     val sub = when {
@@ -309,10 +328,14 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                         p.mode == "select" -> T("手动选择 · 用 %s", (p.nodes.firstOrNull { it.id == p.selected } ?: p.nodes.first()).let { dev.efah.nextbox.ui.flagged(it.name, it.region) })
                         else -> T("自动选最快 · %d 个节点", p.nodes.size)
                     }
-                    dev.efah.nextbox.ui.NavRow(p.name, sub, onClick = { onEditPolicy(p.id) })
+                    dev.efah.nextbox.ui.NavRow(
+                        p.name, sub, picking = policySel.active, picked = policySel.has(p.id),
+                        onLongClick = { if (!policySel.active && policies.size > 1) policySel.start(p.id) },
+                        onClick = { if (policySel.active) policySel.toggle(p.id) else onEditPolicy(p.id) },
+                    )
                     dev.efah.nextbox.ui.RowDivider()
                 }
-                Row(
+                if (!policySel.active) Row(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onEditPolicy(0) }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -334,6 +357,24 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
         }
     }
 
+    if (deletingPolicies) {
+        val ids = policySel.picked.orEmpty()
+        dev.efah.nextbox.ui.NbAlertDialog(
+            onDismissRequest = { deletingPolicies = false },
+            title = { Text(T("删除分组代理")) },
+            text = { Text(T("确定删除选中的 %d 个分组代理吗？用到它们的规则会改走当前节点。", ids.size)) },
+            confirmButton = {
+                NbButton(T("删除"), {
+                    deletingPolicies = false
+                    scope.launch {
+                        for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) }
+                        policySel.stop()
+                    }
+                }, kind = BtnKind.Danger)
+            },
+            dismissButton = { NbButton(T("取消"), { deletingPolicies = false }, kind = BtnKind.Secondary) },
+        )
+    }
     if (adding) AddRuleSheet(RuleDraft(), onDismiss = { adding = false })
     if (editing >= 0 && editing < s.rules.size) RuleEditSheet(editing, onDismiss = { editing = -1 })
     sceneSheet?.let { id ->

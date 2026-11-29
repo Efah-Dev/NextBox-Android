@@ -15,7 +15,7 @@ func buildAndroid(t *testing.T, s store.Settings, opt androidOptions) map[string
 	node := &store.Profile{ID: 1, Name: "n", Type: "vless", Outbound: map[string]any{
 		"type": "vless", "server": "node.example.com", "server_port": 443, "uuid": "u",
 	}}
-	cfg, err := config.Build(config.Input{Settings: s, Node: node, RuleSetDir: t.TempDir(), SkipMissingRuleSets: true})
+	cfg, err := config.Build(config.Input{Settings: s, Node: node, RuleSetDir: t.TempDir(), SkipMissingRuleSets: true, Probe: newProbe()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func buildAndroid(t *testing.T, s store.Settings, opt androidOptions) map[string
 }
 
 // inboundTypes lists the inbounds apps can use: the exit check's own
-// (loopback, with a password, see probeInbound) is left out.
+// (loopback, with a password, see newProbe) is left out.
 func inboundTypes(cfg map[string]any) []string {
 	var out []string
 	for _, in := range cfg["inbounds"].([]any) {
@@ -51,7 +51,16 @@ func TestProbeInbound(t *testing.T) {
 		if m["listen"] != "127.0.0.1" || m["listen_port"] == 0 || len(users) != 1 || users[0].(map[string]any)["password"] == "" {
 			t.Fatalf("probe inbound %v", m)
 		}
-		return
+		// straight to the node in use, ahead of every rule but the node servers'
+		for _, r := range cfg["route"].(map[string]any)["rules"].([]any) {
+			if r.(map[string]any)["inbound"] == config.TagProbe {
+				if r.(map[string]any)["outbound"] != config.TagProxy {
+					t.Fatalf("probe rule %v", r)
+				}
+				return
+			}
+		}
+		t.Fatal("no probe route rule")
 	}
 	t.Fatal("no probe inbound")
 }

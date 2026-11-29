@@ -199,7 +199,7 @@ private object Refraction {
 @Composable
 fun GlowBackground(modifier: Modifier = Modifier, strength: Float = 1f) {
     val c = Nb.c
-    val second = lerp(c.accent, Color(0xFF7C9BFF), 0.7f)
+    val second = c.accent2
     Canvas(modifier.fillMaxSize().background(c.bg)) {
         fun blob(color: Color, alpha: Float, center: Offset, radius: Float) {
             drawRect(
