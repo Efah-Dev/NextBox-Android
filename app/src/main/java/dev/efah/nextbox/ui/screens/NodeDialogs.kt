@@ -75,7 +75,7 @@ fun SortAfterTestDialog(count: Int, onDismiss: () -> Unit, onStart: (sortBy: Str
                 sortChoices().forEach { (value, title, sub) ->
                     ChoiceCard(choice == value, title, sub, onClick = { choice = value })
                 }
-                Text(T("只问这一次。以后要改，前往「设置 → 测速 → 测速后」。"), style = NbType.small, color = Nb.c.muted, modifier = Modifier.padding(top = 4.dp))
+                Text(T("只问这一次。以后要改，前往「设置 → 测速 → 测延迟后的排序」。"), style = NbType.small, color = Nb.c.muted, modifier = Modifier.padding(top = 4.dp))
             }
         },
         confirmButton = {
@@ -91,9 +91,9 @@ fun SortAfterTestDialog(count: Int, onDismiss: () -> Unit, onStart: (sortBy: Str
 /** The orders a group can have after a speed test (Settings.sortAfterTest values). */
 @Composable
 fun sortChoices() = listOf(
-    Triple("default", T("使用默认排序"), T("恢复成订阅里的顺序")),
-    Triple("none", T("保持现在的顺序"), T("只显示延迟，不动位置")),
-    Triple("latency", T("按延迟排序"), T("最快的在最上面，超时的排到最后")),
+    Triple("default", T("默认顺序"), T("恢复成订阅里的顺序")),
+    Triple("latency", T("按延迟"), T("最快的在最上面，超时的排到最后")),
+    Triple("none", T("当前顺序"), T("只显示延迟，不动位置")),
 )
 
 /**

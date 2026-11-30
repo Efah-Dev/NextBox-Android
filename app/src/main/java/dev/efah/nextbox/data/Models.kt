@@ -29,6 +29,8 @@ data class Group(
     val userAgent: String = "",
     val updatedAt: Long = 0,
     val usage: SubUsage? = null,
+    /** When [usage] came (unix seconds); older than [updatedAt] when the last update brought none. */
+    val usageAt: Long = 0,
     val default: Boolean = false,
     /** How the nodes are sorted (store.SortGroup): a key, and "asc" / "desc", or "" for the normal order. */
     val sortBy: String = "",
@@ -57,6 +59,10 @@ data class Profile(
     val upload: Long = 0,
     val download: Long = 0,
     val latencyKind: String = "",
+    /** The last download speed test: bytes per second (0 = not tested, or failed with [speedError]) and when (unix seconds). */
+    val speed: Long = 0,
+    val speedError: String = "",
+    val speedAt: Long = 0,
     /** Member node ids of a chain proxy, entry first. */
     val chain: List<Long> = emptyList(),
     /** Members of a chain proxy as nbcore describes them (not saved back). */
@@ -237,6 +243,10 @@ data class Settings(
     val testMode: String = "url",
     /** After a speed test of a whole group: "default" (the subscription's order), "latency" or "none"; "" until chosen (asked once). */
     val sortAfterTest: String = "",
+    /** The download speed test: the file ("" = Cloudflare's), and at most how many seconds and MB per node (0 = 10 s, 50 MB). Shared with Windows. */
+    val speedTestUrl: String = "",
+    val speedTestSeconds: Int = 0,
+    val speedTestMb: Int = 0,
     /** DNS 复写: domains answered by a DNS server of their own, or with fixed IPs. */
     val dnsOverrides: List<DnsOverride> = emptyList(),
 ) {

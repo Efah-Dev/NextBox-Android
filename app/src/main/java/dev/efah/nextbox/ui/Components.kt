@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -59,10 +60,12 @@ fun NbCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val m = modifier
+        .let { if (onClick != null) it.pressScale(press, 0.98f) else it }
         .clip(shape)
         .background(color)
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .let { if (onClick != null) it.clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick) else it }
     Surface(
         modifier = m,
         shape = shape,
@@ -80,6 +83,8 @@ fun TopBar(
     modifier: Modifier = Modifier,
     leading: @Composable (() -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
+    /** Something right after the title (the nodes page's group switcher). */
+    titleExtra: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -91,7 +96,12 @@ fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.invoke()
-        if (onTitleClick == null) {
+        if (onTitleClick == null && titleExtra != null) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = NbType.title, color = Nb.c.text, maxLines = 1)
+                titleExtra()
+            }
+        } else if (onTitleClick == null) {
             Text(title, style = NbType.title, color = Nb.c.text, modifier = Modifier.weight(1f))
         } else {
             Box(Modifier.weight(1f)) {

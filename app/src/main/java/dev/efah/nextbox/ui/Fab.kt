@@ -62,6 +62,9 @@ fun NbFab(
     ring: Color = Nb.c.accentStrong,
     surface: @Composable Modifier.() -> Modifier,
 ) {
+    val nb = Nb.c
+    // two colours: the ring runs from the first to the second
+    val ringFill = if (nb.duo) androidx.compose.ui.graphics.Brush.sweepGradient(listOf(ring, nb.accent2, ring)) else androidx.compose.ui.graphics.SolidColor(ring)
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val hold = remember { Animatable(0f) }
@@ -80,10 +83,10 @@ fun NbFab(
                 val at = Offset(inset, inset)
                 if (busy) {
                     drawArc(ring.copy(alpha = 0.18f), 0f, 360f, false, at, arc, style = Stroke(w))
-                    drawArc(ring, spin.value - 90f, 100f, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
+                    drawArc(ringFill, spin.value - 90f, 100f, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
                 }
                 if (hold.value > 0f) {
-                    drawArc(ring, -90f, 360f * hold.value, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
+                    drawArc(ringFill, -90f, 360f * hold.value, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
                 }
             }
             .semantics(mergeDescendants = true) {
@@ -96,7 +99,7 @@ fun NbFab(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    scope.launch { press.animateTo(0.93f, tween(90)) }
+                    scope.launch { press.animateTo(0.93f, tween(Motion.PRESS)) }
                     val fill = scope.launch { hold.animateTo(1f, tween(HOLD_MS, easing = LinearEasing)) }
                     // released before the ring is full: a tap
                     val up = withTimeoutOrNull(HOLD_MS.toLong()) {
@@ -122,8 +125,9 @@ fun NbFab(
                             if (!e.pressed) break
                         }
                     }
-                    scope.launch { hold.animateTo(0f, tween(180)) }
-                    scope.launch { press.animateTo(1f, tween(140)) }
+                    scope.launch { hold.animateTo(0f, Motion.fast()) }
+                    // let go: back with a little spring, as the buttons of NextBox for Windows
+                    scope.launch { press.animateTo(1f, Motion.bounce()) }
                 }
             },
         contentAlignment = Alignment.Center,

@@ -105,26 +105,11 @@ func testBatch(ctx context.Context, ids []int64, testURL string, timeout time.Du
 		return err
 	}
 	secret := randomSecret()
-	cfg, err := nbcore.BuildTestConfig(joinIDs(ids), int32(port), secret)
+	stop, err := startTestCore(joinIDs(ids), int32(port), secret)
 	if err != nil {
 		return err
 	}
-	bctx := box.Context(context.Background(), include.InboundRegistry(), include.OutboundRegistry(),
-		include.EndpointRegistry(), include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
-	opts, err := json.UnmarshalExtendedContext[option.Options](bctx, []byte(cfg))
-	if err != nil {
-		return err
-	}
-	bctx, bcancel := context.WithCancel(bctx)
-	defer bcancel()
-	instance, err := box.New(box.Options{Context: bctx, Options: opts})
-	if err != nil {
-		return err
-	}
-	defer instance.Close()
-	if err := instance.Start(); err != nil {
-		return err
-	}
+	defer stop()
 
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	sem := make(chan struct{}, concurrency)
@@ -149,6 +134,37 @@ func testBatch(ctx context.Context, ids []int64, testURL string, timeout time.Du
 	}
 	wg.Wait()
 	return nil
+}
+
+// startTestCore starts an in-process core exposing the nodes (ids comma
+// separated) on 127.0.0.1:port, one proxy user "n<id>" each with the password
+// secret (nbcore.BuildTestConfig); stop closes it.
+func startTestCore(ids string, port int32, secret string) (stop func(), err error) {
+	cfg, err := nbcore.BuildTestConfig(ids, port, secret)
+	if err != nil {
+		return nil, err
+	}
+	bctx := box.Context(context.Background(), include.InboundRegistry(), include.OutboundRegistry(),
+		include.EndpointRegistry(), include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
+	opts, err := json.UnmarshalExtendedContext[option.Options](bctx, []byte(cfg))
+	if err != nil {
+		return nil, err
+	}
+	bctx, bcancel := context.WithCancel(bctx)
+	instance, err := box.New(box.Options{Context: bctx, Options: opts})
+	if err != nil {
+		bcancel()
+		return nil, err
+	}
+	if err := instance.Start(); err != nil {
+		instance.Close()
+		bcancel()
+		return nil, err
+	}
+	return func() {
+		instance.Close()
+		bcancel()
+	}, nil
 }
 
 func report(h LatencyHandler, id int64, ms int32, msg string) {

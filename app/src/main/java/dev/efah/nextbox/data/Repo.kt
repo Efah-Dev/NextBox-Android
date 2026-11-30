@@ -5,6 +5,7 @@ import dev.efah.nextbox.bg.Box
 import dev.efah.nextbox.nbcore.LatencyHandler
 import dev.efah.nextbox.nbcore.Nbcore
 import dev.efah.nextbox.nbtest.LatencyHandler as NbtestHandler
+import dev.efah.nextbox.nbcore.SpeedHandler
 import dev.efah.nextbox.nbtest.Nbtest
 import dev.efah.nextbox.ui.T
 import java.io.File
@@ -39,9 +40,42 @@ object Repo {
     private val _profiles = MutableStateFlow<List<Profile>>(emptyList())
     val profiles: StateFlow<List<Profile>> = _profiles.asStateFlow()
 
+    /**
+     * The nodes of every group, in each group's order: the group card shows
+     * its figures from them, and switching groups shows the new group's
+     * nodes at once (selectGroupNow) instead of waiting for the store.
+     */
+    private val _allNodes = MutableStateFlow<List<Profile>>(emptyList())
+    val allNodes: StateFlow<List<Profile>> = _allNodes.asStateFlow()
+
+    /** Changes one node in both lists (a test result arriving). */
+    private fun updateNode(id: Long, change: (Profile) -> Profile) {
+        _profiles.update { list -> list.map { if (it.id == id) change(it) else it } }
+        _allNodes.update { list -> list.map { if (it.id == id) change(it) else it } }
+    }
+
+    /**
+     * Shows another group at once from the nodes in memory (the group card's
+     * swipe), then saves the choice in the background.
+     */
+    fun selectGroupNow(id: Long) {
+        if (_state.value.currentGroupId == id) return
+        _state.update { it.copy(currentGroupId = id) }
+        _profiles.value = _allNodes.value.filter { it.groupId == id }
+        scope.launch { selectGroup(id) }
+    }
+
     /** Nodes whose latency test is in progress. */
     private val _testing = MutableStateFlow<Set<Long>>(emptySet())
     val testing: StateFlow<Set<Long>> = _testing.asStateFlow()
+
+    /**
+     * The download speed test in progress (null when none): the nodes still
+     * waiting, the one being measured with its live speed, and the progress.
+     */
+    data class SpeedRun(val total: Int = 0, val done: Int = 0, val current: Long = 0, val live: Long = 0, val waiting: Set<Long> = emptySet())
+    private val _speedRun = MutableStateFlow<SpeedRun?>(null)
+    val speedRun: StateFlow<SpeedRun?> = _speedRun.asStateFlow()
 
     /** Latencies measured since the app started, of nodes in any group (the node lists only hold the current group). */
     private val _latencies = MutableStateFlow<Map<Long, Int>>(emptyMap())
@@ -107,7 +141,10 @@ object Repo {
         _state.value = st
         // the switch can also change on the rules page or by importing a backup
         if (st.settings.bypassCn != Prefs.bypassCn.value) Prefs.setBypassCn(st.settings.bypassCn)
-        _profiles.value = NbJson.decodeFromString<List<Profile>>(Nbcore.profiles(st.currentGroupId))
+        // all groups at once (the group card, instant switching); the current group's are among them, in its order
+        val all = NbJson.decodeFromString<List<Profile>>(Nbcore.profiles(0))
+        _allNodes.value = all
+        _profiles.value = all.filter { it.groupId == st.currentGroupId }
     }
 
     /** Runs a nbcore call on the IO dispatcher, then refreshes the flows. */
@@ -485,7 +522,7 @@ object Repo {
         fun onResult(id: Long, latency: Int, message: String) {
             _testing.update { it - id }
             _latencies.update { it + (id to latency) }
-            _profiles.update { list -> list.map { if (it.id == id) it.copy(latency = latency, latencyError = message) else it } }
+            updateNode(id) { it.copy(latency = latency, latencyError = message) }
         }
         scope.launch {
             val jobs = listOf(
@@ -516,6 +553,51 @@ object Repo {
     }
 
     @Volatile private var cancelled = false
+
+    // ---------------------------------------------------------------- download speed
+
+    /** The time (seconds) and amount (MB) per node of the download speed test. */
+    fun speedLimits(): Pair<Int, Int> = runCatching {
+        Nbcore.speedLimits().split(",").let { it[0].toInt() to it[1].toInt() }
+    }.getOrDefault(10 to 50)
+
+    /**
+     * Downloads through each node in turn (as NextBox for Windows); results are
+     * saved on the nodes and show up in [profiles] as they arrive, the progress
+     * in [speedRun]. Goes on in the background whatever page is shown.
+     */
+    fun testSpeed(ids: List<Long>) {
+        if (ids.isEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return
+        _speedRun.value = SpeedRun(total = ids.size, waiting = ids.toSet())
+        for (id in ids) updateNode(id) { it.copy(speed = 0, speedError = "", speedAt = 0) }
+        scope.launch {
+            runCatching {
+                Nbtest.speedTest(ids.joinToString(","), object : SpeedHandler {
+                    override fun onStart(id: Long) {
+                        _speedRun.update { it?.copy(current = id, live = 0, waiting = it.waiting - id) }
+                    }
+                    override fun onTick(id: Long, speed: Long) {
+                        _speedRun.update { it?.copy(live = speed) }
+                    }
+                    override fun onResult(id: Long, speed: Long, message: String) {
+                        val now = System.currentTimeMillis() / 1000
+                        _speedRun.update { it?.copy(done = it.done + 1, current = if (it.current == id) 0 else it.current, live = 0, waiting = it.waiting - id) }
+                        updateNode(id) { it.copy(speed = speed, speedError = message, speedAt = now) }
+                    }
+                })
+            }
+            _speedRun.value = null
+            runCatching { refreshNow() }
+        }
+    }
+
+    /** Forgets the latency and / or download speed results of nodes; how many had one. */
+    suspend fun clearResults(ids: List<Long>, latency: Boolean, speed: Boolean): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching { Nbcore.clearResults(ids.joinToString(","), latency, speed).toInt() }.also {
+            if (latency) _latencies.update { m -> m - ids.toSet() }
+            runCatching { refreshNow() }
+        }
+    }
 
     fun cancelTest() {
         cancelled = true

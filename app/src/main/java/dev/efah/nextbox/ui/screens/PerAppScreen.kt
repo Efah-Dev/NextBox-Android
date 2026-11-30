@@ -74,6 +74,12 @@ fun PerAppScreen(onClose: () -> Unit) {
                     )
                 }
             }
+            // excluding apps: the common apps of mainland China by kind, one tap each
+            item(key = "presets") {
+                androidx.compose.animation.AnimatedVisibility(choice == 2, enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal()) {
+                    AppPresetCard(selected) { Prefs.setPerAppList(it) }
+                }
+            }
         }
     }
 }

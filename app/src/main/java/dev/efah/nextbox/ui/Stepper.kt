@@ -70,8 +70,8 @@ fun NbStepper(
                 value,
                 transitionSpec = {
                     val up = targetState > initialState
-                    (slideInVertically(tween(180)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(180)))
-                        .togetherWith(slideOutVertically(tween(180)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(120)))
+                    (slideInVertically(Motion.base()) { if (up) it / 2 else -it / 2 } + Motion.fadeIn())
+                        .togetherWith(slideOutVertically(Motion.fast()) { if (up) -it / 2 else it / 2 } + Motion.fadeOut())
                 },
                 label = "stepper",
             ) { v ->

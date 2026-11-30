@@ -88,7 +88,7 @@ fun PickerPage(title: String, count: Int, onDone: () -> Unit, onDismiss: () -> U
             }
         }
         val shown = remember { MutableTransitionState(false) }.apply { targetState = true }
-        AnimatedVisibility(shown, enter = slideInVertically(tween(240)) { it / 10 } + fadeIn(tween(200))) {
+        AnimatedVisibility(shown, enter = slideInVertically(dev.efah.nextbox.ui.Motion.slow()) { it / 10 } + dev.efah.nextbox.ui.Motion.fadeIn()) {
             Box(Modifier.fillMaxSize().background(c.bg)) {
                 GlowBackground(strength = 0.6f)
                 Column(Modifier.fillMaxSize().imePadding()) {

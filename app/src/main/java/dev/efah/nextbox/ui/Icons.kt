@@ -46,6 +46,10 @@ object NbIcons {
         "M19 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0",
     )
     val Bolt = stroke("bolt", "M13 3 5 13.5h6L10 21l8-10.5h-6z")
+    val Download = stroke("download", "M12 4v11", "M7 10l5 5 5-5", "M5 20h14")
+    // clearing results: an eraser on a line (as NextBox for Windows)
+    val Eraser = stroke("eraser", "M7 20h13", "M4.6 13.4 13.4 4.6a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 19H8.2l-3.6-3.6a1.4 1.4 0 0 1 0-2z", "M9 9l6 6")
+    val Warning = stroke("warning", "M12 4 2.5 20h19z", "M12 10v4.5", "M12 17.2v.3")
     val Search = stroke("search", "M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13", "M16 16l4 4")
     val Trash = stroke("trash", "M5 7h14", "M10 11v6M14 11v6", "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12", "M9 7V4h6v3")
     val Scan = stroke("scan", "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10")

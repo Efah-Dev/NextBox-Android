@@ -1,0 +1,7 @@
+# Baseline Profile: the app's own code is compiled ahead of time on install
+# (androidx.profileinstaller applies it, also for APKs installed by hand), so
+# the first start, the first visit of a page and the first scroll of the node
+# list do not stutter while the code is still interpreted. The Compose
+# libraries bring profiles of their own; these rules add NextBox's classes.
+HSPLdev/efah/nextbox/**;->**(**)**
+Ldev/efah/nextbox/**;

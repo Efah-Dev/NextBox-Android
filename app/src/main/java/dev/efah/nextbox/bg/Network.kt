@@ -25,6 +25,15 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.Dispatchers
 
+/** Whether the phone is on mobile data now (the download test warns before it uses data). */
+fun onMobileData(ctx: android.content.Context): Boolean {
+    val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+    // with the VPN on, the active network is the VPN: look at the one under it
+    val net = DefaultNetworkMonitor.defaultNetwork ?: cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+}
+
 /** Follows the underlying (non-VPN) default network and reports it to sing-box. */
 object DefaultNetworkMonitor {
     @Volatile

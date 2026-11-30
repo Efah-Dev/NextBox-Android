@@ -3,10 +3,6 @@ package dev.efah.nextbox.ui.screens
 import dev.efah.nextbox.ui.LeaveWhenEmpty
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -21,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,7 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -51,7 +48,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -74,9 +70,7 @@ import dev.efah.nextbox.ui.ChoiceOption
 import dev.efah.nextbox.ui.ChoiceSheet
 import dev.efah.nextbox.ui.dragRow
 import dev.efah.nextbox.ui.EmptyHint
-import dev.efah.nextbox.ui.fmtAgo
 import dev.efah.nextbox.ui.fmtBytes
-import dev.efah.nextbox.ui.fmtDate
 import dev.efah.nextbox.ui.glass
 import dev.efah.nextbox.ui.GlassScreen
 import dev.efah.nextbox.ui.label
@@ -96,7 +90,6 @@ import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
 import dev.efah.nextbox.ui.TopBar
-import dev.efah.nextbox.ui.UsageBar
 import dev.efah.nextbox.ui.dragSelect
 import dev.efah.nextbox.ui.NbFab
 import dev.efah.nextbox.ui.rememberDragSelectState
@@ -104,6 +97,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -127,9 +122,12 @@ fun NodesScreen(
 ) {
     val c = Nb.c
     val toast = LocalToast.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val state by Repo.state.collectAsState()
     val profiles by Repo.profiles.collectAsState()
     val testing by Repo.testing.collectAsState()
+    // whether a download test runs (the live figures change four times a second: only the rows' results read them)
+    val speedActive by remember { Repo.speedRun.map { it != null }.distinctUntilChanged() }.collectAsState(false)
     val updating by Repo.updating.collectAsState()
     val scope = rememberCoroutineScope()
     val group = state.groups.firstOrNull { it.id == state.currentGroupId }
@@ -166,22 +164,69 @@ fun NodesScreen(
     val dragPick = rememberDragSelectState()
     // what a reveal (NodesReveal) lights up for a moment: a node id, or "p" + a policy group id
     var flash by remember { mutableStateOf<Any?>(null) }
-    // the group list, opened from the title (GroupSheet.kt)
+    // the group list, opened from the group card's pill (GroupSheet.kt)
     var groupSheet by remember { mutableStateOf(false) }
+    // the group card (GroupCard.kt): 分组代理 first when there are policy groups, then the groups
+    val cardPages = remember(policies.isNotEmpty(), state.groups) {
+        (if (policies.isNotEmpty()) listOf(GroupPage(null)) else emptyList()) + state.groups.map { GroupPage(it) }
+    }
+    val cardAt = if (showPolicies) 0 else cardPages.indexOfFirst { it.group?.id == state.currentGroupId }.coerceAtLeast(0)
+    val cardN = cardPages.size.coerceAtLeast(1)
+    val allNodes by Repo.allNodes.collectAsState()
+    val cardPager = androidx.compose.foundation.pager.rememberPagerState(initialPage = groupStartPage(cardN, cardAt)) { GROUP_LOOPS * cardN }
+    val cardNow by androidx.compose.runtime.rememberUpdatedState(cardAt)
+    val cardList by androidx.compose.runtime.rememberUpdatedState(cardPages)
+    // the group changed by the card: the list already moved with the finger, no slide-in afterwards
+    var fromCard by remember { mutableStateOf(false) }
+    var cardMenu by remember { mutableStateOf<Group?>(null) }
+    // a swipe that passes half way changes the group at once (the nodes are in memory),
+    // while the finger is still down
+    LaunchedEffect(cardPager) {
+        androidx.compose.runtime.snapshotFlow { cardPager.currentPage }.collect { page ->
+            val pages = cardList
+            val at = Math.floorMod(page, pages.size.coerceAtLeast(1))
+            if (at == cardNow || at >= pages.size) return@collect
+            val p = pages[at]
+            fromCard = true
+            picked = null
+            if (p.group == null) {
+                showPolicies = true
+                scope.launch { Repo.loadPolicies() }
+            } else {
+                showPolicies = false
+                Repo.selectGroupNow(p.group.id)
+            }
+        }
+    }
+    // the group changed elsewhere (the group list, the home page): the card goes there at once
+    LaunchedEffect(cardAt, cardN) {
+        if (cardPager.isScrollInProgress) return@LaunchedEffect
+        val at = Math.floorMod(cardPager.currentPage, cardN)
+        if (at == cardAt) return@LaunchedEffect
+        var delta = cardAt - at
+        if (delta > cardN / 2) delta -= cardN
+        if (delta < -cardN / 2) delta += cardN
+        cardPager.scrollToPage(cardPager.currentPage + delta)
+    }
+    // the card scrolled out of sight: the title offers the group list instead
+    val cardOut by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
     // picking several nodes: sideways moves are ours, not a swipe to the next page
     val busy = picked != null || drag.key != null || policySel.active
     LaunchedEffect(busy) { dev.efah.nextbox.ui.PageSwipe.blocked = busy }
     DisposableEffect(Unit) { onDispose { dev.efah.nextbox.ui.PageSwipe.blocked = false } }
 
     val base = arranged ?: profiles
-    val shown = remember(base, query) {
-        val q = query?.trim()?.lowercase().orEmpty()
-        if (q.isEmpty()) {
-            base
-        } else {
-            base.filter { it.name.lowercase().contains(q) || it.type.contains(q) || serverOf(it).lowercase().contains(q) }
-        }
+    // searching (NodeSearch.kt): text, quick filters, this group or all groups
+    var search by remember { mutableStateOf(SearchFilter()) }
+    val searchFrom = if (query != null && search.allGroups) allNodes else base
+    val shown = remember(searchFrom, query, search) {
+        if (query == null) searchFrom else searchNodes(searchFrom, query.orEmpty(), search) { serverOf(it) }
     }
+    androidx.activity.compose.BackHandler(enabled = query != null) {
+        query = null
+        search = SearchFilter()
+    }
+    val groupNames = remember(state.groups) { state.groups.associate { it.id to it.displayName } }
     // dragging works on the whole list only, not on search results or while picking
     val canDrag = query.isNullOrBlank() && picked == null
 
@@ -221,6 +266,14 @@ fun NodesScreen(
     // the group is sorted afterwards as the settings say (a single node is
     // never moved); the first test of a whole group asks once
     var sortAsk by remember { mutableStateOf<List<Long>?>(null) }
+    // the nodes the page is about: on 分组代理 those of the policy groups, else the nodes shown
+    val pageNodes = if (showPolicies) {
+        val inPolicies = policies.flatMap { p -> p.nodes.map { it.id } }.toSet()
+        allNodes.filter { it.id in inPolicies }
+    } else {
+        shown
+    }
+
     fun testGroup(ids: List<Long>) {
         val pref = state.settings.sortAfterTest
         when {
@@ -256,6 +309,7 @@ fun NodesScreen(
         when (action) {
             "update" -> Repo.updateInBackground(g.id)
             "test" -> testGroup(profiles.map { it.id })
+            "speed" -> dialog = "speed"
             "clash" -> Repo.reviewClash(g.id)
             else -> { dialogGroup = g; dialog = action }
         }
@@ -272,38 +326,75 @@ fun NodesScreen(
             } else if (policySel.active) {
                 val ids = policies.map { it.id }
                 dev.efah.nextbox.ui.SelectionTopBar(policySel.count, policySel.all(ids), { policySel.toggleAll(ids) }, { policySel.stop() })
+            } else if (query != null) {
+                SearchTopBar(query.orEmpty(), { query = it }, {
+                    query = null
+                    search = SearchFilter()
+                })
+                SearchFilters(if (search.allGroups) allNodes else base, shown.size, search) { search = it }
             } else {
-                TopBar(
-                    if (showPolicies) T("分组代理") else group?.displayName ?: T("节点"),
-                    onTitleClick = { groupSheet = true },
-                ) {
-                    if (testing.isNotEmpty()) {
-                        BarIcon(NbIcons.Close, T("停止测速"), { Repo.cancelTest() })
-                    } else {
-                        BarIcon(NbIcons.Bolt, T("全部测速"), { testGroup(shown.map { it.id }) })
+                TopBar(T("节点"), titleExtra = {
+                    androidx.compose.animation.AnimatedVisibility(
+                        cardOut && query == null && cardPages.size > 1,
+                        enter = dev.efah.nextbox.ui.Motion.popIn(), exit = dev.efah.nextbox.ui.Motion.popOut(),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 10.dp).clip(RoundedCornerShape(999.dp)).background(c.accentSoft)
+                                .clickable { groupSheet = true }.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (showPolicies) T("分组代理") else group?.displayName.orEmpty(), color = c.accentInk, fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp),
+                            )
+                            Icon(NbIcons.ChevronDown, T("切换分组"), tint = c.accentInk, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }) {
+                    // the two tests: each one is its own stop button while it runs
+                    androidx.compose.animation.AnimatedContent(testing.isNotEmpty(), transitionSpec = { dev.efah.nextbox.ui.Motion.popIn() togetherWith dev.efah.nextbox.ui.Motion.popOut() }, label = "lat") { on ->
+                        if (on) BarIcon(NbIcons.Close, T("停止测延迟"), { Repo.cancelTest() })
+                        else BarIcon(NbIcons.Bolt, T("测延迟"), {
+                            if (speedActive) return@BarIcon
+                            if (showPolicies) Repo.testLatency(pageNodes.map { it.id }) else testGroup(shown.map { it.id })
+                        })
+                    }
+                    androidx.compose.animation.AnimatedContent(speedActive, transitionSpec = { dev.efah.nextbox.ui.Motion.popIn() togetherWith dev.efah.nextbox.ui.Motion.popOut() }, label = "spd") { on ->
+                        if (on) BarIcon(NbIcons.Close, T("停止测下载速度"), { Repo.cancelTest() })
+                        else BarIcon(NbIcons.Download, T("测下载速度"), { if (testing.isEmpty() && pageNodes.isNotEmpty()) dialog = "speed" })
                     }
                     BarIcon(NbIcons.Search, T("搜索节点"), { query = if (query == null) "" else null })
                     Box {
                         BarIcon(NbIcons.More, T("更多"), { menu = true })
                         NbMenu(menu, { menu = false }) {
-                            NbMenuItem(T("多选"), NbIcons.CheckBox, { menu = false; picked = emptySet() })
-                            NbMenuItem(T("排列方式…"), NbIcons.Sort, { menu = false; dialog = "order" })
-                            NbMenuItem(T("删除重复节点"), NbIcons.Copy, { menu = false; dialog = "duplicates" })
-                            if (group != null && !group.default) {
+                            if (showPolicies) {
+                                NbMenuItem(T("多选"), NbIcons.CheckBox, { menu = false; policySel.start() })
+                            } else {
+                                NbMenuItem(T("多选"), NbIcons.CheckBox, { menu = false; picked = emptySet() })
+                                NbMenuItem(T("排列方式…"), NbIcons.Sort, { menu = false; dialog = "order" })
+                                NbMenuItem(T("删除重复节点"), NbIcons.Copy, { menu = false; dialog = "duplicates" })
+                            }
+                            NbMenuDivider()
+                            val ids = pageNodes.map { it.id }
+                            val busy = testing.isNotEmpty() || speedActive
+                            NbMenuItem(T("清除延迟结果"), NbIcons.Eraser, {
+                                menu = false
+                                scope.launch { Repo.clearResults(ids, latency = true, speed = false).onSuccess { if (it > 0) toast.ok(T("已清除 %d 个节点的延迟结果", it)) } }
+                            }, enabled = !busy && pageNodes.any { it.latency != 0 })
+                            NbMenuItem(T("清除测速结果"), NbIcons.Eraser, {
+                                menu = false
+                                scope.launch { Repo.clearResults(ids, latency = false, speed = true).onSuccess { if (it > 0) toast.ok(T("已清除 %d 个节点的测速结果", it)) } }
+                            }, enabled = !busy && pageNodes.any { it.speedAt != 0L })
+                            if (showPolicies) {
+                                NbMenuDivider()
+                                NbMenuItem(T("删除所有分组代理"), NbIcons.Trash, { menu = false; dialog = "delete-all-policies" }, danger = true)
+                            } else if (group != null && !group.default) {
                                 NbMenuDivider()
                                 GroupMenuItems(group, { menu = false }) { groupAction(group, it) }
                             }
                         }
                     }
                 }
-            }
-            if (query != null && picked == null) {
-                NbField(
-                    query.orEmpty(), { query = it }, singleLine = true,
-                    placeholder = { Text(T("搜索名称、协议或服务器地址")) },
-                    leadingIcon = { Icon(NbIcons.Search, null, tint = c.muted, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                )
             }
         },
         floating = { backdrop ->
@@ -391,11 +482,16 @@ fun NodesScreen(
         var lastKey by remember { mutableStateOf(sideKey) }
         LaunchedEffect(sideKey) {
             if (sideKey == lastKey) return@LaunchedEffect
-            val keys: List<Any> = state.groups.map { it.id } + "policies"
+            if (fromCard) {
+                fromCard = false
+                lastKey = sideKey
+                return@LaunchedEffect
+            }
+            val keys: List<Any> = listOf<Any>("policies") + state.groups.map { it.id }
             val dir = if (keys.indexOf(sideKey) >= keys.indexOf(lastKey)) 1f else -1f
             lastKey = sideKey
             swap.snapTo(dir)
-            swap.animateTo(0f, tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
+            swap.animateTo(0f, dev.efah.nextbox.ui.Motion.slow())
         }
         LazyColumn(
             state = list,
@@ -405,19 +501,45 @@ fun NodesScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
-                .graphicsLayer {
-                    translationX = swap.value * 40.dp.toPx()
-                    alpha = 1f - kotlin.math.abs(swap.value)
-                }
                 .dragSelect(
                 dragPick, list, shown.map { it.id }, picked.orEmpty(), enabled = picked != null,
             ) { picked = it },
         ) {
+            // the rows below the card: they come in from the side after a switch, and while the
+            // card is dragged they move with the finger (read in the drawing step only)
+            val follow = Modifier.graphicsLayer {
+                val f = cardPager.currentPageOffsetFraction
+                translationX = swap.value * 40.dp.toPx() - f * size.width * 0.55f
+                alpha = ((1f - kotlin.math.abs(swap.value)) * (1f - kotlin.math.abs(f) * 1.6f)).coerceIn(0f, 1f)
+            }
+            if (query == null && picked == null && !policySel.active && cardPages.isNotEmpty()) {
+                item(key = "group-card") {
+                    Box(Modifier.padding(bottom = 4.dp)) {
+                        GroupCard(
+                            cardPager, cardPages, allNodes, policies, state.selectedPolicy, updating,
+                            onOpenList = { groupSheet = true },
+                            onRefresh = { g -> Repo.updateInBackground(g.id) },
+                            onSort = { g ->
+                                scope.launch {
+                                    Repo.sortGroup(g.sortBy, dev.efah.nextbox.ui.Sorting.next(g.sortDir)).onFailure { toast.error(it.message ?: T("保存失败")) }
+                                }
+                            },
+                            onLongPress = { g -> cardMenu = g },
+                        )
+                        // the card's menu opens on its right
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 56.dp)) {
+                            NbMenu(cardMenu != null, { cardMenu = null }) {
+                                cardMenu?.let { g -> GroupMenuItems(g, { cardMenu = null }) { groupAction(g, it) } }
+                            }
+                        }
+                    }
+                }
+            }
             if (showPolicies) {
                 items(policies, key = { "p" + it.id }) { p ->
                     val used = state.selectedPolicy == p.id
-                    val lit by animateColorAsState(if (flash == "p" + p.id) c.accent else Color.Transparent, tween(400), label = "plit")
-                    Box(Modifier.border(2.dp, lit, RoundedCornerShape(20.dp))) {
+                    val lit by animateColorAsState(if (flash == "p" + p.id) c.accent else Color.Transparent, dev.efah.nextbox.ui.Motion.slow(), label = "plit")
+                    Box(Modifier.animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast()).then(follow).border(2.dp, lit, RoundedCornerShape(20.dp))) {
                     PolicyUseCard(
                         p, used, if (used) runningNode else 0L,
                         picking = policySel.active, picked = policySel.has(p.id),
@@ -437,14 +559,14 @@ fun NodesScreen(
                 item(key = "policy-hint") {
                     Text(
                         T("在任意分组里选择一个节点，即可改回单个节点。"), style = NbType.small, color = c.muted,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = follow.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
                 return@LazyColumn
             }
             if (Repo.ADDING in updating) {
                 item(key = "adding") {
-                    NbCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                    NbCard(follow.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
                             Spacer(Modifier.width(12.dp))
@@ -453,34 +575,14 @@ fun NodesScreen(
                     }
                 }
             }
-            if (group != null && group.isSubscription && query == null && picked == null) {
-                item(key = "sub") {
-                    var subMenu by remember { mutableStateOf(false) }
-                    Box {
-                        SubscriptionCard(
-                            group, profiles.size, group.id in updating,
-                            onRefresh = { Repo.updateInBackground(group.id) },
-                            onLongClick = { subMenu = true },
-                            onSort = {
-                                scope.launch {
-                                    Repo.sortGroup(group.sortBy, dev.efah.nextbox.ui.Sorting.next(group.sortDir))
-                                        .onFailure { toast.error(it.message ?: T("保存失败")) }
-                                }
-                            },
-                        )
-                        NbMenu(subMenu, { subMenu = false }, offset = DpOffset(24.dp, 4.dp)) {
-                            GroupMenuItems(group, { subMenu = false }) { groupAction(group, it) }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
-            }
             if (shown.isEmpty()) {
                 item(key = "empty") {
+                    Box(follow) {
                     if (profiles.isEmpty()) {
                         EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、剪贴板或手动添加"))
                     } else {
-                        EmptyHint(T("没有匹配的节点"), T("换个关键词试试"))
+                        EmptyHint(T("没有找到"), if (search.any) T("试试清除筛选，或换个关键词") else T("换个关键词试试"))
+                    }
                     }
                 }
             }
@@ -488,7 +590,8 @@ fun NodesScreen(
                 val sel = picked
                 var rowMenu by remember { mutableStateOf(false) }
                 Box(
-                    Modifier.animateItem(placementSpec = if (drag.key != null) null else androidx.compose.animation.core.spring())
+                    Modifier.animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = if (drag.key != null) null else dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast())
+                        .then(follow)
                         .dragRow(drag, p.id)
                         .longPressDrag(
                             drag, list, p.id, shown.map { it.id }, gap = 6.dp, enabled = canDrag,
@@ -512,6 +615,8 @@ fun NodesScreen(
                         selected = p.id == state.selectedId && state.selectedPolicy == 0L,
                         testing = p.id in testing,
                         picked = sel?.contains(p.id),
+                        highlight = query.orEmpty().trim(),
+                        groupName = if (query != null && search.allGroups) groupNames[p.groupId] else null,
                         lifted = drag.key == p.id,
                         flash = flash == p.id,
                         onClick = {
@@ -546,7 +651,7 @@ fun NodesScreen(
                 groupSheet = false
                 picked = null
                 showPolicies = false
-                scope.launch { Repo.selectGroup(g.id) }
+                Repo.selectGroupNow(g.id)
             },
             onPolicies = {
                 groupSheet = false
@@ -619,6 +724,31 @@ fun NodesScreen(
     val dg = dialogGroup ?: group
     sortAsk?.let { ids -> SortAfterTestDialog(ids.size, { sortAsk = null }) { by -> sortAsk = null; Repo.testLatency(ids, by) } }
     when (dialog) {
+        "speed" -> {
+            val ids = pageNodes.filter { !it.isChain || it.members.none { m -> m.name.isEmpty() } }.map { it.id }
+            val (secs, mb) = remember { Repo.speedLimits() }
+            val cellular = remember { dev.efah.nextbox.bg.onMobileData(ctx) }
+            dev.efah.nextbox.ui.NbAlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text(T("测下载速度")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (cellular) {
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.bad.copy(alpha = 0.12f)).padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(NbIcons.Warning, null, tint = c.bad, modifier = Modifier.size(18.dp))
+                                Text(T("正在使用移动数据，测速会消耗手机流量"), color = c.bad, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                        Text(T("依次经每个节点下载测试文件，每个节点最多 %d 秒或 %d MB。共 %d 个节点，最多约消耗 %s 流量。", secs, mb, ids.size, dev.efah.nextbox.ui.fmtBytes(ids.size.toLong() * mb * 1024 * 1024)))
+                    }
+                },
+                confirmButton = { NbButton(T("开始"), { dialog = null; Repo.testSpeed(ids) }, kind = if (cellular) BtnKind.Danger else BtnKind.Primary) },
+                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+            )
+        }
         "sub" -> TwoFieldDialog(
             title = T("添加订阅"), first = T("名称"), second = T("订阅地址"), initialFirst = "", initialSecond = "",
             confirm = T("添加"), onDismiss = { dialog = null },
@@ -640,6 +770,21 @@ fun NodesScreen(
                             // still picking among the rest; none left: done
                             if (Repo.policies.value.isEmpty()) policySel.stop() else policySel.start()
                         }
+                    }, kind = BtnKind.Danger)
+                },
+                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+            )
+        }
+        "delete-all-policies" -> {
+            val ids = policies.map { it.id }
+            dev.efah.nextbox.ui.NbAlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text(T("删除所有分组代理")) },
+                text = { Text(T("确定删除全部 %d 个分组代理吗？用到它们的规则会改走当前节点。", ids.size)) },
+                confirmButton = {
+                    NbButton(T("全部删除"), {
+                        dialog = null
+                        scope.launch { for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) } }
                     }, kind = BtnKind.Danger)
                 },
                 dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
@@ -716,7 +861,8 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
     fun act(a: String) { close(); onAction(a) }
     if (g.isSubscription) NbMenuItem(T("更新订阅"), NbIcons.Refresh, { act("update") })
     NbMenuItem(if (g.isSubscription) T("编辑订阅") else T("编辑分组"), NbIcons.Edit, { act("edit-group") })
-    NbMenuItem(T("测速这个分组"), NbIcons.Bolt, { act("test") })
+    NbMenuItem(T("测延迟"), NbIcons.Bolt, { act("test") })
+    NbMenuItem(T("测下载速度"), NbIcons.Download, { act("speed") })
     // only for a Clash subscription (asked about its other parts once)
     if (g.isSubscription && g.clash != null) NbMenuItem(T("订阅附带的分组和规则"), NbIcons.Layers, { act("clash") }, sub = T("机场的分组、规则、DNS"))
     NbMenuDivider()
@@ -743,59 +889,6 @@ private fun protocolTag(type: String): String = when (type) {
     else -> protocolName(type)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SubscriptionCard(g: Group, count: Int, updating: Boolean, onRefresh: () -> Unit, onLongClick: () -> Unit, onSort: () -> Unit) {
-    val c = Nb.c
-    NbCard(Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(onClick = {}, onLongClick = onLongClick), padding = PaddingValues(0.dp)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(T("%d 个节点", count), style = NbType.bodyBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (updating) T("节点正在更新，请等待……") else fmtAgo(g.updatedAt), style = NbType.small, color = if (updating) c.accentInk else c.muted)
-                }
-                // once a sort was chosen (排列方式), its direction is one tap away
-                if (g.sortBy.isNotEmpty()) {
-                    dev.efah.nextbox.ui.SortChip(
-                        g.sortDir, dev.efah.nextbox.ui.Sorting.keyLabel(g.sortBy),
-                        dev.efah.nextbox.ui.Sorting.keyLabel(g.sortBy) + " · " + dev.efah.nextbox.ui.Sorting.dirLabel(g.sortDir),
-                        onSort, Modifier.padding(end = 8.dp),
-                    )
-                }
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(c.accentSoft).clickable(enabled = !updating, onClick = onRefresh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (updating) {
-                        // the spinner only animates while it is on screen
-                        val spin = rememberInfiniteTransition(label = "spin")
-                        val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle")
-                        Icon(NbIcons.Refresh, null, tint = c.accentInk, modifier = Modifier.size(20.dp).rotate(angle))
-                    } else {
-                        Icon(NbIcons.Refresh, T("更新订阅"), tint = c.accentInk, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-            val u = g.usage
-            if (u != null && u.total > 0) {
-                Spacer(Modifier.height(10.dp))
-                UsageBar((u.upload + u.download).toFloat() / u.total)
-                Spacer(Modifier.height(8.dp))
-                Row {
-                    Text(
-                        T("已用 %s / %s", fmtBytes(u.upload + u.download), fmtBytes(u.total)),
-                        style = NbType.small, color = c.muted, modifier = Modifier.weight(1f),
-                    )
-                    if (u.expire > 0) Text(T("到期 %s", fmtDate(u.expire)), style = NbType.small, color = c.muted)
-                }
-            }
-        }
-        AnimatedVisibility(updating) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = c.accent, trackColor = c.accentSoft)
-        }
-    }
-}
-
 /**
  * picked: null in normal mode, otherwise whether the row is ticked in
  * multi-select mode (the box takes the place of the check mark, on the
@@ -809,6 +902,10 @@ private fun NodeRow(
     selected: Boolean,
     testing: Boolean,
     picked: Boolean?,
+    /** The words searched for, marked in the name. */
+    highlight: String = "",
+    /** Searching all groups: the group the node is in. */
+    groupName: String? = null,
     lifted: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
@@ -845,8 +942,9 @@ private fun NodeRow(
         Column(Modifier.weight(1f)) {
             dev.efah.nextbox.ui.FlagText(
                 p.label, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight,
             )
+            if (groupName != null) Text(groupName, style = NbType.small.copy(fontSize = 11.sp), color = c.accentInk, maxLines = 1)
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // a tight line height: the default one made the tag, and the row, taller than the text
                 Text(
@@ -865,11 +963,7 @@ private fun NodeRow(
             }
         }
         // the node in use shows by its colours (no mark taking room on the right)
-        if (testing) {
-            CircularProgressIndicator(Modifier.padding(start = 8.dp).size(16.dp), strokeWidth = 2.dp, color = c.accent)
-        } else {
-            LatencyText(p.latency, Modifier.padding(start = 8.dp))
-        }
+        dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 52.dp))
     }
 }
 

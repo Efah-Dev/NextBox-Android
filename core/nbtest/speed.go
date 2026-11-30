@@ -1,0 +1,30 @@
+package nbtest
+
+import nbcore "nextbox/mobile"
+
+// SpeedTest measures the download speed of the given nodes (comma separated
+// ids) one after another, through an in-process core (nbcore.SpeedTest does
+// the measuring, shared with NextBox for Windows). It blocks until done or
+// nbcore.CancelTest; results are saved on the nodes.
+func SpeedTest(ids string, h nbcore.SpeedHandler) error {
+	return nbcore.SpeedTest(ids, &coreProxy{}, h)
+}
+
+// coreProxy is the temporary core of a speed test (nbcore.TestProxy).
+type coreProxy struct{ stop func() }
+
+func (p *coreProxy) Start(ids string, port int32, secret string) error {
+	stop, err := startTestCore(ids, port, secret)
+	if err != nil {
+		return err
+	}
+	p.stop = stop
+	return nil
+}
+
+func (p *coreProxy) Stop() {
+	if p.stop != nil {
+		p.stop()
+		p.stop = nil
+	}
+}

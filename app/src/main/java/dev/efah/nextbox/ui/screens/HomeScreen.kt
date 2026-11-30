@@ -566,7 +566,7 @@ private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error:
     Column(Modifier.fillMaxWidth().height(if (compact) 46.dp else 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedContent(
             targetState = status,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+            transitionSpec = { dev.efah.nextbox.ui.Motion.fadeIn() togetherWith dev.efah.nextbox.ui.Motion.fadeOut() },
             label = "status",
         ) { st ->
             Text(

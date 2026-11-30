@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
+import dev.efah.nextbox.ui.theme.softFill
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -175,8 +176,22 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     val pager = rememberPagerState(initialPage = tab.ordinal) { Tab.entries.size }
     // the bar (and anything else setting tab) moves the pager; a swipe that
     // settles on a page sets tab
-    LaunchedEffect(tab) { if (pager.currentPage != tab.ordinal) pager.animateScrollToPage(tab.ordinal) }
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { tab = Tab.entries[it] } }
+    // a far page (首页 → 设置): first next to it at once, then one slide, so the
+    // pages between are neither shown flashing by nor drawn
+    var jumping by remember { mutableStateOf(false) }
+    LaunchedEffect(tab) {
+        val to = tab.ordinal
+        val from = pager.currentPage
+        if (from == to) return@LaunchedEffect
+        jumping = true
+        try {
+            if (kotlin.math.abs(to - from) > 1) pager.scrollToPage(if (to > from) to - 1 else to + 1)
+            pager.animateScrollToPage(to, animationSpec = Motion.slow())
+        } finally {
+            jumping = false
+        }
+    }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { if (!jumping) tab = Tab.entries[it] } }
     // pages opened on top of the tabs, last one shown; Back closes the top one
     val stack = remember { androidx.compose.runtime.mutableStateListOf<Overlay>() }
     val overlay = stack.lastOrNull()
@@ -343,10 +358,12 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             AnimatedContent(
                 targetState = overlay,
                 transitionSpec = {
+                    // a page opened on top comes in from the right while the one below
+                    // eases out; going back, the reverse (Motion: the same as Windows)
                     if (forward) {
-                        (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(150))
+                        Motion.slideIn(1) togetherWith Motion.slideOut(1)
                     } else {
-                        fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(200)))
+                        Motion.slideIn(-1) togetherWith Motion.slideOut(-1)
                     }
                 },
                 label = "overlay",
@@ -567,7 +584,7 @@ private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, m
                 .fillMaxHeight()
                 .padding(5.dp)
                 .clip(RoundedCornerShape(27.dp))
-                .background(c.accentSoft.copy(alpha = if (c.dark) 0.7f else 0.8f)),
+                .background(c.softFill, alpha = if (c.dark) 0.7f else 0.8f),
         )
         Row(Modifier.fillMaxSize()) {
             Tab.entries.forEach { t ->

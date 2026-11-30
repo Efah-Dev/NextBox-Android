@@ -75,7 +75,27 @@ fun FlagText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: androidx.compose.ui.text.style.TextOverflow = androidx.compose.ui.text.style.TextOverflow.Clip,
     textDecoration: androidx.compose.ui.text.style.TextDecoration? = null,
+    /** Words to mark (a search), case-insensitively. */
+    highlight: String = "",
 ) {
+    if (highlight.isNotEmpty() && text.contains(highlight, ignoreCase = true)) {
+        val mark = dev.efah.nextbox.ui.theme.Nb.c.accent.copy(alpha = 0.28f)
+        val annotated = androidx.compose.ui.text.buildAnnotatedString {
+            var at = 0
+            while (true) {
+                val i = text.indexOf(highlight, at, ignoreCase = true)
+                if (i < 0) break
+                append(text.substring(at, i))
+                pushStyle(androidx.compose.ui.text.SpanStyle(background = mark))
+                append(text.substring(i, i + highlight.length))
+                pop()
+                at = i + highlight.length
+            }
+            append(text.substring(at))
+        }
+        androidx.compose.material3.Text(text = annotated, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textDecoration = textDecoration, style = style, maxLines = maxLines, overflow = overflow)
+        return
+    }
     if (!twFlagMissing || TW_FLAG !in text) {
         androidx.compose.material3.Text(text = text, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textDecoration = textDecoration, style = style, maxLines = maxLines, overflow = overflow)
         return

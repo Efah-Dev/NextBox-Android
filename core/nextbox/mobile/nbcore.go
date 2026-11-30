@@ -327,7 +327,7 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 	g, _ := s.Group(groupID)
 	g.UpdatedAt = time.Now().Unix()
 	if res.Usage != nil {
-		g.Usage = res.Usage
+		g.Usage, g.UsageAt = res.Usage, g.UpdatedAt
 	}
 	// the DNS the subscription names, offered in Settings → DNS
 	g.SuggestedDNS = nil

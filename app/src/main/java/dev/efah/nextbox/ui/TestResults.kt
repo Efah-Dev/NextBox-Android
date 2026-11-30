@@ -1,0 +1,64 @@
+package dev.efah.nextbox.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.efah.nextbox.data.Profile
+import dev.efah.nextbox.data.Repo
+import dev.efah.nextbox.ui.screens.LatencyText
+import dev.efah.nextbox.ui.theme.Nb
+
+/**
+ * A node's test results on the right of its row: the latency above the
+ * download speed, centred on each other; only one of them, centred, when
+ * the other was never measured. While a test runs: a spinner (latency),
+ * the live speed or 等待中 (download).
+ */
+@Composable
+fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifier) {
+    val c = Nb.c
+    // read here, not by the page: only this small part follows the live figures
+    val run = Repo.speedRun.collectAsState().value
+    val speedLive = run != null && run.current == p.id
+    val speedWaiting = run != null && p.id in run.waiting
+    val hasSpeed = p.speedAt != 0L || speedLive || speedWaiting
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (latencyTesting) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.accent)
+        } else {
+            LatencyText(p.latency)
+        }
+        if (hasSpeed) {
+            // the words change with a short fade (not the live figure: it changes every quarter second)
+            AnimatedContent(
+                when {
+                    speedLive -> "live"
+                    speedWaiting -> "wait"
+                    p.speedError.isNotEmpty() -> "bad"
+                    else -> "ok"
+                },
+                transitionSpec = { Motion.fadeIn() togetherWith Motion.fadeOut() },
+                label = "speed",
+            ) { kind ->
+                val (text, color) = when (kind) {
+                    "live" -> "↓ " + fmtSpeed(run?.live ?: 0) to c.accent
+                    "wait" -> T("等待中") to c.muted
+                    "bad" -> T("失败") to c.bad
+                    else -> fmtSpeed(p.speed) to c.text.copy(alpha = 0.72f)
+                }
+                Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+            }
+        }
+    }
+}

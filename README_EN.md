@@ -30,29 +30,28 @@ the same rules route the same way on your phone and your PC, and encrypted backu
 
 > NextBox is an independent project, not affiliated with or endorsed by SagerNet / sing-box or MatsuriDayo / nekoray.
 
-## What's new in 2.3.3
+## What's new in 2.3.4
 
 **New**
 
-- Two-colour themes: one colour or two in the theme sheet; six preset pairs or two colours of your own, used by the connect button, the background and the speed chart
-- Select several policy groups (nodes page and rules page) to test or delete them, and several DNS overrides to turn them on or off or delete them; long press to start
-- Tap the nodes page's title to switch groups: every group with its node count, usage and last update; long press for its menu, hold and drag to reorder; policy groups at the top
+- Download speed test: a "Test download speed" button in the nodes page's top bar (the latency test stays), measuring the same way as the Windows app; results are saved on the nodes and shown under the latency on the right of each row; on mobile data a clear warning comes first; Settings → Test sets the seconds and MB per node and the test file
+- The nodes page's ⋯ menu can clear the latency or speed results of the current group
+- Proxy scope → all but the selected apps has presets of common apps: chat, news and communities, payment, banks, food and local, shopping, travel, study and work, cloud drives and tools, smart home, government and carriers, games, video and music; one tap ticks the installed apps of a kind, a long press lists them; the preset card folds away
+- Group card: the first card of the node list shows the group's name, node count and last update, its usage (or why there is none), and how many nodes work with the fastest latency and download; the name opens the group list, swiping the card changes the group with the node list following the finger, round from the last to the first; once the card is scrolled away a small button by the title switches groups; a long press opens the group's menu
+- New node search: the top bar becomes the search field, with quick filters for usable nodes, regions and protocols, the number found, this group or all groups, and the matched words marked; region names work too (such as "Japan")
 
 **Improved**
 
-- Switching groups on the nodes page, the list slides in from the group's side
-- The default test URL is now gstatic (`www.gstatic.com/generate_204`). Settings still on the old default (Google) move to it; a URL you picked stays. Choosing Cloudflare shows that nodes relayed by Cloudflare fail with it
-- The home page's exit check goes straight through the node in use, whatever the routing rules say; when the test URL does not open, a fallback URL is tried. Three states: fine, yellow "Node works, test URL unreachable", red "Node unreachable"; tap for the reason and a way to the test URL setting
-- Automatic node selection: when the selected node fails the test URL, a fallback URL is tried first, and a working node is kept; it is no longer switched away from or disconnected because of the test URL. The timeout is 5 seconds by default and never shorter than the latency test's
-- URL test: a node counts as working once the first request is answered; a failed second request no longer counts as a timeout
-- The subscription card no longer repeats the group name
+- Two-colour themes now colour the main buttons, switches, the bottom bar, the add button's ring and the usage bar; one-colour themes no longer mix in blue
+- Every transition uses one set of durations and curves (the same as the Windows app): opening and closing pages, buttons and cards that spring back, rows added, removed or sorted
+- Jumping to a far page from the bottom bar no longer flashes the pages in between
+- During a speed test only the results are redrawn, so long lists no longer stutter
+- A Baseline Profile makes the first start and the first visit of each page smoother
+- Subscription updates keep the latency and speed of nodes that did not change
+- When the last update of a subscription brought no usage, the usage shown says how old it is
+- "After a test" is now "Order after a latency test", with Default order / By latency / Current order
 
-**Fixed**
-
-- After switching nodes the home page often said the test URL could not be reached, and checked again only 30 seconds later: it now checks once the new core runs, and retries once after 3 seconds
-- Nodes with a usage note such as "123.45 GB" in their name were taken for British nodes (a British flag, and a place in a "United Kingdom" policy group)
-
-2.3.2 brought a last routing step that can go direct or to a policy group, testing in the node picker, a jump from the home page to the current node's group, and sing-box 1.14.6. See [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) for the full history.
+2.3.3 brought two-colour themes, multi-select of policy groups and DNS overrides, a group list from the title, and a more reliable exit check. See [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) for the full history.
 
 Every release is on the [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) page.
 

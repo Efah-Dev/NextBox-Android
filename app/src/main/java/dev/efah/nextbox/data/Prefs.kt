@@ -329,4 +329,9 @@ object Prefs {
     fun shown(key: String): Boolean = sp.getBoolean("shown_$key", false)
 
     fun markShown(key: String) = sp.edit().putBoolean("shown_$key", true).apply()
+
+    /** Small remembered UI choices (a section folded away …), not part of backups. */
+    fun uiFlag(key: String, default: Boolean): Boolean = sp.getBoolean("ui_$key", default)
+
+    fun setUiFlag(key: String, value: Boolean) = sp.edit().putBoolean("ui_$key", value).apply()
 }

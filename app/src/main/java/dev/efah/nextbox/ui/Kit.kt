@@ -54,6 +54,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
+import dev.efah.nextbox.ui.theme.fill
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -177,10 +179,13 @@ fun NbButton(
         BtnKind.Danger -> c.bad.copy(alpha = if (c.dark) 0.2f else 0.1f) to c.bad
         BtnKind.Text -> Color.Transparent to c.muted
     }
+    // the main button takes the theme's fill: both colours of a two-colour theme
+    val brush = if (kind == BtnKind.Primary) c.fill else androidx.compose.ui.graphics.SolidColor(bg)
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
-        modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) bg else bg.copy(alpha = bg.alpha * 0.45f))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
+        modifier.pressScale(press).heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp))
+            .background(brush, alpha = if (enabled) 1f else 0.45f)
+            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -208,11 +213,25 @@ fun NbTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
 @Composable
 fun NbSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true, scale: Float = 1f) {
     val c = Nb.c
+    val fill = c.fill
     Switch(
         checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
-        modifier = if (scale == 1f) modifier else modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        modifier = (if (scale == 1f) modifier else modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+            // two colours: the track that is on is drawn here as a gradient (the switch's own track is see-through then)
+            .drawBehind {
+                if (checked && c.duo) {
+                    val w = 52.dp.toPx()
+                    val h = 32.dp.toPx()
+                    drawRoundRect(
+                        fill, topLeft = androidx.compose.ui.geometry.Offset((size.width - w) / 2, (size.height - h) / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2),
+                        alpha = if (enabled) 1f else 0.38f,
+                    )
+                }
+            },
         colors = SwitchDefaults.colors(
-            checkedTrackColor = c.accentStrong,
+            checkedTrackColor = if (c.duo) Color.Transparent else c.accentStrong,
+            checkedBorderColor = Color.Transparent,
             checkedThumbColor = Color.White,
             uncheckedTrackColor = c.card,
             uncheckedBorderColor = c.muted,
@@ -297,11 +316,12 @@ fun NbMenu(expanded: Boolean, onDismiss: () -> Unit, offset: DpOffset = DpOffset
 }
 
 @Composable
-fun NbMenuItem(text: String, icon: ImageVector?, onClick: () -> Unit, sub: String? = null, danger: Boolean = false) {
+fun NbMenuItem(text: String, icon: ImageVector?, onClick: () -> Unit, sub: String? = null, danger: Boolean = false, enabled: Boolean = true) {
     val c = Nb.c
     val fg = if (danger) c.bad else c.text
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp)).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp)).clickable(enabled = enabled, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

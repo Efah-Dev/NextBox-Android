@@ -33,7 +33,7 @@ data class NbColors(
     val accentSoft: Color,
     val accentInk: Color,
     val accentStrong: Color,
-    /** The second theme colour (two-colour themes); with one colour, a blend of the first that the background glow used before. */
+    /** The second theme colour (two-colour themes); with one colour, a lighter version of the first (as NextBox for Windows). */
     val accent2: Color,
     val duo: Boolean,
     val good: Color,
@@ -55,7 +55,7 @@ private fun tokens(dark: Boolean, accent: Color, second: Color?): NbColors = if 
         accentSoft = lerp(accent, Color.White, 0.84f),
         accentInk = lerp(accent, Color.Black, 0.45f),
         accentStrong = lerp(accent, Color.Black, 0.3f),
-        accent2 = second ?: lerp(accent, Color(0xFF7C9BFF), 0.7f),
+        accent2 = second ?: lerp(accent, Color.White, 0.3f),
         duo = second != null,
         good = Color(0xFF0F7A43),
         mid = Color(0xFF8A6100),
@@ -75,7 +75,7 @@ private fun tokens(dark: Boolean, accent: Color, second: Color?): NbColors = if 
         accentSoft = lerp(accent, Color(0xFF1B2230), 0.78f),
         accentInk = lerp(accent, Color.White, 0.45f),
         accentStrong = lerp(accent, Color.Black, 0.2f),
-        accent2 = second ?: lerp(accent, Color(0xFF7C9BFF), 0.7f),
+        accent2 = second ?: lerp(accent, Color.White, 0.3f),
         duo = second != null,
         good = Color(0xFF4ADE80),
         mid = Color(0xFFF5C451),
@@ -83,6 +83,26 @@ private fun tokens(dark: Boolean, accent: Color, second: Color?): NbColors = if 
         bad = Color(0xFFF87171),
     )
 }
+
+/**
+ * The fill of the main controls (primary buttons, switches that are on, the
+ * add button's ring): the theme colour, or with two colours a gradient from
+ * the first to the second, as the title bar and buttons of NextBox for Windows.
+ */
+val NbColors.fill: androidx.compose.ui.graphics.Brush
+    get() = if (duo) {
+        androidx.compose.ui.graphics.Brush.linearGradient(listOf(accentStrong, lerp(accent2, Color.Black, if (dark) 0.15f else 0.25f)))
+    } else {
+        androidx.compose.ui.graphics.SolidColor(accentStrong)
+    }
+
+/** The soft fill of a selection (the bottom bar's highlight): one colour, or both. */
+val NbColors.softFill: androidx.compose.ui.graphics.Brush
+    get() = if (duo) {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(accentSoft, lerp(accent2, if (dark) card else Color.White, if (dark) 0.78f else 0.84f)))
+    } else {
+        androidx.compose.ui.graphics.SolidColor(accentSoft)
+    }
 
 val LocalNb = staticCompositionLocalOf { tokens(false, Color(0xFFF472B6), null) }
 
@@ -107,7 +127,7 @@ fun NextBoxTheme(theme: String, accentHex: String, accent2Hex: String? = null, c
         else -> isSystemInDarkTheme()
     }
     val accent by animateColorAsState(parseHex(accentHex), tween(400), label = "accent")
-    val second by animateColorAsState(accent2Hex?.let { parseHex(it) } ?: lerp(accent, Color(0xFF7C9BFF), 0.7f), tween(400), label = "accent2")
+    val second by animateColorAsState(accent2Hex?.let { parseHex(it) } ?: lerp(accent, Color.White, 0.3f), tween(400), label = "accent2")
     val nb = tokens(dark, accent, if (accent2Hex != null) second else null)
     val scheme = if (dark) {
         darkColorScheme(

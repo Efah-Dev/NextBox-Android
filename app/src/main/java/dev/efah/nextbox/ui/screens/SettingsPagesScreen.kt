@@ -203,11 +203,20 @@ private fun ColumnScope.TestPage() {
         NavRow(T("同时测试数"), T("一次并行测试的节点数"), s.testConcurrency.toString()) { edit = "concurrency" }
         RowDivider()
         val sorts = sortChoices()
-        NavRow(T("测速后"), T("测完整个分组之后节点怎么排"), sorts.firstOrNull { it.first == s.sortAfterTest }?.second ?: T("第一次测速时询问")) { edit = "sort" }
+        NavRow(T("测延迟后的排序"), T("测完整个分组之后节点怎么排"), sorts.firstOrNull { it.first == s.sortAfterTest }?.second ?: T("第一次测速时询问")) { edit = "sort" }
+    }
+    // the download speed test (节点页顶栏的下载按钮), the same settings as NextBox for Windows
+    Text(T("下载测速"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
+    NbCard(padding = PaddingValues(0.dp)) {
+        NavRow(T("每个节点最多"), T("到时间就换下一个节点"), T("%d 秒", s.speedTestSeconds.takeIf { it > 0 } ?: 10)) { edit = "speedSecs" }
+        RowDivider()
+        NavRow(T("每个节点最多下载"), T("下够就换下一个节点，也是每个节点最多消耗的流量"), "${s.speedTestMb.takeIf { it > 0 } ?: 50} MB") { edit = "speedMb" }
+        RowDivider()
+        NavRow(T("测试文件"), T("留空使用 Cloudflare 的测速文件"), s.speedTestUrl.ifEmpty { T("默认") }) { edit = "speedUrl" }
     }
     when (edit) {
         "sort" -> dev.efah.nextbox.ui.ChoiceSheet(
-            T("测速后"),
+            T("测延迟后的排序"),
             sortChoices().map { (v, t, d) -> dev.efah.nextbox.ui.ChoiceOption(v, t, d) },
             s.sortAfterTest, { edit = null },
         ) { v -> edit = null; patch(false) { put("sortAfterTest", v) } }
@@ -216,6 +225,21 @@ private fun ColumnScope.TestPage() {
             edit = null
             val ms = v.toIntOrNull()
             if (ms == null || ms !in 1000..30000) toast.error(T("请输入 1000 到 30000")) else patch(false) { put("testTimeout", ms) }
+        }
+        "speedSecs" -> TextDialog(T("每个节点最多（秒）"), (s.speedTestSeconds.takeIf { it > 0 } ?: 10).toString(), "1 - 60", { edit = null }, number = true) { v ->
+            edit = null
+            val n = v.toIntOrNull()
+            if (n == null || n !in 1..60) toast.error(T("请输入 1 到 60")) else patch(false) { put("speedTestSeconds", n) }
+        }
+        "speedMb" -> TextDialog(T("每个节点最多下载（MB）"), (s.speedTestMb.takeIf { it > 0 } ?: 50).toString(), "1 - 1024", { edit = null }, number = true) { v ->
+            edit = null
+            val n = v.toIntOrNull()
+            if (n == null || n !in 1..1024) toast.error(T("请输入 1 到 1024")) else patch(false) { put("speedTestMb", n) }
+        }
+        "speedUrl" -> TextDialog(T("测试文件"), s.speedTestUrl, "https://…", { edit = null }) { v ->
+            edit = null
+            val u = v.trim()
+            if (u.isNotEmpty() && !u.startsWith("http://") && !u.startsWith("https://")) toast.error(T("请输入 http:// 或 https:// 开头的地址")) else patch(false) { put("speedTestUrl", u) }
         }
         "concurrency" -> TextDialog(T("同时测试数"), s.testConcurrency.toString(), "1 - 64", { edit = null }, number = true) { v ->
             edit = null
