@@ -1,15 +1,24 @@
 package nbcore
 
 import (
+	"encoding/json"
+	"strconv"
+	"strings"
 	"sync"
 
 	"nextbox/internal/autotest"
 )
 
-// GroupTester asks the running core to test a policy group now (the app
-// does it through the libbox command client).
+// GroupTester tests the policy groups of the running core for the clock.
 type GroupTester interface {
+	// TestGroup asks the core to test a latency group now (the app does it
+	// through the libbox command client).
 	TestGroup(tag string)
+	// PickBySpeed tests a download-speed group (下载最快) and moves it to the
+	// member SpeedCandidates and ChooseMember pick: members are its
+	// outbounds by node ID (JSON), current the member it uses, top how many
+	// to test the download speed of; latencyOnly after a network change.
+	PickBySpeed(policy int64, tag string, members string, current int64, top int32, latencyOnly bool)
 }
 
 var (
@@ -19,16 +28,64 @@ var (
 )
 
 // StartAutoTest tests the automatic policy groups of the config built last
-// on NextBox's own clock (see autotest): every interval, and after a network
-// change. It replaces a clock started before. It returns how many groups it
+// on NextBox's own clock (see autotest): every interval or at their daily
+// times, and after a network change. It replaces a clock started before. It returns how many groups it
 // tests.
 func StartAutoTest(t GroupTester) int32 {
 	autoMu.Lock()
 	defer autoMu.Unlock()
 	autoClock.Stop()
-	autoClock = autotest.Start(autoGroups, t.TestGroup)
+	autoClock = autotest.Start(autoGroups, func(g autotest.Group, why autotest.Why) {
+		if !g.Speed {
+			t.TestGroup(g.Tag)
+			return
+		}
+		var cur int64
+		top := int32(0)
+		if s, err := current(); err == nil {
+			if p, ok := s.Policy(g.Policy); ok {
+				cur, top = p.Selected, int32(p.Top())
+			}
+		}
+		members := map[string]string{}
+		for id, tag := range g.Members {
+			members[strconv.FormatInt(id, 10)] = tag
+		}
+		b, _ := json.Marshal(members)
+		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, why == autotest.Network)
+	})
 	return int32(autoClock.Len())
 }
+
+// SpeedCandidates are the members (comma separated IDs) whose download speed
+// a download-speed group tests, from the latency results (JSON: ID → ms).
+func SpeedCandidates(latency string, current int64, top int32) string {
+	ids := autotest.Candidates(intMap[int](latency), current, int(top))
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(out, ",")
+}
+
+// ChooseMember is the member a download-speed group uses after a test (0:
+// none works), from the results (JSON: ID → ms, ID → bytes per second).
+func ChooseMember(current int64, latency, speed string) int64 {
+	return autotest.Choose(current, intMap[int](latency), intMap[int64](speed))
+}
+
+func intMap[V int | int64](s string) map[int64]V {
+	var raw map[string]V
+	json.Unmarshal([]byte(s), &raw)
+	out := make(map[int64]V, len(raw))
+	for k, v := range raw {
+		if id, err := strconv.ParseInt(k, 10, 64); err == nil {
+			out[id] = v
+		}
+	}
+	return out
+}
+
 
 // StopAutoTest ends the clock (the core stopped).
 func StopAutoTest() {

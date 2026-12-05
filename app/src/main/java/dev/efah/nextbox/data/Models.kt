@@ -127,12 +127,17 @@ data class Policy(
     val keyword: String = "",
     val members: List<Long> = emptyList(),
     val groupId: Long = 0,
-    val mode: String = "auto", // auto | select
+    val mode: String = "auto", // auto (lowest latency) | speed (fastest download) | select
     val selected: Long = 0,
     /** The subscription whose Clash proxy group made it (0 = the user). */
     val from: Long = 0,
-    /** Minutes between the tests of an auto group (0 = 10). */
+    /** Minutes between the tests of an automatic group (0 = 10; a speed group at least 30). */
     val interval: Int = 0,
+    /** "" tests every interval, "daily" at [times] ("HH:MM"). */
+    val schedule: String = "",
+    val times: List<String> = emptyList(),
+    /** How many members a speed group tests the download of (0 = 5). */
+    val speedTop: Int = 0,
 )
 
 /** The policy group the connection uses, as the running config names it (Nbcore.policyRuntime). */
@@ -155,10 +160,13 @@ data class PolicyView(
     val selected: Long = 0,
     val from: Long = 0,
     val interval: Int = 0,
+    val schedule: String = "",
+    val times: List<String> = emptyList(),
+    val speedTop: Int = 0,
     val nodes: List<PolicyNode> = emptyList(),
     val rules: Int = 0,
 ) {
-    fun toPolicy() = Policy(id, name, match, country, keyword, members, groupId, mode, selected, from, interval)
+    fun toPolicy() = Policy(id, name, match, country, keyword, members, groupId, mode, selected, from, interval, schedule, times, speedTop)
 }
 
 @Serializable

@@ -317,8 +317,9 @@ class BoxRunner(
 
     /**
      * The automatic policy groups of the config just loaded are tested on
-     * NextBox's clock (nbcore autotest): every interval, and right after a
-     * network change, which also starts the interval again.
+     * NextBox's clock (nbcore autotest): every interval or at their daily
+     * times, and right after a network change, which also starts the
+     * interval again. A download-speed group is tested here (SpeedPick).
      */
     private fun startAutoTest() {
         runCatching {
@@ -328,6 +329,14 @@ class BoxRunner(
                     val c = Libbox.newCommandClient(QuietHandler(), CommandClientOptions())
                     runCatching { c.urlTest(tag) }.onFailure { Log.w(TAG, "group test $tag", it) }
                     runCatching { c.disconnect() }
+                }
+
+                override fun pickBySpeed(policy: Long, tag: String, members: String, current: Long, top: Int, latencyOnly: Boolean) {
+                    // the clock calls from a thread of its own: wait for the tests here
+                    kotlinx.coroutines.runBlocking {
+                        runCatching { SpeedPick.run(policy, tag, members, current, top, latencyOnly) }
+                            .onFailure { Log.w(TAG, "speed pick $tag", it) }
+                    }
                 }
             })
         }.onFailure { Log.w(TAG, "auto test", it) }
@@ -354,7 +363,7 @@ class BoxRunner(
     }
 
     /** A command client that listens to nothing (StatusHandler picks what it needs). */
-    private open class QuietHandler : CommandClientHandler {
+    internal open class QuietHandler : CommandClientHandler {
         override fun connected() {}
         override fun disconnected(message: String?) {}
         override fun setDefaultLogLevel(level: Int) {}

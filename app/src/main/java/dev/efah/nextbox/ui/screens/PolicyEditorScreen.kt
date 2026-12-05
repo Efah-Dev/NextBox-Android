@@ -144,24 +144,78 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             }
 
             Text(T("使用方式"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
-            Segmented(listOf(T("自动用最快的"), T("我来选")), if (p.mode == "select") 1 else 0, onSelect = { p = p.copy(mode = if (it == 1) "select" else "auto") })
+            val modes = listOf("auto", "speed", "select")
+            Segmented(listOf(T("延迟最低"), T("下载最快"), T("手动选择")), modes.indexOf(p.mode).coerceAtLeast(0), onSelect = {
+                val m = modes[it]
+                // 下载最快 tests at 21:00 each day unless told otherwise
+                p = if (m == "speed" && p.mode != "speed" && p.schedule != "daily") p.copy(mode = m, schedule = "daily", times = p.times.ifEmpty { listOf("21:00") }) else p.copy(mode = m)
+            })
             if (p.mode == "select") {
                 Text(T("在下面的列表里点一个节点。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             } else {
-                // how often the group tests its members (Policy.interval, shared with Windows)
-                val every = if (p.interval > 0) p.interval else 10
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(T("测试间隔"), style = NbType.section, color = c.muted, modifier = Modifier.weight(1f))
-                    dev.efah.nextbox.ui.NbStepper(
-                        every, steps = listOf(3, 5, 10, 15, 30, 60), range = 1..1440,
-                        label = { T("%d 分钟", it) }, inputTitle = T("间隔（分钟）"),
-                        onChange = { p = p.copy(interval = it) },
-                    )
-                }
                 Text(
-                    T("连接期间按这个间隔测一次组内节点，换用最快的一个；换网络后会马上测一次。间隔越短越耗电，建议不低于 5 分钟。点中间的数字可以直接输入。"),
+                    if (p.mode == "speed") T("测下载速度，用下载最快的节点。测下载会用掉一些流量，建议每天测一两次。")
+                    else T("测延迟，用延迟最低的节点；当前节点不可用时立即换掉。"),
                     style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
                 )
+                // when the group tests its members (Policy.schedule / interval / times, shared with Windows)
+                Text(T("测试时间"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
+                Segmented(listOf(T("按间隔"), T("每天定时")), if (p.schedule == "daily") 1 else 0, onSelect = {
+                    p = if (it == 1) p.copy(schedule = "daily", times = p.times.ifEmpty { listOf("21:00") }) else p.copy(schedule = "")
+                })
+                if (p.schedule == "daily") {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth().padding(start = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        dev.efah.nextbox.ui.dailyTimes(p.times).forEach { t ->
+                            Chip("$t  ✕", true, onClick = { p = p.copy(times = dev.efah.nextbox.ui.dailyTimes(p.times) - t) })
+                        }
+                        Chip(T("＋ 添加时间"), false, onClick = {
+                            android.app.TimePickerDialog(ctx, { _, h, m ->
+                                val t = "%02d:%02d".format(h, m)
+                                p = p.copy(times = dev.efah.nextbox.ui.dailyTimes(p.times + t))
+                            }, 21, 0, true).show()
+                        })
+                    }
+                    Text(
+                        T("每天到了这些时间测一次；那时没有连接就跳过，手机休眠时系统可能会推迟几分钟。切换网络后会立即测一次延迟。点时间可以删掉。"),
+                        style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
+                    )
+                } else {
+                    val min = if (p.mode == "speed") 30 else 1
+                    val every = maxOf(min, if (p.interval > 0) p.interval else 10)
+                    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(T("测试间隔"), style = NbType.section, color = c.muted, modifier = Modifier.weight(1f))
+                        dev.efah.nextbox.ui.NbStepper(
+                            every, steps = if (p.mode == "speed") listOf(30, 60, 120, 180, 360, 720) else listOf(3, 5, 10, 15, 30, 60), range = min..1440,
+                            label = { T("%d 分钟", it) }, inputTitle = T("间隔（分钟）"),
+                            onChange = { p = p.copy(interval = it) },
+                        )
+                    }
+                    Text(
+                        T("连接期间按这个间隔测一次组内节点；换网络后会马上测一次。间隔越短越耗电，建议不低于 5 分钟。点中间的数字可以直接输入。"),
+                        style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                if (p.mode == "speed") {
+                    // a download test takes the members with the lowest latency
+                    val top = if (p.speedTop > 0) p.speedTop else 5
+                    val perNode = remember { Repo.speedLimits().second }
+                    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(T("测下载的节点数"), style = NbType.section, color = c.muted, modifier = Modifier.weight(1f))
+                        dev.efah.nextbox.ui.NbStepper(
+                            top, steps = listOf(3, 5, 8, 10), range = 1..20,
+                            label = { T("前 %d 个", it) }, inputTitle = T("测下载的节点数"),
+                            onChange = { p = p.copy(speedTop = it) },
+                        )
+                    }
+                    Text(
+                        T("先测全部节点的延迟，再对延迟最低的 %d 个测下载速度。每次最多用 %d MB 流量（%d 个 × %d MB，大小在「设置 → 测速」里改）。新节点要比正在用的快 20%% 以上才切换。", top, top * perNode, top, perNode),
+                        style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
             }
 
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

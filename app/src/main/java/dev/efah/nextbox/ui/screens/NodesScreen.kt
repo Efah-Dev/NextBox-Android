@@ -130,6 +130,8 @@ fun NodesScreen(
     val state by Repo.state.collectAsState()
     val profiles by Repo.profiles.collectAsState()
     val testing by Repo.testing.collectAsState()
+    // A1: which policy group cards are unfolded (all folded unless opened)
+    val policyOpen by dev.efah.nextbox.data.Prefs.policyOpen.collectAsState()
     // whether a download test runs (the live figures change four times a second: only the rows' results read them)
     val speedActive by remember { Repo.speedRun.map { it != null }.distinctUntilChanged() }.collectAsState(false)
     val updating by Repo.updating.collectAsState()
@@ -595,6 +597,8 @@ fun NodesScreen(
                         latencyOf = { id -> nodeById[id]?.latency ?: 0 },
                         speedOf = { id -> nodeById[id]?.speed ?: 0L },
                         sort = memberSort[p.id] ?: MemberSort(),
+                        open = dev.efah.nextbox.data.Prefs.isPolicyOpen(policyOpen, p.id),
+                        onToggle = { dev.efah.nextbox.data.Prefs.togglePolicyOpen(p.id) },
                         // latency low → high → high → low → the group's order; speed high first
                         onSort = { key ->
                             val cur = memberSort[p.id]?.takeIf { it.by == key }?.dir ?: ""

@@ -521,11 +521,16 @@ object Repo {
      * [mode]); UDP based protocols and chain proxies always use the URL test. Results show up in [profiles] as they arrive.
      * [sortBy] sorts the current group once the test is done: "latency", or
      * "default" for the order of the subscription (null keeps the order).
+     * [onEach] also gets each result; the job (null when there is nothing to
+     * test) ends with the test (the download-speed groups wait for it).
      */
-    fun testLatency(all: List<Long>, sortBy: String? = null, mode: String? = null, among: List<Profile> = emptyList()) {
+    fun testLatency(
+        all: List<Long>, sortBy: String? = null, mode: String? = null, among: List<Profile> = emptyList(),
+        onEach: ((Long, Int) -> Unit)? = null,
+    ): kotlinx.coroutines.Job? {
         // information entries of a subscription ("剩余流量…") are not nodes
         val ids = all.filter { id -> (among + _allNodes.value).firstOrNull { it.id == id }?.info != true }
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) return null
         // among: nodes of other groups being tested (the node picker)
         val byId = (among + _profiles.value).associateBy { it.id }
         val s = _state.value.settings
@@ -539,11 +544,12 @@ object Repo {
         _testing.value = ids.toSet()
         cancelled = false
         fun onResult(id: Long, latency: Int, message: String) {
+            onEach?.invoke(id, latency)
             _testing.update { it - id }
             _latencies.update { it + (id to latency) }
             updateNode(id) { it.copy(latency = latency, latencyError = message) }
         }
-        scope.launch {
+        return scope.launch {
             val jobs = listOf(
                 launch {
                     if (tcpIds.isNotEmpty()) runCatching {
@@ -584,12 +590,13 @@ object Repo {
      * Downloads through each node in turn (as NextBox for Windows); results are
      * saved on the nodes and show up in [profiles] as they arrive, the progress
      * in [speedRun]. Goes on in the background whatever page is shown.
+     * [onEach] also gets each result; the job (null when nothing starts) ends with the test.
      */
-    fun testSpeed(ids: List<Long>) {
-        if (ids.isEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return
+    fun testSpeed(ids: List<Long>, onEach: ((Long, Long) -> Unit)? = null): kotlinx.coroutines.Job? {
+        if (ids.isEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return null
         _speedRun.value = SpeedRun(total = ids.size, waiting = ids.toSet())
         for (id in ids) updateNode(id) { it.copy(speed = 0, speedError = "", speedAt = 0) }
-        scope.launch {
+        return scope.launch {
             runCatching {
                 Nbtest.speedTest(ids.joinToString(","), object : SpeedHandler {
                     override fun onStart(id: Long) {
@@ -599,6 +606,7 @@ object Repo {
                         _speedRun.update { it?.copy(live = speed) }
                     }
                     override fun onResult(id: Long, speed: Long, message: String) {
+                        onEach?.invoke(id, speed)
                         val now = System.currentTimeMillis() / 1000
                         _speedRun.update { it?.copy(done = it.done + 1, current = if (it.current == id) 0 else it.current, live = 0, waiting = it.waiting - id) }
                         updateNode(id) { it.copy(speed = speed, speedError = message, speedAt = now) }

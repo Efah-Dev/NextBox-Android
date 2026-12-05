@@ -163,7 +163,12 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 IconSep()
                 IconNav(NbIcons.Settings, T("高级"), T("DNS、端口、局域网、IPv6、FakeIP")) { onOpen(SettingsPages.ADVANCED) }
                 IconSep()
-                IconNav(NbIcons.Info, T("关于 NextBox"), T("更新、官网、GitHub"), dev.efah.nextbox.BuildConfig.VERSION_NAME) { onOpen(SettingsPages.ABOUT) }
+                val newer by dev.efah.nextbox.data.Updater.latest.collectAsState()
+                val pending = dev.efah.nextbox.data.Updater.pending(newer)
+                IconNav(
+                    NbIcons.Info, T("关于 NextBox"), T("更新、官网、GitHub"),
+                    if (pending) T("有新版本 %s", newer!!.version.removePrefix("v")) else dev.efah.nextbox.BuildConfig.VERSION_NAME, dot = pending,
+                ) { onOpen(SettingsPages.ABOUT) }
             }
         }
     }
@@ -217,7 +222,7 @@ private fun RowIcon(icon: ImageVector) {
 }
 
 @Composable
-fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String = "", onClick: () -> Unit) {
+fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String = "", dot: Boolean = false, onClick: () -> Unit) {
     val c = Nb.c
     Column {
         Row(
@@ -231,8 +236,10 @@ fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String
                 if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)
             }
             if (value.isNotEmpty()) {
-                Text(value, style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                Text(value, style = NbType.small.copy(fontSize = 13.sp), color = if (dot) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
             }
+            // something new behind it (a newer version under 关于 NextBox)
+            if (dot) androidx.compose.foundation.layout.Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.bad))
             Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(16.dp))
         }
     }

@@ -330,7 +330,7 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                     val sub = when {
                         p.nodes.isEmpty() -> T("没有节点")
                         p.mode == "select" -> T("手动选择 · 用 %s", (p.nodes.firstOrNull { it.id == p.selected } ?: p.nodes.first()).let { dev.efah.nextbox.ui.flagged(it.name, it.region) })
-                        else -> T("自动选最快 · %d 个节点", p.nodes.size)
+                        else -> T("%s · %d 个节点", dev.efah.nextbox.ui.policyMode(p.mode), p.nodes.size)
                     }
                     dev.efah.nextbox.ui.NavRow(
                         p.name, sub, picking = policySel.active, picked = policySel.has(p.id),

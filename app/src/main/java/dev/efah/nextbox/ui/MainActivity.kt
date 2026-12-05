@@ -137,6 +137,13 @@ class MainActivity : ComponentActivity() {
     /** Intents that arrive while the UI is running (share links, notification buttons). */
     private val pendingIntent = MutableStateFlow<Intent?>(null)
 
+    // A3: the update check also runs when the app comes to the front (the
+    // process, kept by the VPN, may have started days ago)
+    override fun onStart() {
+        super.onStart()
+        dev.efah.nextbox.data.Repo.scope.launch { dev.efah.nextbox.data.Updater.autoCheck() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

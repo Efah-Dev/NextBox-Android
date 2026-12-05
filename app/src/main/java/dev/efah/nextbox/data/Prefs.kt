@@ -81,7 +81,7 @@ object Prefs {
         subHours.flow.value = sp.getInt(subHours.key, subHours.default)
         hideRecentsPref.flow.value = sp.getBoolean(hideRecentsPref.key, hideRecentsPref.default)
         autoUpdatePref.flow.value = sp.getBoolean(autoUpdatePref.key, autoUpdatePref.default)
-        listOf(textModePref, appModePref, autoConnectPref, autoSelectPref, autoSelectAllPref, autoSelectTimeoutPref, autoSelectWatchPref, fabTipPref, ruleCardsDetailedPref).forEach { load(it) }
+        listOf(textModePref, appModePref, autoConnectPref, autoSelectPref, autoSelectAllPref, autoSelectTimeoutPref, autoSelectWatchPref, fabTipPref, ruleCardsDetailedPref, policyOpenPref).forEach { load(it) }
     }
 
     /** First start of this version: derive the route scope from the core setting. */
@@ -176,7 +176,8 @@ object Prefs {
         sp.edit().putInt(subHours.key, v).apply()
     }
 
-    private val autoUpdatePref = Pref("auto_update", false)
+    // on unless the user turned it off (before 2.4.2 it was off by default)
+    private val autoUpdatePref = Pref("auto_update", true)
 
     /** The rules page shows the rules as text (one per line) instead of the route. */
     private val textModePref = Pref("rule_text_mode", false)
@@ -188,7 +189,7 @@ object Prefs {
     val ruleCardsDetailed: StateFlow<Boolean> = ruleCardsDetailedPref.flow.asStateFlow()
     fun setRuleCardsDetailed(v: Boolean) = put(ruleCardsDetailedPref, v)
 
-    /** Look for a newer release on GitHub when the app starts (off unless the user turns it on). */
+    /** Look for a newer release on GitHub (Updater: when the app comes to the front, and daily while connected). */
     val autoUpdate: StateFlow<Boolean> = autoUpdatePref.flow.asStateFlow()
 
     fun setAutoUpdate(v: Boolean) {
@@ -230,6 +231,18 @@ object Prefs {
     private val autoSelectAllPref = Pref("auto_select_all", false)
     private val autoSelectTimeoutPref = Pref("auto_select_timeout", 5000)
     private val autoSelectWatchPref = Pref("auto_select_watch", false)
+
+    // ---- added in 2.4.2 ----
+    private val policyOpenPref = Pref("policy_open", "")
+
+    /** The policy group cards on the node page that are unfolded (their IDs); the others are folded. */
+    val policyOpen: StateFlow<String> = policyOpenPref.flow.asStateFlow()
+    fun isPolicyOpen(open: String, id: Long) = open.split(',').contains(id.toString())
+    fun togglePolicyOpen(id: Long) {
+        val ids = policyOpenPref.flow.value.split(',').filter { it.isNotEmpty() }.toMutableSet()
+        if (!ids.remove(id.toString())) ids.add(id.toString())
+        put(policyOpenPref, ids.joinToString(","))
+    }
 
     // ---- added in 2.3.2 ----
     private val fabTipPref = Pref("fab_tip_shown", false)

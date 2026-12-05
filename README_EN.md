@@ -30,6 +30,24 @@ the same rules route the same way on your phone and your PC, and encrypted backu
 
 > NextBox is an independent project, not affiliated with or endorsed by SagerNet / sing-box or MatsuriDayo / nekoray.
 
+## What's new in 2.4.2
+
+**New**
+
+- Policy groups can pick the node that downloads fastest ("Fastest download"): the latency of every node is tested first, then the download speed of the few with the lowest latency (5 by default), and the fastest is used. It moves only to a node more than 20% faster, and at once when the current one stops working. The editor shows how much traffic a test uses at most
+- Policy groups can test at fixed times each day (for example 21:00; several times allowed), not only every few minutes; "Fastest" is now called "Lowest latency"
+
+**Improved**
+
+- Policy group cards fold: folded, they show only the node in use, how many nodes there are, how many work and the lowest latency, so many nodes no longer make the page long
+
+**Fixes**
+
+- Some Trojan nodes (and VLESS, VMess and other TLS nodes) could not connect, though other clients used them: the subscription named the browser fingerprint by the uTLS library's own name (like `fp=hellochrome_120`), and the core, which knows only names like `chrome` and `firefox`, refused to load the config. Such names are now turned into the core's, also for nodes already imported, without importing them again
+- Every node of a subscription served as a sing-box config (as servers often do when the User-Agent says sing-box) timed out: the nodes named a DNS server of that config (`domain_resolver`), which NextBox's config does not have, so the core refused to load it. It is now left out, and NextBox's own DNS resolves the nodes' server names, also for nodes already imported
+- Tapping Fastest latency or Fastest download on the group card of the node page did not sort
+- Check for updates never told of a new version: it ran only when the app's process started, and the VPN keeps the process running. It now runs when you come back to the app (at most every 6 hours), daily while connected, and again after connecting when a check failed; on by default for new installs. A new version shows a dot on Settings → About
+
 ## What's new in 2.4.1
 
 **Fixes**

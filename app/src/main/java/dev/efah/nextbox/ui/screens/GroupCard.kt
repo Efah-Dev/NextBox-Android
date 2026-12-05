@@ -287,8 +287,11 @@ private fun CentreNote(text: String) {
  */
 @Composable
 internal fun Stat(
-    label: String, value: String, color: Color, modifier: Modifier, sortDir: String? = null, onClick: (() -> Unit)? = null,
+    label: String, value: String, color: Color, modifier: Modifier, sortDir: String? = null,
     action: ImageVector? = null, actionLabel: String = "", actionBusy: Boolean = false, actionEnabled: Boolean = true, onAction: (() -> Unit)? = null,
+    // last, so that a trailing lambda is the tap that sorts (with onAction
+    // last, the group card's tiles had their sort taken for a test button)
+    onClick: (() -> Unit)? = null,
 ) {
     val c = Nb.c
     // a tile that sorts (A3): outlined in the theme colour while it is the sort, with its direction

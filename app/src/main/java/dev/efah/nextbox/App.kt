@@ -37,6 +37,7 @@ class App : Application() {
             delay(6000)
             dev.efah.nextbox.data.Updater.autoCheck()
         }
+        dev.efah.nextbox.data.Updater.watch()
         runCatching { setupLibbox() }.onFailure { Log.e("NextBox", "setup libbox", it) }
         Notifier.createChannel(this)
     }

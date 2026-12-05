@@ -193,9 +193,7 @@ func SavePolicy(js string) (string, error) {
 	default:
 		return "", errors.New(i18n.T("未知的筛选方式"))
 	}
-	if p.Mode != store.PolicySelect {
-		p.Mode = store.PolicyAuto
-	}
+	p.Tidy()
 	saved, err := s.SavePolicy(p)
 	if err != nil {
 		return "", err

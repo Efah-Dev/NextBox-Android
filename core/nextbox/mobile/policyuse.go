@@ -79,7 +79,7 @@ func PolicyRuntime() string {
 	}
 	_, nodeTags, policyTags := in.Tags()
 	p, _ := s.Policy(id)
-	r := policyRuntime{ID: id, Name: p.Name, Auto: p.Mode == store.PolicyAuto, Tag: policyTags[id], Nodes: map[string]int64{}}
+	r := policyRuntime{ID: id, Name: p.Name, Auto: p.Automatic(), Tag: policyTags[id], Nodes: map[string]int64{}}
 	for _, pi := range in.Policies {
 		if pi.Policy.ID != id {
 			continue

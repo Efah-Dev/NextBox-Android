@@ -157,12 +157,47 @@ object Updater {
         _prompt.value = null
     }
 
-    /** The automatic check at app start: at most every six hours, silent when it fails. */
-    suspend fun autoCheck() {
+    // The automatic check (A3). The VPN keeps the app's process alive for
+    // days, so a check at process start alone hardly ever ran: it also runs
+    // when the app comes to the front (at most every six hours), every day
+    // while connected, and once more after connecting when the last one
+    // failed (GitHub is often unreachable without the proxy). Silent when it fails.
+    private const val FRONT_GAP = 6 * 3600_000L
+    private const val DAILY = 24 * 3600_000L
+    private const val RETRY_GAP = 10 * 60_000L
+    @Volatile private var lastTry = 0L
+    @Volatile private var failed = false
+
+    /** The automatic check, when the last successful one is older than [gap] ms. */
+    suspend fun autoCheck(gap: Long = FRONT_GAP) {
         if (!Prefs.autoUpdate.value) return
-        if (System.currentTimeMillis() - Prefs.updateChecked < 6 * 3600_000L) return
-        check(manual = false)
+        val now = System.currentTimeMillis()
+        if (now - Prefs.updateChecked < gap || now - lastTry < RETRY_GAP) return
+        lastTry = now
+        failed = check(manual = false).isFailure
     }
+
+    /** Runs for the life of the process: the daily check while connected, and the retry after connecting. */
+    fun watch() {
+        Repo.scope.launch {
+            Box.status.collect { st ->
+                if (st == Status.Started && failed) {
+                    kotlinx.coroutines.delay(5000) // the proxy is up and working
+                    lastTry = 0
+                    autoCheck(gap = 0)
+                }
+            }
+        }
+        Repo.scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(30 * 60_000L)
+                if (Box.status.value == Status.Started) autoCheck(gap = DAILY)
+            }
+        }
+    }
+
+    /** A newer release the user has not dismissed: the dot on 设置 → 关于. */
+    fun pending(latest: Release?): Boolean = latest != null && latest.version != Prefs.skippedVersion
 
     /** Returns the newer release, or null when this build is up to date. */
     suspend fun check(manual: Boolean): Result<Release?> = withContext(Dispatchers.IO) {
