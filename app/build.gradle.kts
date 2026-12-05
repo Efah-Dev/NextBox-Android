@@ -17,8 +17,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // major.minor.patch -> major * 10000 + minor * 100 + patch
-        versionCode = 20304
-        versionName = "2.3.4"
+        versionCode = 20400
+        versionName = "2.4.0"
         base.archivesName.set("NextBox-$versionName")
     }
 

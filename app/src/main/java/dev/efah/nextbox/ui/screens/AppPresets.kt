@@ -124,7 +124,7 @@ fun AppPresetCard(selected: Set<String>, onChange: (Set<String>) -> Unit) {
     val ctx = LocalContext.current
     var apps by remember { mutableStateOf<Map<String, String>>(emptyMap()) } // package → name, installed
     LaunchedEffect(Unit) { apps = InstalledApps.load(ctx).associate { it.pkg to it.label } }
-    var open by remember { mutableStateOf(Prefs.uiFlag("presets_open", true)) }
+    var open by remember { mutableStateOf(Prefs.uiFlag("presets_open", false)) }
     var showing by remember { mutableStateOf<AppPresets.Kind?>(null) }
     val kinds = AppPresets.kinds.map { k -> k to k.packages.filter { it in apps } }.filter { it.second.isNotEmpty() }
     if (kinds.isEmpty()) return

@@ -28,6 +28,11 @@ class App : Application() {
             delay(4000)
             Repo.autoUpdateSubscriptions()
         }
+        // the installed apps, for 代理范围 and the rule editors (A24)
+        Repo.scope.launch {
+            delay(8000)
+            runCatching { dev.efah.nextbox.ui.screens.InstalledApps.load(this@App) }
+        }
         Repo.scope.launch {
             delay(6000)
             dev.efah.nextbox.data.Updater.autoCheck()

@@ -7,6 +7,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -92,7 +98,7 @@ class ToastData(val text: String, val kind: ToastKind, val action: String?, val 
 class Toaster(private val post: (ToastData) -> Unit) : (String) -> Unit {
     override fun invoke(text: String) = post(ToastData(text, ToastKind.Info, null, null))
     fun ok(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Ok, action, onAction))
-    fun error(text: String) = post(ToastData(text, ToastKind.Error, null, null))
+    fun error(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Error, action, onAction))
 }
 
 val LocalToast = staticCompositionLocalOf { Toaster {} }
@@ -335,6 +341,93 @@ fun NbMenuItem(text: String, icon: ImageVector?, onClick: () -> Unit, sub: Strin
         }
     }
 }
+
+/**
+ * Tells where each press on this element starts (in its own coordinates),
+ * without taking the press: menus that open at the finger use it.
+ */
+fun Modifier.pressPosition(onDown: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        onDown(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position)
+    }
+}
+
+/**
+ * A menu that opens where the finger is (a long press), in one go: the
+ * position is worked out from the finger and the menu's measured size
+ * before the first frame, so it never shows somewhere else first. It opens
+ * to the lower right of the finger; on the right half of the screen to the
+ * left, and above the finger when there is no room below. It keeps 12 dp
+ * from the screen's edges and clear of the status and navigation bars, and
+ * grows out of the corner next to the finger.
+ *
+ * [at] is the finger in the coordinates of the composable this is placed
+ * in (see [pressPosition]).
+ */
+@Composable
+fun NbContextMenu(expanded: Boolean, at: androidx.compose.ui.geometry.Offset, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (!expanded) return
+    val c = Nb.c
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val insets = androidx.compose.foundation.layout.WindowInsets.systemBars
+    val top = insets.getTop(density)
+    val bottom = insets.getBottom(density)
+    val margin = with(density) { 12.dp.roundToPx() }
+    // where the menu grows from (fractions of its size), set when it is placed
+    val origin = remember { floatArrayOf(0f, 0f) }
+    val provider = remember(at, top, bottom, margin) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize,
+            ): androidx.compose.ui.unit.IntOffset {
+                val w = popupContentSize.width
+                val h = popupContentSize.height
+                val fx = anchorBounds.left + at.x.toInt()
+                val fy = anchorBounds.top + at.y.toInt()
+                val minY = top + margin
+                val maxY = windowSize.height - bottom - margin
+                // to the left on the right half of the screen, or where the right has no room
+                var x = if (fx > windowSize.width / 2 || fx + w + margin > windowSize.width) fx - w else fx
+                x = x.coerceIn(margin, (windowSize.width - w - margin).coerceAtLeast(margin))
+                var y = if (fy + h <= maxY) fy else if (fy - h >= minY) fy - h else maxY - h
+                y = y.coerceIn(minY, (maxY - h).coerceAtLeast(minY))
+                origin[0] = ((fx - x).toFloat() / w.coerceAtLeast(1)).coerceIn(0f, 1f)
+                origin[1] = ((fy - y).toFloat() / h.coerceAtLeast(1)).coerceIn(0f, 1f)
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
+    }
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    androidx.compose.ui.window.Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
+    ) {
+        Column(
+            Modifier
+                .graphicsLayer {
+                    val v = shown.value
+                    alpha = v
+                    scaleX = 0.88f + 0.12f * v
+                    scaleY = 0.88f + 0.12f * v
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(origin[0], origin[1])
+                }
+                .shadow(4.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.card)
+                .border(1.dp, c.cardBorder, RoundedCornerShape(18.dp))
+                .padding(6.dp)
+                .widthIn(min = 196.dp)
+                .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+            content = content,
+        )
+    }
+}
+
 
 @Composable
 fun NbMenuDivider() = HorizontalDivider(color = Nb.c.line, thickness = 1.dp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))

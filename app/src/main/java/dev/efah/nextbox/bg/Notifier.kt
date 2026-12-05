@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.SystemClock
+import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -40,14 +41,33 @@ class Notifier(private val service: Service, private val isVpn: Boolean) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /**
+     * The notification: title and text, and big (two lines) when unfolded.
+     * A layout of its own (A8) keeps two lines also where the system shows it
+     * folded (vivo and others fold ongoing notifications, which hides the
+     * second line of a plain one).
+     */
     private fun builder(title: String, text: String, big: String?): NotificationCompat.Builder {
         val bypass = Prefs.bypassCn.value
+        val small = RemoteViews(service.packageName, R.layout.notif_small).apply {
+            setTextViewText(R.id.title, title)
+            setTextViewText(R.id.line1, text)
+        }
+        val bigView = big?.split('\n')?.let { lines ->
+            RemoteViews(service.packageName, R.layout.notif_big).apply {
+                setTextViewText(R.id.title, title)
+                setTextViewText(R.id.line1, lines[0])
+                setTextViewText(R.id.line2, lines.getOrElse(1) { "" })
+            }
+        }
         return NotificationCompat.Builder(service, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_paw)
             .setColor(parseHex(Repo.state.value.settings.accentColor).toArgb())
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(big?.let { NotificationCompat.BigTextStyle().bigText(it) })
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(small)
+            .apply { if (bigView != null) setCustomBigContentView(bigView) }
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -112,6 +132,28 @@ class Notifier(private val service: Service, private val isVpn: Boolean) {
                 setShowBadge(false)
             }
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        }
+
+        private const val UPDATE_CHANNEL = "update"
+
+        /** After the app was updated (MY_PACKAGE_REPLACED): says so, a tap opens the app. */
+        fun updated(context: Context) {
+            if (!permitted()) return
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(UPDATE_CHANNEL, T("应用更新"), NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(
+                context, 9,
+                Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val n = NotificationCompat.Builder(context, UPDATE_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_paw)
+                .setContentTitle(T("NextBox 已更新到 %s", dev.efah.nextbox.BuildConfig.VERSION_NAME))
+                .setContentText(T("点按打开"))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(9, n)
         }
 
         fun permitted(): Boolean = App.notifications.areNotificationsEnabled()

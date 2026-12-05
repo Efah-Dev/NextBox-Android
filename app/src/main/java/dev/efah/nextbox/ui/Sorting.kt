@@ -33,6 +33,13 @@ object Sorting {
         else -> ""
     }
 
+    /** For download speed, where higher is better: normal → high to low → low to high → normal. */
+    fun nextHighFirst(dir: String): String = when (dir) {
+        "" -> "desc"
+        "desc" -> "asc"
+        else -> ""
+    }
+
     fun icon(dir: String): ImageVector = when (dir) {
         "asc" -> NbIcons.SortAsc
         "desc" -> NbIcons.SortDesc
@@ -50,8 +57,8 @@ object Sorting {
         "latency" -> T("延迟")
         "name" -> T("名称")
         "type" -> T("协议")
-        "server" -> T("服务器")
         "region" -> T("地区")
+        "speed" -> T("下载速度")
         else -> T("默认排序")
     }
 
@@ -60,6 +67,14 @@ object Sorting {
         if (dir.isEmpty()) return list
         val (tested, rest) = list.partition { latency(it) > 0 }
         val sorted = if (dir == "desc") tested.sortedByDescending(latency) else tested.sortedBy(latency)
+        return sorted + rest
+    }
+
+    /** Sorted by download speed in [dir]; untested and failed ones stay last, both ways. */
+    fun <T> bySpeed(list: List<T>, dir: String, speed: (T) -> Long): List<T> {
+        if (dir.isEmpty()) return list
+        val (tested, rest) = list.partition { speed(it) > 0 }
+        val sorted = if (dir == "desc") tested.sortedByDescending(speed) else tested.sortedBy(speed)
         return sorted + rest
     }
 }

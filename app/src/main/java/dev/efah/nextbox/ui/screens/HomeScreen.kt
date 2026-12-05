@@ -59,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -145,7 +146,7 @@ private fun RouteSection(onPickApps: () -> Unit) {
             ) {
                 Text(T("绕过中国大陆"), style = NbType.body, color = if (enabled) c.text else c.muted, modifier = Modifier.weight(1f))
                 // how it resolves names, while it is on
-                if (bypass && mode == "rule") ResolveDnsChip(state.settings.bypassDns, Modifier.padding(end = 4.dp))
+                if (bypass && mode == "rule") ResolveDnsChip(state.settings.bypassResolve, Modifier.padding(end = 4.dp))
                 dev.efah.nextbox.ui.NbSwitch(bypass && mode == "rule", { scope.launch { Repo.setBypass(it) } }, enabled = enabled, scale = 0.86f)
             }
             androidx.compose.material3.HorizontalDivider(color = c.line.copy(alpha = 0.5f), modifier = Modifier.padding(horizontal = 16.dp))
@@ -488,8 +489,9 @@ private fun TrafficCard(speed: Speed, session: Speed, history: List<Speed>, on: 
     }
     NbCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            SpeedValue(T("上传"), fmtSpeed(speed.up), Modifier.weight(1f))
-            SpeedValue(T("下载"), fmtSpeed(speed.down), Modifier.weight(1f))
+            // A12: a dot in the colour of each one's line in the chart below
+            SpeedValue(T("上传"), fmtSpeed(speed.up), Modifier.weight(1f), if (c.duo) c.accent2 else c.muted.copy(alpha = 0.7f))
+            SpeedValue(T("下载"), fmtSpeed(speed.down), Modifier.weight(1f), c.accent)
         }
         Spacer(Modifier.height(10.dp))
         if (sparkHeight > 0.dp) Sparkline(history, Modifier.fillMaxWidth().height(sparkHeight))
@@ -515,9 +517,12 @@ private fun TrafficLine(speed: Speed, session: Speed) {
 }
 
 @Composable
-private fun SpeedValue(label: String, value: String, modifier: Modifier) {
+private fun SpeedValue(label: String, value: String, modifier: Modifier, dot: Color? = null) {
     Column(modifier) {
-        Text(label, style = NbType.small, color = Nb.c.muted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = NbType.small, color = Nb.c.muted)
+            if (dot != null) Box(Modifier.padding(start = 6.dp).size(7.dp).clip(CircleShape).background(dot))
+        }
         Text(value, style = NbType.big, color = Nb.c.text)
     }
 }
@@ -529,18 +534,21 @@ private fun Sparkline(history: List<Speed>, modifier: Modifier) {
     val grow by animateFloatAsState(1f, tween(600), label = "grow")
     Canvas(modifier) {
         if (history.size < 2) return@Canvas
+        // A23: a speed can come in below zero (counters that restart with the core): never under the baseline
         val max = (history.maxOf { maxOf(it.up, it.down) }).coerceAtLeast(16 * 1024).toFloat()
+        val pad = 3f // half the thickest stroke: the line stays inside
+        fun yOf(v: Long) = size.height - pad - (v.coerceIn(0, max.toLong()) / max) * (size.height - 2 * pad) * grow.coerceIn(0f, 1f)
         fun line(values: List<Long>): Path {
             val p = Path()
             val step = size.width / (values.size - 1)
             values.forEachIndexed { i, v ->
                 val x = i * step
-                val y = size.height - (v / max) * (size.height - 4f) * grow - 2f
+                val y = yOf(v)
                 if (i == 0) {
                     p.moveTo(x, y)
                 } else {
                     val px = (i - 1) * step
-                    val py = size.height - (values[i - 1] / max) * (size.height - 4f) * grow - 2f
+                    val py = yOf(values[i - 1])
                     val mid = (px + x) / 2
                     p.cubicTo(mid, py, mid, y, x, y)
                 }
@@ -548,8 +556,10 @@ private fun Sparkline(history: List<Speed>, modifier: Modifier) {
             return p
         }
         drawLine(c.line, Offset(0f, size.height - 1f), Offset(size.width, size.height - 1f), strokeWidth = 2f)
-        drawPath(line(history.map { it.up }), if (c.duo) c.accent2 else c.muted.copy(alpha = 0.7f), style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(line(history.map { it.down }), c.accent, style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        clipRect {
+            drawPath(line(history.map { it.up }), if (c.duo) c.accent2 else c.muted.copy(alpha = 0.7f), style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(line(history.map { it.down }), c.accent, style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 

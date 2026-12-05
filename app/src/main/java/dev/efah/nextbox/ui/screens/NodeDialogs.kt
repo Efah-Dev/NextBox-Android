@@ -112,10 +112,14 @@ fun ClashImportDialog(groupId: Long, info: ClashInfo, onDismiss: () -> Unit) {
     var g by remember { mutableStateOf(cur?.groups ?: groups.isNotEmpty()) }
     var r by remember { mutableStateOf(cur?.rules ?: false) }
     var d by remember { mutableStateOf(cur?.dns ?: (p.dns > 0)) }
-    // the subscription's own DNS is taken by default: it is only offered when
-    // its config names a server that is not a public one
+    // the server the subscription names for its nodes is taken by default (only
+    // offered when it is not a public one); its remote DNS is not: an airport's
+    // DNS may not answer every site
     val sub = p.subDns
-    var sd by remember { mutableStateOf(cur?.subDns ?: (sub != null)) }
+    val subResolver = sub?.resolver.orEmpty()
+    val subRemote = sub?.remote.orEmpty()
+    var sd by remember { mutableStateOf(cur?.subDns ?: subResolver.isNotEmpty()) }
+    var sr by remember { mutableStateOf(cur?.subRemote ?: false) }
     val isClash = groups.isNotEmpty() || p.ruleTotal > 0 || p.dns > 0
     fun apply(opt: ClashImport) {
         onDismiss()
@@ -141,19 +145,16 @@ fun ClashImportDialog(groupId: Long, info: ClashInfo, onDismiss: () -> Unit) {
                     CheckRow(r && p.rules > 0, T("规则 → 规则集"), T("能转换 %d / %d 条，分成 %d 个规则集", p.rules, p.ruleTotal, p.sets), enabled = p.rules > 0) { r = it }
                     CheckRow(d && p.dns > 0, T("DNS 设置 → DNS 复写"), if (p.dns > 0) T("%d 条", p.dns) else T("订阅里没有可用的 DNS 设置"), enabled = p.dns > 0) { d = it }
                 }
-                if (sub != null) {
-                    val detail = listOfNotNull(
-                        sub.remote.takeIf { it.isNotEmpty() }?.let { T("远程 DNS：%s", it) },
-                        sub.resolver.takeIf { it.isNotEmpty() }?.let { T("节点域名：%s", it) },
-                    ).joinToString("\n")
-                    CheckRow(sd, T("订阅自带的 DNS → 这个订阅的专属 DNS"), detail) { sd = it }
+                if (subResolver.isNotEmpty()) CheckRow(sd, T("订阅自带的 DNS → 解析这个订阅的节点地址"), subResolver) { sd = it }
+                if (subRemote.isNotEmpty()) {
+                    CheckRow(sr, T("订阅自带的远程 DNS → 连接它的节点时代替远程 DNS"), subRemote + "\n" + T("机场的 DNS 可能不回答部分网站，一般不用打开")) { sr = it }
                 }
                 if (p.ruleTotal > p.rules) {
                     Text(T("%d 条规则无法转换，导入时会跳过", p.ruleTotal - p.rules), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
                 }
             }
         },
-        confirmButton = { NbButton(T("导入"), { apply(ClashImport(g && groups.isNotEmpty(), r && p.rules > 0, d && p.dns > 0, sd && sub != null)) }) },
+        confirmButton = { NbButton(T("导入"), { apply(ClashImport(g && groups.isNotEmpty(), r && p.rules > 0, d && p.dns > 0, subDns = sd && subResolver.isNotEmpty(), subRemote = sr && subRemote.isNotEmpty())) }) },
         dismissButton = { NbButton(T("只导入节点"), { apply(ClashImport()) }, kind = BtnKind.Secondary) },
     )
 }

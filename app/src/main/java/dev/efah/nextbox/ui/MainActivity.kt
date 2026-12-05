@@ -82,7 +82,6 @@ import dev.efah.nextbox.bg.Box as Core
 import dev.efah.nextbox.BuildConfig
 import dev.efah.nextbox.data.Prefs
 import dev.efah.nextbox.data.Repo
-import dev.efah.nextbox.data.Updater
 import dev.efah.nextbox.ui.screens.ActivityScreen
 import dev.efah.nextbox.ui.screens.ChainEditorScreen
 import dev.efah.nextbox.ui.screens.HomeScreen
@@ -333,6 +332,17 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             Core.clearNotice()
         }
     }
+    val lookupHint by Core.lookupHint.collectAsState()
+    LaunchedEffect(lookupHint) {
+        val (gid, host) = lookupHint ?: return@LaunchedEffect
+        Core.clearLookupHint()
+        val g = Repo.state.value.groups.firstOrNull { it.id == gid } ?: return@LaunchedEffect
+        toast.error(T("无法解析节点地址 %s。有的机场要求用它自己的 DNS 解析节点，可以给“%s”单独设置节点域名 DNS。", host, g.displayName), T("设置")) {
+            stack.clear()
+            tab = Tab.Nodes
+            Repo.requestEditGroup(gid)
+        }
+    }
     val noNode by Core.noNode.collectAsState()
     // results of work that goes on in the background (subscription updates)
     LaunchedEffect(Unit) {
@@ -470,27 +480,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             )
         }
 
-        val update by Updater.prompt.collectAsState()
-        update?.let { r ->
-            NbAlertDialog(
-                onDismissRequest = { Updater.close(later = false) },
-                title = { Text(T("发现新版本 %s", r.version)) },
-                text = {
-                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                        Text(T("当前版本 %s", BuildConfig.VERSION_NAME), color = c.muted)
-                        if (r.notes.isNotEmpty()) Text(r.notes, modifier = Modifier.padding(top = 10.dp))
-                    }
-                },
-                confirmButton = {
-                    NbButton(T("下载"), {
-                        Updater.close(later = false)
-                        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(r.apk))) }
-                            .onFailure { toast.error(T("没有可以打开链接的应用")) }
-                    })
-                },
-                dismissButton = { NbButton(T("以后再说"), { Updater.close(later = true) }, kind = BtnKind.Secondary) },
-            )
-        }
+        dev.efah.nextbox.ui.screens.UpdateDialogs()
 
         subDialog?.let { sub -> SubscriptionDialog(sub, onDismiss = { subDialog = null }, onAsNode = { subDialog = null; importNodes(sub.url) }) { name ->
             subDialog = null

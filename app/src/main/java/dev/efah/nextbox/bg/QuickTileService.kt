@@ -10,6 +10,7 @@ import dev.efah.nextbox.data.Repo
 import dev.efah.nextbox.ui.MainActivity
 import dev.efah.nextbox.ui.T
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.Job
@@ -67,11 +68,35 @@ class QuickTileService : TileService() {
                     // the permission dialog (or picking a node) needs the app
                     openApp()
                 } else {
-                    Box.start(this)
+                    connect()
                 }
             }
         }
     }
+
+    /**
+     * Connects from the tile. The tile says "正在连接…" at once (A18); when
+     * the service cannot start (some systems refuse it while the app's process
+     * was just killed) or does not come up, the app opens and connects (A19).
+     */
+    private fun connect() {
+        render(Status.Starting, "", "")
+        if (runCatching { Box.start(this) }.isFailure) {
+            render(Status.Stopped, "", "")
+            openApp()
+            return
+        }
+        watch?.cancel()
+        watch = CoroutineScope(Dispatchers.Main).launch {
+            delay(5000)
+            if (Box.status.value == Status.Stopped && Box.error.value == null) {
+                render(Status.Stopped, "", "")
+                runCatching { openApp() }
+            }
+        }
+    }
+
+    private var watch: Job? = null
 
     private fun openApp() {
         val intent = Intent(this, MainActivity::class.java)

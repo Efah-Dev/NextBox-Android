@@ -95,6 +95,9 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
     val sel = dev.efah.nextbox.ui.rememberSelection<Int>()
     var deleting by remember { mutableStateOf(false) }
     sel.LeaveWhenEmpty(list.size)
+    // the nodes each override also looks up the server name of
+    var hits by remember { mutableStateOf<List<dev.efah.nextbox.data.OverrideHits>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(list) { hits = Repo.overrideHits(list) }
     fun save(next: List<DnsOverride>) {
         list = next
         scope.launch {
@@ -141,6 +144,8 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
                     Text(o.domains.joinToString(", "), style = NbType.bodyBold, color = if (o.disabled) c.muted else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val to = if (o.ips.isNotEmpty()) "IP · " + o.ips.joinToString(", ") else "DNS · " + o.server + if (o.viaProxy) T(" · 经代理") else ""
                     Text(to + if (o.disabled) T(" · 已停用") else "", style = NbType.small, color = c.muted, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val n = hits.getOrNull(i)?.count ?: 0
+                    if (n > 0 && !o.disabled) Text(T("含 %d 个节点", n), style = NbType.small, color = c.good)
                 }
                 if (!sel.active) IconButton(onClick = { save(list.filterIndexed { j, _ -> j != i }) }) {
                     Icon(NbIcons.Trash, T("删除"), tint = c.muted, modifier = Modifier.size(18.dp))
@@ -192,6 +197,25 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
             NbLabeledField(T("DNS 服务器"), server, { server = it }, placeholder = "10.8.0.53", error = serverError, mono = true)
         } else {
             NbLabeledField("IP", ips, { ips = it }, placeholder = "192.168.1.20", hint = T("每行一个，也可以用逗号分开"), error = ipError, singleLine = false, mono = true)
+        }
+    }
+    // which nodes it also looks up the server name of, as it is typed
+    var draftHits by remember { mutableStateOf<dev.efah.nextbox.data.OverrideHits?>(null) }
+    androidx.compose.runtime.LaunchedEffect(kind, domains, ips) {
+        kotlinx.coroutines.delay(250)
+        val d = split(domains)
+        draftHits = if (d.isEmpty()) null
+        else Repo.overrideHits(listOf(if (kind == 0) DnsOverride(domains = d, server = "-") else DnsOverride(domains = d, ips = split(ips)))).firstOrNull()
+    }
+    androidx.compose.animation.AnimatedVisibility((draftHits?.count ?: 0) > 0) {
+        val h = draftHits ?: return@AnimatedVisibility
+        Column(
+            Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(10.dp))
+                .background(Nb.c.good.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(T("也用于 %d 个节点的服务器地址", h.count), style = NbType.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = Nb.c.text)
+            Text(h.names.orEmpty().joinToString(" · ") + if (h.count > h.names.orEmpty().size) " · …" else "", style = NbType.small, color = Nb.c.muted, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (kind == 0 && viaProxy) Text(T("解析节点地址时直接查询，不经代理：这时节点还没连上。"), style = NbType.small, color = Nb.c.muted)
         }
     }
     if (kind == 0) {
@@ -258,7 +282,9 @@ private fun SubscriptionDnsSheet(subs: List<Group>, onDismiss: () -> Unit) {
             val using = g.dns?.isSet == true
             val offered = g.suggestedDns?.isSet == true
             val (state, lines) = when {
-                using -> (if (g.clash?.subDns == true) T("使用订阅自带的 DNS") else T("手动设置")) to addrs(g.dns)
+                using -> (if (g.clash?.subDns == true || g.clash?.subRemote == true) T("使用订阅自带的 DNS") else T("手动设置")) to addrs(g.dns) +
+                    // the subscription's remote DNS is only taken when asked for
+                    listOfNotNull(g.suggestedDns?.remote?.takeIf { it.isNotEmpty() && g.dns.remote.isEmpty() }?.let { T("订阅提供的远程 %s 未使用", it) })
                 offered -> T("订阅提供了 DNS，未使用") to addrs(g.suggestedDns)
                 else -> T("订阅没有提供，使用全局 DNS") to emptyList()
             }

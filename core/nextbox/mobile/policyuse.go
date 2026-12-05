@@ -31,6 +31,7 @@ func SetSelectedPolicy(id int64) error {
 // PolicyRuntime reports are the ones in the config.
 func connectInput(s *store.Store, set store.Settings) (config.Input, error) {
 	in := config.Input{Settings: set, Member: s.Profile, Policies: policyInputs(s, set), GroupDNS: s.GroupDNS()}
+	in.Pinned = config.PinnedNodes(set, s.Profile) // rules sent to one node
 	if p, ok := s.Profile(s.SelectedID()); ok {
 		in.Node = &p
 	}

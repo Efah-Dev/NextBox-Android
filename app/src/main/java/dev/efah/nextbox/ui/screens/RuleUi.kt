@@ -114,10 +114,15 @@ object RuleUi {
 
     fun policyId(target: String): Long = target.removePrefix("policy:").takeIf { target.startsWith("policy:") }?.toLongOrNull() ?: 0
 
-    fun targetLabel(target: String, policies: List<PolicyView>): String = when (target) {
-        "proxy" -> T("代理")
-        "direct" -> T("直连")
-        "block" -> T("屏蔽")
+    /** The node of a "node:<id>" target (B10), 0 for other targets. */
+    fun nodeId(target: String): Long = target.removePrefix("node:").takeIf { target.startsWith("node:") }?.toLongOrNull() ?: 0
+
+    fun targetLabel(target: String, policies: List<PolicyView>): String = when {
+        target == "proxy" -> T("代理")
+        target == "direct" -> T("直连")
+        target == "block" -> T("屏蔽")
+        target.startsWith("node:") -> dev.efah.nextbox.data.Repo.allNodes.value.firstOrNull { it.id == nodeId(target) }
+            ?.let { dev.efah.nextbox.ui.flagged(it.name, it.region) } ?: T("已删除的节点")
         else -> policies.firstOrNull { it.id == policyId(target) }?.name ?: T("代理")
     }
 

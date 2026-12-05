@@ -3,7 +3,9 @@ package dev.efah.nextbox.ui.screens
 // 分组代理 on the node page: connect through a policy group instead of one
 // node (as in NextBox for Windows). An automatic group switches to its
 // fastest member by itself; in a manual group a member is picked here.
-// Picking a node in any group goes back to that node.
+// Picking a node in any group goes back to that node. Each card tests and
+// sorts its own members (latency, download speed); sorting only changes
+// what is shown, not the group.
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.PolicyView
 import dev.efah.nextbox.ui.FlagText
+import dev.efah.nextbox.ui.NbIcons
+import dev.efah.nextbox.ui.Sorting
+import dev.efah.nextbox.ui.fmtSpeed
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.font.FontFamily
 import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.flagOf
@@ -42,18 +49,36 @@ import dev.efah.nextbox.ui.splitFlag
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
 
+/** How a policy group card sorts its members: by "latency" or "speed", in dir ("" = the group's order). */
+data class MemberSort(val by: String = "", val dir: String = "")
+
+/** A policy group card's own tests: what runs, and how to start or stop one. */
+class MemberTests(
+    val latency: Boolean, // a latency test of this card runs
+    val speed: Boolean, // a speed test of this card runs
+    val idle: Boolean, // no test runs anywhere
+    val onLatency: () -> Unit,
+    val onSpeed: () -> Unit,
+)
+
 /**
  * One policy group: tap the card to connect through it (again to go back to
  * the node); in a manual group, tap a member to use it. [now] is the member
- * in use while connected through this group (0 otherwise).
+ * in use while connected through this group (0 otherwise). [latencyOf] and
+ * [speedOf] give a member's latest results (from the node list, live while
+ * tested); the two tiles sort by them ([onSort]) and test this group ([tests]).
  */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PolicyUseCard(
     p: PolicyView, used: Boolean, now: Long, onUse: () -> Unit, onPick: (Long) -> Unit,
     picking: Boolean = false, picked: Boolean = false, onLongPress: (() -> Unit)? = null,
+    latencyOf: (Long) -> Int = { 0 }, speedOf: (Long) -> Long = { 0L },
+    sort: MemberSort = MemberSort(), onSort: ((String) -> Unit)? = null, tests: MemberTests? = null,
 ) {
     val c = Nb.c
+    // a member's latency: live from the node list, else the one the group reported
+    val lat = { id: Long -> latencyOf(id).takeIf { it != 0 } ?: p.nodes.firstOrNull { it.id == id }?.latency ?: 0 }
     val current = when {
         used && now != 0L -> now
         p.mode == "select" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: p.nodes.firstOrNull()?.id ?: 0L
@@ -90,7 +115,12 @@ fun PolicyUseCard(
         if (p.nodes.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             FlowRow(Modifier.padding(start = 30.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                p.nodes.take(12).forEach { n ->
+                val members = when (sort.by) {
+                    "latency" -> Sorting.byLatency(p.nodes, sort.dir) { lat(it.id) }
+                    "speed" -> Sorting.bySpeed(p.nodes, sort.dir) { speedOf(it.id) }
+                    else -> p.nodes
+                }
+                members.take(12).forEach { n ->
                     val on = n.id == current
                     val (flag, name) = splitFlag(n.name)
                     Row(
@@ -113,14 +143,37 @@ fun PolicyUseCard(
                             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (n.latency != 0) {
+                        val speed = speedOf(n.id)
+                        if (speed > 0) {
                             Spacer(Modifier.width(6.dp))
-                            LatencyText(n.latency)
+                            Text(fmtSpeed(speed), fontSize = 10.5.sp, color = c.muted, fontFamily = FontFamily.Monospace, maxLines = 1)
+                        }
+                        val ms = lat(n.id)
+                        if (ms != 0) {
+                            Spacer(Modifier.width(6.dp))
+                            LatencyText(ms)
                         }
                     }
                 }
                 if (p.nodes.size > 12) {
                     Text(T("等 %d 个", p.nodes.size), fontSize = 12.sp, color = c.muted, modifier = Modifier.align(Alignment.CenterVertically).padding(4.dp))
+                }
+            }
+            if (onSort != null && tests != null && !picking) {
+                val best = p.nodes.map { lat(it.id) }.filter { it > 0 }.minOrNull()
+                val fastest = p.nodes.map { speedOf(it.id) }.filter { it > 0 }.maxOrNull()
+                val dirOf = { key: String -> if (sort.by == key) sort.dir else "" }
+                Row(Modifier.fillMaxWidth().padding(start = 30.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Stat(
+                        T("最快延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(1f), dirOf("latency"), { onSort("latency") },
+                        action = NbIcons.Bolt, actionLabel = if (tests.latency) T("停止测延迟") else T("测这一组的延迟"),
+                        actionBusy = tests.latency, actionEnabled = tests.idle, onAction = tests.onLatency,
+                    )
+                    Stat(
+                        T("最快下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(1f), dirOf("speed"), { onSort("speed") },
+                        action = NbIcons.Download, actionLabel = if (tests.speed) T("停止测下载速度") else T("测这一组的下载速度"),
+                        actionBusy = tests.speed, actionEnabled = tests.idle, onAction = tests.onSpeed,
+                    )
                 }
             }
         }

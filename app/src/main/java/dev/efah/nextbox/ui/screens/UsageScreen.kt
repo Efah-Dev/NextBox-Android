@@ -75,7 +75,7 @@ fun UsageScreen() {
             delay(if (status == Status.Started) 5000 else 60000)
         }
     }
-    GlassScreen(header = {
+    GlassScreen(gradient = true, header = {
         TopBar(T("用量")) {
             Box {
                 BarIcon(NbIcons.More, T("更多"), { menu = true })

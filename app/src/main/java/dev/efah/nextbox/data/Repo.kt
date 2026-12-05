@@ -335,6 +335,21 @@ object Repo {
     }
 
     /** The subscription's own DNS (empty values: the global DNS). */
+    /** For each override in [list], the nodes it looks up the server name of ("含 N 个节点"). */
+    suspend fun overrideHits(list: List<DnsOverride>): List<OverrideHits> = withContext(Dispatchers.IO) {
+        runCatching {
+            val js = NbJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(DnsOverride.serializer()), list)
+            NbJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(OverrideHits.serializer()), Nbcore.dnsOverrideHits(js))
+        }.getOrDefault(emptyList())
+    }
+
+    // a group whose edit dialog should open (the hint when a node's address could not be looked up)
+    private val _editGroup = MutableStateFlow<Long?>(null)
+    val editGroup: StateFlow<Long?> = _editGroup.asStateFlow()
+    fun requestEditGroup(id: Long?) {
+        _editGroup.value = id
+    }
+
     suspend fun setGroupDns(groupId: Long, remote: String, resolver: String): Result<Unit> {
         val r = call { Nbcore.setGroupDNS(groupId, remote, resolver) }
         if (r.isSuccess) Box.reloadIfRunning()
@@ -507,7 +522,9 @@ object Repo {
      * [sortBy] sorts the current group once the test is done: "latency", or
      * "default" for the order of the subscription (null keeps the order).
      */
-    fun testLatency(ids: List<Long>, sortBy: String? = null, mode: String? = null, among: List<Profile> = emptyList()) {
+    fun testLatency(all: List<Long>, sortBy: String? = null, mode: String? = null, among: List<Profile> = emptyList()) {
+        // information entries of a subscription ("剩余流量…") are not nodes
+        val ids = all.filter { id -> (among + _allNodes.value).firstOrNull { it.id == id }?.info != true }
         if (ids.isEmpty()) return
         // among: nodes of other groups being tested (the node picker)
         val byId = (among + _profiles.value).associateBy { it.id }
@@ -515,7 +532,9 @@ object Repo {
         val (urlIds, tcpIds) = if ((mode ?: s.testMode) == "url") {
             ids to emptyList()
         } else {
-            ids.partition { id -> byId[id]?.let(::urlOnly) == true }
+            // a node whose address another DNS than the direct one looks up: the TCP test would ask the system's
+            val ownDns = runCatching { Nbcore.ownNodeDNS(ids.joinToString(",")) }.getOrDefault("").split(",").mapNotNull { it.toLongOrNull() }.toSet()
+            ids.partition { id -> id in ownDns || byId[id]?.let(::urlOnly) == true }
         }
         _testing.value = ids.toSet()
         cancelled = false
@@ -591,9 +610,70 @@ object Repo {
         }
     }
 
+    /** B7: a Cloudflare WARP device as a WireGuard node in the "WARP" group (through NextBox while connected). */
+    suspend fun addWarp(): Result<Profile> {
+        val r = call { NbJson.decodeFromString<Profile>(Nbcore.addWarp(Box.subscriptionProxy())) }
+        if (r.isSuccess) runCatching { refreshNow() }
+        return r
+    }
+
+    // ---------------------------------------------------------------- unlock check (B9)
+
+    private val _unlockRun = MutableStateFlow<Set<Long>>(emptySet())
+    /** The nodes an unlock check is still asking about. */
+    val unlockRun: StateFlow<Set<Long>> = _unlockRun.asStateFlow()
+
+    /** A list the "block ads" step can use (B11); id "" is the built-in one. */
+    @kotlinx.serialization.Serializable
+    data class AdSource(val id: String = "", val name: String = "", val url: String = "", val note: String = "")
+
+    val adSources: List<AdSource> by lazy {
+        runCatching { NbJson.decodeFromString<List<AdSource>>(Nbcore.adBlockSources()) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Downloads the rule-sets given by address (the chosen ad list among them)
+     * that are a day old or missing, through the proxy in proxy-only mode; a
+     * list that was missing needs the core reloaded to be used.
+     */
+    fun refreshRuleSets() {
+        scope.launch(Dispatchers.IO) {
+            val added = runCatching { Nbcore.refreshRuleSets(ruleSetDir, Box.subscriptionProxy()) }.getOrDefault(0)
+            if (added > 0) withContext(Dispatchers.Main) { Box.reloadIfRunning() }
+        }
+    }
+
+    /** The services the unlock check asks, in order: id to name. */
+    val unlockServices: List<Pair<String, String>> by lazy {
+        runCatching {
+            NbJson.decodeFromString<List<Map<String, String>>>(Nbcore.unlockServices()).map { it["id"].orEmpty() to it["name"].orEmpty() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Asks the streaming and AI services through the nodes (one test at a time); results land on the nodes. */
+    fun checkUnlock(ids: List<Long>) {
+        val list = ids.filter { id -> _allNodes.value.firstOrNull { it.id == id }?.info != true }
+        if (list.isEmpty() || _unlockRun.value.isNotEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return
+        _unlockRun.value = list.toSet()
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                Nbtest.unlockCheck(list.joinToString(","), object : dev.efah.nextbox.nbcore.UnlockHandler {
+                    override fun onStart(id: Long) {}
+                    override fun onResult(id: Long, results: String, message: String) {
+                        val now = System.currentTimeMillis() / 1000
+                        val res = runCatching { NbJson.decodeFromString<List<UnlockResult>>(results) }.getOrNull()
+                        if (res != null) updateNode(id) { it.copy(unlock = res, unlockAt = now) }
+                        _unlockRun.update { it - id }
+                    }
+                })
+            }
+            _unlockRun.value = emptySet()
+        }
+    }
+
     /** Forgets the latency and / or download speed results of nodes; how many had one. */
     suspend fun clearResults(ids: List<Long>, latency: Boolean, speed: Boolean): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching { Nbcore.clearResults(ids.joinToString(","), latency, speed).toInt() }.also {
+        runCatching { Nbcore.clearResults(ids.joinToString(","), latency, speed) }.also {
             if (latency) _latencies.update { m -> m - ids.toSet() }
             runCatching { refreshNow() }
         }

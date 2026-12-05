@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/sing--box-1.14.6-5B6678" alt="sing-box">
+  <img src="https://img.shields.io/badge/sing--box-1.14.7-5B6678" alt="sing-box">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -30,28 +30,58 @@ the same rules route the same way on your phone and your PC, and encrypted backu
 
 > NextBox is an independent project, not affiliated with or endorsed by SagerNet / sing-box or MatsuriDayo / nekoray.
 
-## What's new in 2.3.4
+## What's new in 2.4.0
 
 **New**
 
-- Download speed test: a "Test download speed" button in the nodes page's top bar (the latency test stays), measuring the same way as the Windows app; results are saved on the nodes and shown under the latency on the right of each row; on mobile data a clear warning comes first; Settings → Test sets the seconds and MB per node and the test file
-- The nodes page's ⋯ menu can clear the latency or speed results of the current group
-- Proxy scope → all but the selected apps has presets of common apps: chat, news and communities, payment, banks, food and local, shopping, travel, study and work, cloud drives and tools, smart home, government and carriers, games, video and music; one tap ticks the installed apps of a kind, a long press lists them; the preset card folds away
-- Group card: the first card of the node list shows the group's name, node count and last update, its usage (or why there is none), and how many nodes work with the fastest latency and download; the name opens the group list, swiping the card changes the group with the node list following the finger, round from the last to the first; once the card is scrolled away a small button by the title switches groups; a long press opens the group's menu
-- New node search: the top bar becomes the search field, with quick filters for usable nodes, regions and protocols, the number found, this group or all groups, and the matched words marked; region names work too (such as "Japan")
+- "Bypass mainland China" has a smart resolve, now the default: a site on neither list is looked up with the direct DNS first and its answer kept when it is in mainland China (the CDN node nearest to you), else the remote DNS answers through the proxy
+- Activity has a Usage tab: the memory and CPU NextBox itself uses (the interface, VPN and core run in one process), with the last minute as a chart, the connections and the core goroutines
+- In-app update: when a new version is found it asks first, downloads to Download/NextBox (with progress, can be cancelled), offers to install it, and shows what changed afterwards
+- Unlock check: whether a node can use Netflix, Disney+, YouTube Premium, ChatGPT, Gemini and TikTok, from the long-press menu of a node or for a whole group
+- Create a Cloudflare WARP node with one click (it takes the place of manual entry in Add)
+- Snell nodes (v4, v5 and v6), also from the Snell lines of a Surge config; a single sing-box outbound pasted as JSON is imported as a node
+- A rule or rule set can send its traffic to one node
+- "Block ads" can use other lists: anti-AD, AdRules, 217heidai (full or lite) and AWAvenue; a third-party list downloads in the background after connecting and updates once a day
+- Activity has an Apps tab: the traffic of each app for this connection or today; tap one to see its connections
+- The group menu has a subscription QR code; the QR window has the logo in the middle and can save the image or share it
+- The long-press menu of a node can test its download speed
+- A policy group card tests the latency and download speed of its own nodes: tap "Lowest latency" or "Fastest download" to sort, the icon in the tile to test; its nodes show their download speed too
+- Usage and expiry entries of a subscription are marked "Info": they cannot be selected and are left out of tests
+- "Edit subscription" has a node domain DNS: the DNS that looks up only this subscription's node addresses, for providers that require their own DNS; other subscriptions and sites keep the direct DNS
+- When a node address cannot be looked up with the direct DNS, a hint says so and opens the subscription's edit dialog
+- The DNS override list shows how many nodes each override also resolves, and the editor shows it as you type
 
 **Improved**
 
-- Two-colour themes now colour the main buttons, switches, the bottom bar, the add button's ring and the usage bar; one-colour themes no longer mix in blue
-- Every transition uses one set of durations and curves (the same as the Windows app): opening and closing pages, buttons and cards that spring back, rows added, removed or sorted
-- Jumping to a far page from the bottom bar no longer flashes the pages in between
-- During a speed test only the results are redrawn, so long lists no longer stutter
-- A Baseline Profile makes the first start and the first visit of each page smoother
-- Subscription updates keep the latency and speed of nodes that did not change
-- When the last update of a subscription brought no usage, the usage shown says how old it is
-- "After a test" is now "Order after a latency test", with Default order / By latency / Current order
+- sing-box 1.14.7
+- The group card: tap "Lowest latency" or "Fastest download" to sort (low to high or high to low, then back to the default order); page dots show where you are; swiping no longer clips its edges; long-press the group name for the group menu
+- Sorting: "By latency" moved onto the group card and download speed was added; "By name" sorts numbers in names by value
+- The long-press menus of nodes and of the group card open where the finger is, in one go: to the lower right, to the left on the right half of the screen, above the finger when there is no room below, and clear of the screen edges and system bars
+- The long-press menu of a node no longer has "Copy share link": the QR code window has "Copy link"
+- The quick settings tile shows "Connecting…" at once, long-press opens the app, and when the system does not let it start the connection the app opens and connects
+- The notification shows two lines also where the system folds it (vivo and others): the node, then the speed and today's traffic
+- Changing the apps of the proxy scope while connected sets the VPN up again, and changing the routing closes old connections so they reconnect under the new rules
+- Proxy scope opens at once: the app list is kept and refreshed in the background; app presets are folded by default
+- A new About page with the logo, version and update check; Usage and Activity have a gradient header
+- Switching the rule cards between Simple and Detailed animates both ways (the steps below now follow a card that gets shorter smoothly); "Try it" lights up the steps one by one down to the one that takes the site
+- Long values in settings rows no longer break the layout; the home chart has legend dots
+- Glass effects are off for new installs (an existing install keeps its setting)
+- "Country" is now "Region" everywhere
+- Backups keep the rules that point to policy groups or single nodes pointing to the right ones after an import
+- DNS overrides now also resolve node addresses, before the subscription's own DNS; a node address is always looked up directly, even when the override goes through the proxy
+- The latency and speed tests resolve node addresses the same way as the connection; nodes with their own DNS get a URL test instead of a TCP test
+- Each hop of a chain proxy uses the DNS of its own subscription
+- Adding a Clash subscription takes only its DNS for node addresses by default; its remote DNS is a separate choice, off by default. Subscriptions already using it are unchanged
 
-2.3.3 brought two-colour themes, multi-select of policy groups and DNS overrides, a group list from the title, and a more reliable exit check. See [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) for the full history.
+**Fixed**
+
+- Changing the proxy scope while connected did not take effect
+- The quick settings tile sometimes did nothing after the app had been cleared from memory
+- WireGuard nodes could not start with the current core (sing-box 1.13 and later need them as endpoints)
+- The home chart line could dip below its baseline
+- With a subscription's own remote DNS, sites that DNS did not know (NXDOMAIN) could not be opened at all: the lookup before routing now uses the global remote DNS
+
+2.3.4 brought the download speed test, the group card, a new node search and app presets for the proxy scope. See [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) for the full history.
 
 Every release is on the [Releases](https://github.com/Efah-Dev/NextBox-Android/releases) page.
 
@@ -71,10 +101,13 @@ Every release is on the [Releases](https://github.com/Efah-Dev/NextBox-Android/r
 - Import by QR code, clipboard or a tapped share link
 - Latency tests, with sorting by latency afterwards; long-press to reorder
 - A subscription's own DNS server is used for its nodes only
+- When a provider requires its own DNS for its nodes, set the node domain DNS in "Edit subscription"; other subscriptions and sites are not affected. DNS overrides also apply to node addresses and show how many nodes they cover
 
 **Every day**
 
-- Home fits one screen: the connect button, exit IP, country and network (ASN)
+- Home fits one screen: the connect button, exit IP, region and network (ASN)
+- Check whether a node unlocks Netflix, ChatGPT and more; Activity counts the traffic of each app
+- In-app updates, WARP nodes with one click
 - Live speed and traffic in the notification, a quick settings tile
 - One process and FakeIP, light on the battery
 - Password-protected backups that move between Android and Windows
@@ -121,7 +154,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-sing-box is the official module `github.com/sagernet/sing-box v1.14.6`, unchanged, built with the tags `with_gvisor, with_quic, with_utls, with_naive_outbound`.
+sing-box is the official module `github.com/sagernet/sing-box v1.14.7`, unchanged, built with the tags `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`.
 
 <details>
 <summary>Layout</summary>

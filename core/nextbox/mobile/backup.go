@@ -51,13 +51,13 @@ var portableSettings = []string{
 	"remoteDns", "directDns", "dnsOverrides", "enableIpv6", "sniff",
 	"testUrl", "testTimeout", "testConcurrency", "testMode",
 	"subUserAgent", "subUpdateByProxy", "subAutoUpdate", "subUpdateHours",
-	"countrySource", "autoCheckUpdate", "sortAfterTest",
+	"countrySource", "autoCheckUpdate", "updateMode", "sortAfterTest",
 	"speedTestUrl", "speedTestSeconds", "speedTestMb",
 }
 
 // Settings that make up the routing rules (分流规则), as in the desktop app.
 var ruleSettings = []string{
-	"routeMode", "blockAds", "rules", "scenes", "finalTarget", "ruleSetMirror", "bypassDns",
+	"routeMode", "blockAds", "adBlockSource", "rules", "scenes", "finalTarget", "ruleSetMirror", "bypassResolve", "bypassDns",
 	"routeView", "routeHideOff", // how the desktop page looks
 	"directRules", "proxyRules", "blockRules", // v1.2 and Android 1.0
 }
@@ -272,13 +272,13 @@ func ImportBackup(content, options string) (string, error) {
 	}
 	var done []string
 	var res importResult
-	policyMap := map[int64]int64{}
+	var ids store.IDMap
 	if o.Nodes && len(doc.Profiles) > 0 {
 		m, err := s.ImportData(doc.Profiles, o.Replace)
 		if err != nil {
 			return "", fmt.Errorf(i18n.T("导入节点失败: %w"), err)
 		}
-		policyMap = m
+		ids = m
 		sum, _ := store.SummarizeData(doc.Profiles)
 		done = append(done, fmt.Sprintf(i18n.T("%d 个节点"), sum.Nodes+sum.Chains))
 	}
@@ -305,7 +305,8 @@ func ImportBackup(content, options string) (string, error) {
 		if o.Rules && doc.Platform == backupPlatform && doc.Route < routeOrdered {
 			next = migrateRules(next, legacyDirectOnly(doc.Android))
 		}
-		remapPolicies(&next, policyMap)
+		next.RemapTargets(ids)
+		next.RemapGroups(ids)
 		if o.Rules {
 			foldScenes(&next)
 		}
@@ -373,6 +374,14 @@ func mergeSettings(cur store.Settings, imported json.RawMessage, keys []string, 
 		}
 		out[k] = v
 	}
+	// a backup from before 2.6 has the resolve choice under its old key
+	if _, old := out["bypassDns"]; old {
+		if _, cur := in["bypassResolve"]; !cur {
+			if _, took := in["bypassDns"]; took {
+				delete(out, "bypassResolve")
+			}
+		}
+	}
 	// levels of a backup made before the v2.1 scales are converted (see
 	// store.Settings.ThemeScale)
 	_, light := in["lightLevel"]
@@ -399,21 +408,6 @@ func mergeSettings(cur store.Settings, imported json.RawMessage, keys []string, 
 	return next, nil
 }
 
-// remapPolicies points imported rules at the policy groups as they were
-// imported; rules naming a group that did not come along use the node.
-func remapPolicies(s *store.Settings, m map[int64]int64) {
-	fix := func(t string) string {
-		id := store.TargetPolicy(t)
-		if id == 0 {
-			return t
-		}
-		if n, ok := m[id]; ok {
-			return store.PolicyTarget(n)
-		}
-		return store.TargetProxy
-	}
-	s.MapTargets(fix)
-}
 
 // routeOrdered marks backups whose rules are checked in their stored order.
 const routeOrdered = 3

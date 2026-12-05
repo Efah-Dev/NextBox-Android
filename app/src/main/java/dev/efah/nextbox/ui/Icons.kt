@@ -36,6 +36,8 @@ object NbIcons {
         "M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5",
         "M12 3.5C9.5 6.1 8.4 8.9 8.4 12s1.1 5.9 3.6 8.5",
     )
+    /** services reachable through a node (the unlock check): a screen with a play mark */
+    val Tv = stroke("tv", "M4.5 5h15A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 15.5v-9A1.5 1.5 0 0 1 4.5 5z", "M10 8.5v5l4-2.5z", "M8 20h8")
     val Chart = stroke("chart", "M5 20v-8", "M10 20V5", "M15 20v-6", "M20 20V9", width = 2.2f)
     val Activity = stroke("activity", "M3 12h4l3-7 4 14 3-7h4")
     val Settings = stroke(

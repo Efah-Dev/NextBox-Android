@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/sing--box-1.14.6-5B6678" alt="sing-box">
+  <img src="https://img.shields.io/badge/sing--box-1.14.7-5B6678" alt="sing-box">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -30,28 +30,58 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 
 > NextBox 是独立项目，与 SagerNet / sing-box 以及 MatsuriDayo / nekoray 没有隶属或背书关系。
 
-## 2.3.4 更新
+## 2.4.0 更新
 
 **新增**
 
-- 下载测速：节点页顶栏新增「测下载速度」按钮（测延迟按钮保留），和 Windows 版用同一套测速方法；结果保存在节点上，延迟和速度上下排在每行右侧；用移动数据时，开始前会醒目提示会消耗手机流量；「设置 → 测速」可以设置每个节点最多几秒、几 MB 和测试文件
-- 节点页「⋯」菜单新增「清除延迟结果」「清除测速结果」，清除当前分组的结果
-- 代理范围「排除选中的」新增常用应用预设：聊天社交、资讯社区、支付、银行、外卖与生活、购物、出行、学习办公、网盘与工具、智能家居、政务与运营商、游戏、影音，点一类就勾上本机已装的这类应用，长按看这一类有哪些应用；预设卡片可以收起
-- 分组卡片：节点列表最上面的卡片显示分组名、节点数和更新时间、流量（没有流量信息时说明原因），以及可用节点数、最快延迟和最快下载速度；点分组名打开分组列表，左右滑动卡片切换分组，节点列表跟着手指移动，滑过最后一个回到第一个；卡片滚出屏幕后，标题旁的小按钮也能切换分组；长按卡片打开分组菜单
-- 节点搜索重做：顶栏变成搜索框，下面可以按可用、地区、协议快速筛选，显示找到几个，可以搜本分组或所有分组，匹配的文字高亮；也能按地区名搜索（如「日本」）
+- 「绕过中国大陆」新增「智能解析」并设为默认：不在名单里的网站先用直连 DNS 解析，结果是国内地址就直接用（连到离你最近的 CDN 节点），否则改用远程 DNS 经代理解析
+- 活动页新增「占用」：NextBox 自身的内存和 CPU 占用（界面、VPN 和内核在同一个进程里），附最近 1 分钟的曲线、连接数和内核协程数
+- 应用内更新：发现新版本先询问，下载到 Download/NextBox（显示进度、可以取消），下载完提示安装，更新后显示新版本说明
+- 解锁检测：检测节点能否使用 Netflix、Disney+、YouTube Premium、ChatGPT、Gemini 和 TikTok，可以在节点长按菜单里检测，也可以整组检测
+- 一键生成 Cloudflare WARP 节点（「添加」里代替了手动填写）
+- 支持 Snell 节点（v4、v5、v6），也能导入 Surge 配置里的 Snell 行；粘贴单个 sing-box 出站 JSON 也能导入为节点
+- 规则和规则集的去向可以选单个节点
+- 「屏蔽广告」可以换规则来源：anti-AD、AdRules、217heidai（完整或精简版）、秋风广告规则；第三方列表连接后在后台下载、每天更新
+- 活动页新增「应用」：每个应用本次连接和今天用了多少流量，点一个应用查看它的连接
+- 分组菜单新增「订阅二维码」；二维码窗口重新排版，中间带 Logo，可以保存图片和分享
+- 节点长按菜单新增「测下载速度」
+- 分组代理卡片可以单独测这一组节点的延迟和下载速度：点「最快延迟」「最快下载」排序，点格子里的图标测试；节点旁也显示下载速度
+- 订阅里的剩余流量、到期时间等条目标为「信息」，不能选中，也不参与测试
+- 「编辑订阅」新增「节点域名 DNS」：只用来解析这个订阅的节点地址，适合要求用自己 DNS 的机场；其他订阅和网站仍用直连 DNS
+- 节点地址用直连 DNS 解析失败时会提示原因，点「设置」直接打开这个订阅的编辑对话框
+- DNS 复写列表显示每条覆写命中多少个节点，编辑时实时显示
 
 **改进**
 
-- 双色主题用到主按钮、开关、底部导航、加号按钮的圆环和订阅流量条；单色主题不再混入蓝色
-- 过渡动画统一了时长和曲线（和 Windows 版一致）：打开和返回页面、按钮和卡片按下回弹、列表增删和排序
-- 点底部导航跳到较远的页面时，中间的页面不再一闪而过
-- 测速时只刷新结果本身，测大量节点时列表不再卡顿
-- 加入启动性能配置，第一次打开和第一次进入各页面更流畅
-- 订阅更新时，没有变化的节点保留延迟和测速结果
-- 订阅最近一次更新没有带流量信息时，流量旁注明这是多久以前的数据
-- 「测速后」改名为「测延迟后的排序」，选项为「默认顺序 / 按延迟 / 当前顺序」
+- sing-box 内核更新到 1.14.7
+- 分组卡片：点「最快延迟」「最快下载」排序（延迟从低到高、速度从高到低，再点回到默认顺序）；底部圆点显示当前位置；左右滑动时边缘不再被裁掉；长按分组名打开分组菜单
+- 排序：按延迟改到分组卡片上，新增按下载速度；「按名称」的说明简化为「名称里的数字按大小排」
+- 节点和分组卡片的长按菜单从手指处弹出，一次到位不再跳动：默认在手指右下方，在屏幕右半边就向左展开，下面放不下就放到上方，并避开屏幕边缘和状态栏
+- 节点长按菜单去掉「复制分享链接」，二维码窗口里已有「复制链接」
+- 快捷开关点按后立即显示「正在连接…」，长按打开 App；系统不让它直接连接时，会打开 App 连接
+- 通知栏在被系统折叠时（如 vivo）也显示两行：节点，以及网速和今日流量
+- 连接中修改代理范围会重新建立 VPN；修改分流后旧连接会断开重连，按新规则走
+- 代理范围不再每次都转圈：应用列表会缓存，后台刷新；常用应用预设默认收起
+- 「关于」页重新设计，顶部显示 Logo、版本和检查更新；用量页和活动页顶部改为渐变
+- 规则卡片在「简约」「详细」之间切换有过渡动画，从详细切回简约时下面的步骤也平滑上移；「试一试」的步骤逐个点亮，停在命中的那一步
+- 设置里很长的数值不再撑乱布局；首页图表的上传、下载旁加了图例圆点
+- 新安装默认关闭玻璃效果（已安装的保持原设置）
+- 界面里的「国家」统一改为「地区」
+- 导入备份后，指向分组代理或单个节点的规则对应正确
+- DNS 复写现在也用来解析节点地址，优先于订阅专属 DNS；解析节点地址时总是直接查询，即使这条覆写设了经代理
+- 测延迟和测下载速度解析节点地址的方式和连接时一致；有专属 DNS 的节点改用 URL 测试，不用 TCP 测试
+- 链式代理的每一跳使用它所在订阅的 DNS
+- 导入 Clash 订阅时默认只使用它解析节点地址的 DNS；它的远程 DNS 改为单独的选项，默认不勾选。已经在用的订阅不变
 
-2.3.3 加入了双色主题、分组代理和 DNS 复写多选、点标题切换分组，以及更可靠的落地检测。完整记录见 [Releases](https://github.com/Efah-Dev/NextBox-Android/releases)。
+**修复**
+
+- 连接中修改代理范围不生效
+- App 被清理后台后，快捷开关有时点了没反应
+- WireGuard 节点在当前内核上无法启动（sing-box 1.13 起需要写成 endpoint）
+- 首页图表的曲线会穿过底线
+- 使用订阅专属远程 DNS 时，那个 DNS 不认识的网站（NXDOMAIN）完全打不开；分流前的查询现在改用全局远程 DNS
+
+2.3.4 加入了下载测速、分组卡片、新的节点搜索和代理范围的常用应用预设。完整记录见 [Releases](https://github.com/Efah-Dev/NextBox-Android/releases)。
 
 ## 功能
 
@@ -69,10 +99,13 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 - 扫码、剪贴板、点击分享链接导入
 - 延迟测试，测完可以按延迟排序；长按拖动排序
 - 订阅自带的专属 DNS 只用于它自己的节点
+- 机场要求用自己的 DNS 解析节点时，在「编辑订阅」里填「节点域名 DNS」即可，不影响其他订阅和网站；DNS 复写也对节点地址生效，并显示命中几个节点
 
 **日常使用**
 
-- 首页一屏看完：连接按钮、落地 IP、国家和所属网络（ASN）
+- 首页一屏看完：连接按钮、落地 IP、地区和所属网络（ASN）
+- 检测节点能否解锁 Netflix、ChatGPT 等服务；活动页按应用统计流量
+- 应用内更新，一键生成 WARP 节点
 - 通知栏实时网速和流量，快捷磁贴一键开关
 - 单进程、FakeIP，省电不折腾
 - 密码加密的备份，和 Windows 版互相导入
@@ -119,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-sing-box 直接使用官方模块 `github.com/sagernet/sing-box v1.14.6`，没有修改，编译标签为 `with_gvisor, with_quic, with_utls, with_naive_outbound`。
+sing-box 直接使用官方模块 `github.com/sagernet/sing-box v1.14.7`，没有修改，编译标签为 `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`。
 
 <details>
 <summary>目录结构</summary>

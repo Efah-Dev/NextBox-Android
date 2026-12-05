@@ -220,7 +220,20 @@ func TestRoute(ruleSetDir, input, pkg string) (string, error) {
 				notes = append(notes, i18n.T("已知的境外网站不做解析，按域名交给后面的规则，按 IP 判断的规则（IP 段、IP 归属地）不会命中"))
 			case china && setMatches(filepath.Join(ruleSetDir, config.ChinaSites+".srs"), host):
 				notes = append(notes, i18n.T("国内网站名单里的域名不做解析，按域名判断，按 IP 判断的规则（IP 段、IP 归属地）不会命中"))
-			case set.ResolveDNS == store.ResolveRemote:
+			case set.ResolveDNS == store.ResolveSmart && china:
+				// the direct DNS first: an address in mainland China is kept
+				cn := false
+				for _, ip := range resolveDirect(set.DirectDNS, host) {
+					if setMatches(filepath.Join(ruleSetDir, config.ChinaIPs+".srs"), ip.String()) {
+						addrs, cn = append(addrs, ip), true
+					}
+				}
+				if cn {
+					res.Resolved = addrs[0].String()
+				} else {
+					notes = append(notes, i18n.T("直连 DNS 解析出的不是国内地址，改由远程 DNS 经代理解析，试一试不经过代理查询，按 IP 判断的规则（IP 段、IP 归属地）已跳过"))
+				}
+			case set.ResolveDNS != store.ResolveDirect:
 				// the remote DNS goes through the proxy, which the tester does not use
 				notes = append(notes, i18n.T("解析方式是「接管 DNS 解析」，试一试不经过代理查询，按 IP 判断的规则（IP 段、IP 归属地）已跳过"))
 			default:

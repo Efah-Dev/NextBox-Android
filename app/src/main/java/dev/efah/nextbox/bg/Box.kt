@@ -41,6 +41,12 @@ object Box {
     internal val _speed = MutableStateFlow(Speed())
     val speed: StateFlow<Speed> = _speed.asStateFlow()
 
+    /** What the core reports about itself (its status stream): Go memory, goroutines, open connections. */
+    data class CoreStats(val memory: Long = 0, val goroutines: Int = 0, val connections: Int = 0)
+
+    internal val _core = MutableStateFlow(CoreStats())
+    val core: StateFlow<CoreStats> = _core.asStateFlow()
+
     /** Traffic of the current session. */
     internal val _session = MutableStateFlow(Speed())
     val session: StateFlow<Speed> = _session.asStateFlow()
@@ -50,6 +56,13 @@ object Box {
     val history: StateFlow<List<Speed>> = _history.asStateFlow()
 
     /** A message for the UI, e.g. that another node was picked automatically. */
+    /** A node's address could not be looked up with the direct DNS: its subscription (group ID) and the name. */
+    internal val _lookupHint = MutableStateFlow<Pair<Long, String>?>(null)
+    val lookupHint: StateFlow<Pair<Long, String>?> = _lookupHint.asStateFlow()
+    fun clearLookupHint() {
+        _lookupHint.value = null
+    }
+
     internal val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
@@ -107,8 +120,9 @@ object Box {
         val r = runner ?: return
         if (_status.value != Status.Started) return
         val wantVpn = Repo.state.value.settings.tunEnabled
-        if (wantVpn != r.isVpn) {
-            // switching between VPN and proxy-only needs the other service
+        if (wantVpn != r.isVpn || r.scopeChanged()) {
+            // switching between VPN and proxy-only needs the other service;
+            // other apps in the VPN need it set up again
             r.stop {
                 start()
             }

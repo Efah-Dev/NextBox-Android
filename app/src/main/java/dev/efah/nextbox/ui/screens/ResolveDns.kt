@@ -41,21 +41,33 @@ import kotlinx.serialization.json.put
 
 /**
  * How "bypass mainland China" learns the IP address of a domain name
- * (Settings.bypassDns): with the remote DNS through the proxy (the default),
- * which is never tampered with, or with the direct DNS, which recognises
- * Chinese CDNs but can answer blocked sites with wrong addresses, and the
- * proxy is then sent to those. Known foreign sites are not resolved either way.
+ * (Settings.bypassResolve): smart (the default) asks the direct DNS first
+ * and keeps an address in mainland China (the CDN node nearest to here),
+ * else the remote DNS answers; remote asks the remote DNS through the proxy,
+ * which is never tampered with; direct asks the direct DNS, which can answer
+ * blocked sites with wrong addresses, and the proxy is then sent to those.
+ * Known foreign sites are not resolved either way.
  */
 object ResolveDns {
-    val values = listOf("remote", "direct")
-    fun labels() = listOf(T("接管 DNS 解析"), T("直连 DNS 解析"))
+    val values = listOf("smart", "remote", "direct")
+    fun labels() = listOf(T("智能解析"), T("接管 DNS 解析"), T("直连 DNS 解析"))
     fun label(value: String) = labels()[values.indexOf(value).coerceAtLeast(0)]
     /** For the tag on the home page. */
-    fun short(value: String) = if (value == "direct") T("直连 DNS") else T("接管 DNS")
-    fun hint(value: String) = if (value == "direct") T("能认出国内 CDN，被封锁的网站可能解析出错") else T("经代理用远程 DNS 解析，不会被污染")
-    fun desc(value: String): String =
-        if (value == "direct") T("用直连 DNS 解析，能认出国内 CDN 网站；但被封锁的网站可能拿到错误的地址，导致打不开。")
-        else T("用远程 DNS 经代理解析，不会被污染；部分国内 CDN 网站可能被当成境外而走代理。")
+    fun short(value: String) = when (value) {
+        "direct" -> T("直连 DNS")
+        "remote" -> T("接管 DNS")
+        else -> T("智能解析")
+    }
+    fun hint(value: String) = when (value) {
+        "direct" -> T("能认出国内 CDN，被封锁的网站可能解析出错")
+        "remote" -> T("经代理用远程 DNS 解析，不会被污染")
+        else -> T("先问直连 DNS，是国内地址就用它，否则改用远程 DNS")
+    }
+    fun desc(value: String): String = when (value) {
+        "direct" -> T("用直连 DNS 解析，能认出国内 CDN 网站；但被封锁的网站可能拿到错误的地址，导致打不开。")
+        "remote" -> T("用远程 DNS 经代理解析，不会被污染；部分国内 CDN 网站可能被当成境外而走代理。")
+        else -> T("先用直连 DNS 解析，结果是国内地址就直接用，连到离你最近的节点；不是国内地址（境外网站或被污染的结果）就改用远程 DNS 经代理解析。")
+    }
 }
 
 /**
@@ -66,7 +78,7 @@ object ResolveDns {
 private fun ResolveDnsPicker(value: String, content: @Composable (Int, (Int) -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
     var warn by remember { mutableStateOf(false) }
-    fun save(v: String) = scope.launch { Repo.updateSettings(buildJsonObject { put("bypassDns", v) }) }
+    fun save(v: String) = scope.launch { Repo.updateSettings(buildJsonObject { put("bypassResolve", v) }) }
     content(ResolveDns.values.indexOf(value).coerceAtLeast(0)) { i ->
         val v = ResolveDns.values[i]
         if (v == value) return@content
@@ -125,7 +137,7 @@ private fun ResolveDnsSheet(value: String, onDismiss: () -> Unit) {
     // the direct DNS waits for the second tap, below its warning
     var pendingDirect by remember { mutableStateOf(false) }
     fun save(v: String) {
-        scope.launch { Repo.updateSettings(buildJsonObject { put("bypassDns", v) }) }
+        scope.launch { Repo.updateSettings(buildJsonObject { put("bypassResolve", v) }) }
         onDismiss()
     }
     NbSheet(onDismiss) {

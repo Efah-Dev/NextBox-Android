@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -214,48 +215,111 @@ fun ScanScreen(onResult: (String) -> Unit, onClose: () -> Unit) {
     }
 }
 
-/** Shows a node's share link as a QR code. */
+/**
+ * Shows a share link as a QR code (A11): the name in full, a few details
+ * (protocol, masked address, port; for a subscription its masked address and
+ * usage), the code with the NextBox paw in its middle (the highest error
+ * correction leaves room for it), and copy, save and share.
+ */
 @Composable
-fun QrDialog(name: String, link: String, onDismiss: () -> Unit) {
+fun QrDialog(name: String, link: String, details: List<Pair<String, String>> = emptyList(), subscription: Boolean = false, onDismiss: () -> Unit) {
+    val c = Nb.c
     val toast = LocalToast.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val matrix: BitMatrix? = remember(link) {
         runCatching {
             QRCodeWriter().encode(
                 link, BarcodeFormat.QR_CODE, 0, 0,
-                mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 2, EncodeHintType.CHARACTER_SET to "UTF-8"),
+                mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 2, EncodeHintType.CHARACTER_SET to "UTF-8"),
             )
         }.getOrNull()
     }
     NbAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (matrix == null) {
-                    Text(T("这个节点的分享链接太长，无法生成二维码"))
-                } else {
-                    // always dark on white, whatever the theme: scanners expect it
-                    Canvas(Modifier.size(248.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)) {
-                        val cell = size.width / matrix.width
-                        for (y in 0 until matrix.height) {
-                            var x = 0
-                            while (x < matrix.width) {
-                                if (matrix[x, y]) {
-                                    var run = 1
-                                    while (x + run < matrix.width && matrix[x + run, y]) run++
-                                    drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell * run + 0.5f, cell + 0.5f))
-                                    x += run
-                                } else {
-                                    x++
-                                }
+                if (details.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        details.forEach { (k, v) ->
+                            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+                                Text(k, style = NbType.small, color = c.muted, modifier = Modifier.width(56.dp))
+                                Text(v, style = NbType.small.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                             }
                         }
                     }
-                    Text(T("二维码里包含节点的密码，只分享给信任的人"), style = NbType.small, color = Nb.c.muted, textAlign = TextAlign.Center)
+                }
+                if (matrix == null) {
+                    Text(T("这个链接太长，无法生成二维码"))
+                } else {
+                    // always dark on white, whatever the theme: scanners expect it
+                    Box(Modifier.size(248.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val cell = size.width / matrix.width
+                            for (y in 0 until matrix.height) {
+                                var x = 0
+                                while (x < matrix.width) {
+                                    if (matrix[x, y]) {
+                                        var run = 1
+                                        while (x + run < matrix.width && matrix[x + run, y]) run++
+                                        drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell * run + 0.5f, cell + 0.5f))
+                                        x += run
+                                    } else {
+                                        x++
+                                    }
+                                }
+                            }
+                        }
+                        // the paw in the middle: about a fifth of the code, within what H corrects
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(c.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                                androidx.compose.material3.Icon(
+                                    androidx.compose.ui.res.painterResource(dev.efah.nextbox.R.drawable.ic_stat_paw), null,
+                                    tint = c.accent, modifier = Modifier.size(28.dp),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        if (subscription) T("二维码里是订阅地址，别人扫了就能用你的订阅，只分享给信任的人") else T("二维码里包含节点的密码，只分享给信任的人"),
+                        style = NbType.small, color = c.muted, textAlign = TextAlign.Center,
+                    )
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NbButton(T("保存图片"), {
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) { runCatching { saveQr(ctx, matrix, name) }.isSuccess }
+                                if (ok) toast.ok(T("已保存到相册")) else toast.error(T("保存失败"))
+                            }
+                        }, Modifier.weight(1f), kind = BtnKind.Secondary)
+                        NbButton(T("分享"), {
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link)
+                            ctx.startActivity(android.content.Intent.createChooser(send, name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }, Modifier.weight(1f), kind = BtnKind.Secondary)
+                    }
                 }
             }
         },
-        confirmButton = { NbButton(T("复制链接"), { copyToClipboard(link); toast.ok(T("已复制分享链接")); onDismiss() }) },
+        confirmButton = { NbButton(T("复制链接"), { copyToClipboard(link); toast.ok(T("已复制链接")); onDismiss() }) },
         dismissButton = { NbButton(T("关闭"), onDismiss, kind = BtnKind.Secondary) },
     )
+}
+
+/** Writes the code as a PNG (black on white, 12 px a module) to Pictures/NextBox. */
+private fun saveQr(ctx: android.content.Context, m: BitMatrix, name: String) {
+    val scale = 12
+    val bmp = android.graphics.Bitmap.createBitmap(m.width * scale, m.height * scale, android.graphics.Bitmap.Config.RGB_565)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK }
+    for (y in 0 until m.height) for (x in 0 until m.width) {
+        if (m[x, y]) canvas.drawRect((x * scale).toFloat(), (y * scale).toFloat(), ((x + 1) * scale).toFloat(), ((y + 1) * scale).toFloat(), paint)
+    }
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "NextBox-" + name.filter { it.isLetterOrDigit() }.take(24) + "-" + System.currentTimeMillis() / 1000 + ".png")
+        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/NextBox")
+    }
+    val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("no uri")
+    ctx.contentResolver.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } ?: error("no stream")
 }

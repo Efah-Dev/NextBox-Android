@@ -28,3 +28,10 @@ func (p *coreProxy) Stop() {
 		p.stop = nil
 	}
 }
+
+// UnlockCheck checks the streaming and AI services through the given nodes
+// (comma separated ids) with an in-process core (nbcore.UnlockCheck). It
+// blocks until done or nbcore.CancelTest; results are saved on the nodes.
+func UnlockCheck(ids string, h nbcore.UnlockHandler) error {
+	return nbcore.UnlockCheck(ids, &coreProxy{}, h)
+}

@@ -1,6 +1,12 @@
 package dev.efah.nextbox.data
 
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import dev.efah.nextbox.bg.Box
 import dev.efah.nextbox.bg.Status
 import dev.efah.nextbox.BuildConfig
@@ -8,7 +14,11 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +46,110 @@ object Updater {
 
     /** The release the UI should offer right now. */
     val prompt: StateFlow<Release?> = _prompt.asStateFlow()
+
+    /**
+     * The download of an update (A6): [done] of [total] bytes while running,
+     * [file] once saved in Download/NextBox, [error] when it failed.
+     */
+    data class Fetch(val release: Release, val done: Long = 0, val total: Long = 0, val file: Uri? = null, val error: String? = null)
+
+    private val _fetch = MutableStateFlow<Fetch?>(null)
+    val fetch: StateFlow<Fetch?> = _fetch.asStateFlow()
+    private var fetchJob: Job? = null
+
+    /** The release has an APK for this device (else only its page can be opened). */
+    fun hasApk(r: Release) = r.apk.endsWith(".apk")
+
+    /**
+     * Downloads the APK of r into Download/NextBox (through the local proxy in
+     * proxy-only mode, see open). A failed or cancelled download is removed.
+     */
+    fun download(ctx: Context, r: Release) {
+        if (fetchJob?.isActive == true) return
+        _prompt.value = null
+        _fetch.value = Fetch(r)
+        Prefs.updateNotes = r.notes
+        fetchJob = Repo.scope.launch(Dispatchers.IO) {
+            val resolver = ctx.contentResolver
+            val name = r.apk.substringAfterLast('/')
+            var uri: Uri? = null
+            try {
+                // an earlier copy of the same file would get a " (1)" name
+                resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, MediaStore.Downloads.DISPLAY_NAME + "=?", arrayOf(name))
+                uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, APK)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NextBox")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }) ?: error("cannot create the file")
+                val conn = open(r.apk).apply { readTimeout = 30000 }
+                try {
+                    if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+                    val total = conn.contentLengthLong
+                    var done = 0L
+                    var shown = 0L
+                    conn.inputStream.use { input ->
+                        resolver.openOutputStream(uri)!!.use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                ensureActive()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                if (done - shown > 256 * 1024 || done == total) {
+                                    shown = done
+                                    _fetch.value = Fetch(r, done, total)
+                                }
+                            }
+                        }
+                    }
+                    if (total > 0 && done != total) error("incomplete")
+                } finally {
+                    conn.disconnect()
+                }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                _fetch.value = Fetch(r, 1, 1, file = uri)
+            } catch (e: Throwable) {
+                uri?.let { u -> runCatching { resolver.delete(u, null, null) } }
+                _fetch.value = if (e is CancellationException) null else Fetch(r, error = e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    /** Stops the download (its file is removed). */
+    fun cancelDownload() {
+        fetchJob?.cancel()
+        _fetch.value = null
+    }
+
+    /** Closes a finished or failed download. */
+    fun closeFetch() {
+        if (fetchJob?.isActive != true) _fetch.value = null
+    }
+
+    /** Opens the system installer for the downloaded APK (it asks for "install unknown apps" itself when needed). */
+    fun install(ctx: Context, file: Uri): Boolean = runCatching {
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW).setDataAndType(file, APK)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.isSuccess
+
+    /** After an update was installed: the version and what it changed, once (null otherwise). */
+    fun takeUpdated(): Pair<String, String>? {
+        val last = Prefs.lastRunVersion
+        val now = BuildConfig.VERSION_NAME
+        if (last == now) return null
+        Prefs.lastRunVersion = now
+        val notes = Prefs.updateNotes
+        Prefs.updateNotes = ""
+        // a new install has nothing to tell
+        if (last.isEmpty() && !Prefs.upgraded) return null
+        return now to notes
+    }
+
+    private const val APK = "application/vnd.android.package-archive"
 
     /** Closes the offer; with [later] the automatic check will not bring this release up again. */
     fun close(later: Boolean) {

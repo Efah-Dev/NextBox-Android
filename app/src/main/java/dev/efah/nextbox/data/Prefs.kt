@@ -30,7 +30,7 @@ object Prefs {
     private val billing = Pref("billing_day", 1)
     private val fake = Pref("fake_ip", true)
     private val owner = Pref("show_apps", false)
-    private val glassPref = Pref("glass", true)
+    private val glassPref = Pref("glass", false)
     private val lang = Pref("language", "auto")
     private val subHours = Pref("sub_auto_hours", 24)
     private val hideRecentsPref = Pref("hide_recents", false)
@@ -73,6 +73,9 @@ object Prefs {
         billing.flow.value = sp.getInt(billing.key, billing.default)
         fake.flow.value = sp.getBoolean(fake.key, fake.default)
         owner.flow.value = sp.getBoolean(owner.key, owner.default)
+        // glass is off for new installs (2.4.0); an install from before keeps it
+        // on unless it was turned off there
+        if (hadData && !sp.contains(glassPref.key)) sp.edit().putBoolean(glassPref.key, true).apply()
         glassPref.flow.value = sp.getBoolean(glassPref.key, glassPref.default)
         lang.flow.value = sp.getString(lang.key, lang.default) ?: lang.default
         subHours.flow.value = sp.getInt(subHours.key, subHours.default)
@@ -202,6 +205,19 @@ object Prefs {
     var skippedVersion: String
         get() = sp.getString("update_skipped", "").orEmpty()
         set(v) = sp.edit().putString("update_skipped", v).apply()
+
+    /** The version that ran last time ("" on a new install); tells that an update was installed. */
+    var lastRunVersion: String
+        get() = sp.getString("last_run_version", "").orEmpty()
+        set(v) = sp.edit().putString("last_run_version", v).apply()
+
+    /** What the downloaded update changes, shown once it is installed. */
+    var updateNotes: String
+        get() = sp.getString("update_notes", "").orEmpty()
+        set(v) = sp.edit().putString("update_notes", v).apply()
+
+    /** An earlier version of the app ran on this device before this start. */
+    val upgraded: Boolean get() = hadData
 
     // ---- added in 1.1.0 ----
 

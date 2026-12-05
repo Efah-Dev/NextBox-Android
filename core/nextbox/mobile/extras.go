@@ -1,0 +1,206 @@
+package nbcore
+
+// 2.4.0: the unlock check, WARP nodes and the ad-blocking lists, on the shared
+// code of NextBox for Windows (packages unlock, warp, config).
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"nextbox/internal/config"
+	"nextbox/internal/store"
+	"nextbox/internal/unlock"
+	"nextbox/internal/warp"
+)
+
+// client is an HTTP client through proxy ("http://127.0.0.1:port", or "" for
+// none).
+func client(proxy string, timeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if proxy != "" {
+		if u, err := url.Parse(proxy); err == nil {
+			tr.Proxy = http.ProxyURL(u)
+		}
+	}
+	return &http.Client{Transport: tr, Timeout: timeout}
+}
+
+// ---------------------------------------------------------------- unlock check
+
+// UnlockHandler receives the progress of an unlock check.
+type UnlockHandler interface {
+	OnStart(id int64)
+	// OnResult gives a node's results as JSON [{service, status, region, note}],
+	// or "" with a message.
+	OnResult(id int64, results string, message string)
+}
+
+// UnlockServices is, as JSON, the services checked: [{id, name}], in order.
+func UnlockServices() (string, error) {
+	var out []map[string]string
+	for _, s := range unlock.Services {
+		out = append(out, map[string]string{"id": s.ID, "name": s.Name})
+	}
+	return marshal(out)
+}
+
+// UnlockCheck asks the streaming and AI services through each node (ids
+// comma separated), three nodes at a time, through a temporary core. It
+// blocks until done or CancelTest; results are saved on the nodes.
+func UnlockCheck(ids string, proxy TestProxy, h UnlockHandler) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	testMu.Lock()
+	if testCancel != nil {
+		testCancel()
+	}
+	testCancel = cancel
+	testRun++
+	run := testRun
+	testMu.Unlock()
+	defer func() {
+		testMu.Lock()
+		cancel()
+		if testRun == run {
+			testCancel = nil
+		}
+		testMu.Unlock()
+	}()
+	var nodes []store.Profile
+	for _, n := range store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids))) {
+		if err := chainError(s, n); err != nil {
+			h.OnResult(n.ID, "", err.Error())
+			continue
+		}
+		nodes = append(nodes, n)
+	}
+	if len(nodes) == 0 {
+		return nil
+	}
+	port, err := freeLocalPort()
+	if err != nil {
+		return err
+	}
+	secret := randomHex()
+	list := make([]string, len(nodes))
+	for i, n := range nodes {
+		list[i] = strconv.FormatInt(n.ID, 10)
+	}
+	if err := proxy.Start(strings.Join(list, ","), int32(port), secret); err != nil {
+		return err
+	}
+	defer proxy.Stop()
+	timeout := max(time.Duration(s.Settings().TestTimeout)*time.Millisecond*2, 8*time.Second)
+	sem := make(chan struct{}, 3)
+	var wg sync.WaitGroup
+	for _, n := range nodes {
+		if ctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(n store.Profile) {
+			defer func() { <-sem; wg.Done() }()
+			h.OnStart(n.ID)
+			via := &url.URL{Scheme: "http", User: url.UserPassword("n"+strconv.FormatInt(n.ID, 10), secret), Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
+			res := unlock.Check(ctx, via, timeout)
+			if ctx.Err() != nil {
+				return
+			}
+			s.SetUnlock(n.ID, res, time.Now().Unix())
+			js, _ := marshal(res)
+			h.OnResult(n.ID, js, "")
+		}(n)
+	}
+	wg.Wait()
+	return s.Flush()
+}
+
+// ---------------------------------------------------------------- WARP
+
+// AddWarp creates a Cloudflare WARP device and adds it as a WireGuard node to
+// the "WARP" group (made when missing); proxy carries the request while
+// connected. It returns the node as JSON.
+func AddWarp(proxy string) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	name, ob, err := warp.Register(ctx, client(proxy, 30*time.Second))
+	if err != nil {
+		return "", err
+	}
+	var gid int64
+	for _, g := range s.Groups() {
+		if g.Name == "WARP" && g.URL == "" {
+			gid = g.ID
+		}
+	}
+	if gid == 0 {
+		g, err := s.AddGroup(store.Group{Name: "WARP"})
+		if err != nil {
+			return "", err
+		}
+		gid = g.ID
+	}
+	added, err := s.AddProfiles(gid, []store.Profile{{Name: name, Type: "wireguard", Outbound: ob}})
+	if err != nil || len(added) == 0 {
+		return "", err
+	}
+	return marshal(added[0])
+}
+
+// ---------------------------------------------------------------- ad-blocking lists
+
+// AdBlockSources is, as JSON, the lists the "block ads" step can use
+// ([{id, name, url, note}], id "" the built-in one).
+func AdBlockSources() (string, error) { return marshal(config.AdBlockSources) }
+
+// RefreshRuleSets downloads again the rule-sets given by address (the chosen
+// ad-blocking list among them) that are a day old or missing, through proxy
+// when given. The core reloads a rule-set file when it changes, but a list
+// that was missing was left out of the config (the built-in ad list stood in):
+// it returns how many of those are there now, for the caller to reload.
+func RefreshRuleSets(ruleSetDir, proxy string) (int32, error) {
+	s, err := current()
+	if err != nil {
+		return 0, err
+	}
+	set := s.Settings()
+	var stale, missing []string
+	for tag := range config.URLRuleSets(set) {
+		info, err := os.Stat(filepath.Join(ruleSetDir, tag+".srs"))
+		if err != nil {
+			missing = append(missing, tag)
+		}
+		if err != nil || time.Since(info.ModTime()) > 24*time.Hour {
+			stale = append(stale, tag)
+		}
+	}
+	if len(stale) == 0 {
+		return 0, nil
+	}
+	ruleSetMu.Lock()
+	defer ruleSetMu.Unlock()
+	err = fetchRuleSets(ruleSetDir, set, stale, proxy)
+	var added int32
+	for _, tag := range missing {
+		if _, e := os.Stat(filepath.Join(ruleSetDir, tag+".srs")); e == nil {
+			added++
+		}
+	}
+	return added, err
+}

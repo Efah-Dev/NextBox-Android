@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -243,12 +244,21 @@ fun NavRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SelectTick(picking, picked)
+        // A5: a long value (an address, a file) goes under the title, the title keeps its width;
+        // a short one sits on the right, never wider than about a third of the row
+        val long = value.length > 18 || "://" in value
         Column(Modifier.weight(1f)) {
             RowLabel(label, info, c.text)
             if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)
+            if (long) {
+                Text(
+                    value, style = NbType.small.copy(fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = c.accentInk,
+                    maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
-        if (value.isNotEmpty()) {
-            Text(value, style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+        if (value.isNotEmpty() && !long) {
+            Text(value, style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 140.dp))
         }
         if (!picking) Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }

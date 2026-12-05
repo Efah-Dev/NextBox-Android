@@ -6,11 +6,12 @@ import android.content.Intent
 import dev.efah.nextbox.data.Repo
 import kotlinx.coroutines.launch
 
-/** Buttons of the ongoing notification. */
+/** Buttons of the ongoing notification, and the note after the app was updated. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             STOP -> Box.stop()
+            Intent.ACTION_MY_PACKAGE_REPLACED -> Notifier.updated(context)
             TOGGLE_ROUTE -> {
                 val pending = goAsync()
                 Repo.scope.launch {

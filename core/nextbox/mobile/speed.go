@@ -74,7 +74,7 @@ func SpeedTest(ids string, proxy TestProxy, h SpeedHandler) error {
 	}()
 
 	var usable []store.Profile
-	for _, n := range s.ProfilesByIDs(parseIDs(ids)) {
+	for _, n := range store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids))) {
 		if err := chainError(s, n); err != nil {
 			recordSpeed(s, h, n.ID, 0, err.Error())
 			continue

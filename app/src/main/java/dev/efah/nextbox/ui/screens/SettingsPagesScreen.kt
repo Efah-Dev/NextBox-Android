@@ -66,6 +66,7 @@ import dev.efah.nextbox.ui.SwitchRow
 import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
+import dev.efah.nextbox.ui.theme.fill
 import dev.efah.nextbox.ui.TopBar
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -342,7 +343,7 @@ private fun ColumnScope.AdvancedPage() {
     SettingsGroup(T("DNS")) {
         NavRow(T("远程 DNS"), T("通过代理查询"), s.remoteDns) { edit = "remoteDns" }
         RowDivider()
-        NavRow(T("直连 DNS"), T("国内域名和直连流量使用"), s.directDns) { edit = "directDns" }
+        NavRow(T("直连 DNS"), T("国内域名、直连流量；节点域名默认也用它"), s.directDns) { edit = "directDns" }
         RowDivider()
         DnsOverridesRow(s.dnsOverrides)
         RowDivider()
@@ -384,42 +385,86 @@ private fun ColumnScope.AdvancedPage() {
 
 @Composable
 private fun ColumnScope.AboutPage() {
+    val c = Nb.c
     val ctx = LocalContext.current
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val autoUpdate by Prefs.autoUpdate.collectAsState()
     val newRelease by Updater.latest.collectAsState()
     var checking by remember { mutableStateOf(false) }
+    val core = remember { runCatching { Libbox.version() }.getOrDefault("") }
     fun open(url: String) {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
     }
-    NbCard(padding = PaddingValues(0.dp)) {
-        NavRow("NextBox", T("基于 sing-box 内核的代理客户端"), BuildConfig.VERSION_NAME) {}
-        RowDivider()
-        NavRow(
-            T("检查更新"),
-            newRelease?.let { T("有新版本 %s", it.version) } ?: T("与 GitHub Releases 上的最新版本比对"),
-            if (checking) T("检查中…") else "",
-        ) {
-            if (checking) return@NavRow
-            checking = true
-            scope.launch {
-                Updater.check(manual = true)
-                    .onSuccess { if (it == null) toast.ok(T("已是最新版本")) }
-                    .onFailure { toast.error(T("检查更新失败：") + (it.message ?: it.javaClass.simpleName)) }
-                checking = false
-            }
+    fun check() {
+        if (checking) return
+        checking = true
+        scope.launch {
+            Updater.check(manual = true)
+                .onSuccess { if (it == null) toast.ok(T("已是最新版本")) }
+                .onFailure { toast.error(T("检查更新失败：") + (it.message ?: it.javaClass.simpleName)) }
+            checking = false
         }
-        RowDivider()
-        SwitchRow(T("自动检查更新"), T("打开 App 时检查，有新版本会提醒"), autoUpdate, { Prefs.setAutoUpdate(it) })
+    }
+    // A15: the logo, name, version and the update check on top
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)).background(c.fill),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(dev.efah.nextbox.R.drawable.ic_stat_paw), null,
+                tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(42.dp),
+            )
+        }
+        Text("NextBox", style = NbType.big, color = c.text, modifier = Modifier.padding(top = 12.dp))
+        Text(
+            T("版本 %s", BuildConfig.VERSION_NAME) + if (core.isNotEmpty()) " · sing-box " + core else "",
+            style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp),
+        )
+        NbButton(
+            when {
+                checking -> T("检查中…")
+                newRelease != null -> T("更新到 %s", newRelease!!.version)
+                else -> T("检查更新")
+            },
+            { check() },
+            Modifier.padding(top = 12.dp),
+            kind = if (newRelease != null) BtnKind.Primary else BtnKind.Secondary,
+        )
+    }
+    NbCard(padding = PaddingValues(0.dp)) {
+        SwitchRow(T("自动检查更新"), T("打开 App 时检查，有新版本会询问是否下载"), autoUpdate, { Prefs.setAutoUpdate(it) })
+    }
+    NbCard(padding = PaddingValues(0.dp)) {
+        NavRow("GitHub", "github.com/" + Updater.REPO) { open(Updater.GITHUB) }
         RowDivider()
         NavRow(T("官网"), "nextbox.efah.dev") { open(Updater.WEBSITE) }
         RowDivider()
-        NavRow("GitHub", "github.com/" + Updater.REPO) { open(Updater.GITHUB) }
-        RowDivider()
         NavRow(T("Telegram 频道"), "t.me/nextboxofficial") { open(Updater.TELEGRAM) }
         RowDivider()
-        NavRow(T("sing-box 内核"), "with_gvisor · with_quic · with_utls · with_naive_outbound", runCatching { Libbox.version() }.getOrDefault("")) {}
+        NavRow(T("反馈问题"), T("在 GitHub 上提交 Issue")) { open(Updater.GITHUB + "/issues") }
+    }
+    Column {
+        Text(T("开源许可与致谢"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        NbCard(padding = PaddingValues(0.dp)) {
+            val credits = listOf(
+                Triple("sing-box", "GPL-3.0", "https://github.com/SagerNet/sing-box"),
+                Triple("Jetpack Compose", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
+                Triple("kotlinx.serialization", "Apache-2.0", "https://github.com/Kotlin/kotlinx.serialization"),
+                Triple("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
+                Triple("sing-geosite · sing-geoip", T("分流规则集"), "https://github.com/SagerNet/sing-geosite"),
+                Triple("anti-AD · AdRules · 217heidai · AWAvenue", T("广告规则"), "https://github.com/privacy-protection-tools/anti-AD"),
+            )
+            credits.forEachIndexed { i, (name, license, url) ->
+                if (i > 0) RowDivider()
+                NavRow(name, null, license) { open(url) }
+            }
+        }
+        Text(
+            "with_gvisor · with_quic · with_utls · with_wireguard · with_naive_outbound",
+            style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+        )
     }
 }
 

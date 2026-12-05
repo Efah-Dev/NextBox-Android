@@ -69,9 +69,18 @@ data class Profile(
     val members: List<ChainHop> = emptyList(),
     /** ISO code of the node's region, from the desktop app's detection or the name. */
     val region: String = "",
+    /** An information entry of the subscription ("剩余流量…"), not a node (store.IsInfo). */
+    val info: Boolean = false,
+    /** The last unlock check: one result per service, and when (unix seconds). */
+    val unlock: List<UnlockResult>? = null,
+    val unlockAt: Long = 0,
 ) {
     val isChain: Boolean get() = type == "chain"
 }
+
+/** What one service said in an unlock check (package unlock). */
+@Serializable
+data class UnlockResult(val service: String = "", val status: String = "", val region: String = "", val note: String = "")
 
 @Serializable
 data class ChainHop(val id: Long, val name: String = "", val type: String = "", val groupId: Long = 0, val missing: Boolean = false)
@@ -225,11 +234,14 @@ data class Settings(
     val tunEnabled: Boolean = true,
     val routeMode: String = "rule",
     val blockAds: Boolean = false,
+    /** The list "block ads" uses: "" the built-in one, else an id of Repo.adSources (B11). */
+    val adBlockSource: String = "",
     val rules: List<Rule> = emptyList(),
     /** The rules page hides the steps that are switched off (shared with NextBox for Windows). */
     val routeHideOff: Boolean = false,
     /** How names are resolved for the IP steps ("bypass mainland China"): "remote" (the default) or "direct" (Settings.ResolveDNS in the core). */
-    val bypassDns: String = "remote",
+    /** How "bypass mainland China" resolves names: smart, remote or direct (ResolveDns). */
+    val bypassResolve: String = "smart",
     val scenes: List<Scene> = emptyList(),
     /** Where the last step ("everything else") sends traffic in rule mode: "" = the selected node, "direct" or "policy:<id>" (Settings.FinalTarget). */
     val finalTarget: String = "",
@@ -267,7 +279,19 @@ data class DnsOverride(
 
 /** Which parts of a Clash subscription besides its nodes are taken over. */
 @Serializable
-data class ClashImport(val groups: Boolean = false, val rules: Boolean = false, val dns: Boolean = false, val subDns: Boolean = false)
+data class ClashImport(
+    val groups: Boolean = false,
+    val rules: Boolean = false,
+    val dns: Boolean = false,
+    /** the server the subscription names for its nodes' names */
+    val subDns: Boolean = false,
+    /** its other server, as the remote DNS while one of its nodes is connected */
+    val subRemote: Boolean = false,
+)
+
+/** The nodes a DNS override looks up the server name of (nbcore DNSOverrideHits). */
+@Serializable
+data class OverrideHits(val count: Int = 0, val names: List<String>? = null)
 
 /** A subscription's own DNS: [remote] while one of its nodes is connected, [resolver] for its nodes' addresses. */
 @Serializable

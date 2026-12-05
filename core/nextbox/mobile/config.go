@@ -61,6 +61,7 @@ func BuildConfig(ruleSetDir, options string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	watchLookups(s, in)
 	autoMu.Lock()
 	autoGroups = config.AutoTestGroups(in, cfg)
 	autoMu.Unlock()
@@ -325,7 +326,8 @@ func UpdateRuleSets(ruleSetDir, proxy string) (string, error) {
 func ensureRuleSets(dir string, s store.Settings, proxy string) {
 	ruleSetMu.Lock()
 	defer ruleSetMu.Unlock()
-	missing := config.MissingRuleSets(dir, config.RequiredRuleSets(s))
+	// the chosen ad-blocking list is not waited for (RefreshRuleSets, after connecting)
+	missing := config.MissingRuleSets(dir, config.WithoutTag(config.RequiredRuleSets(s), config.AdBlockTag(s)))
 	if len(missing) > 0 {
 		fetchRuleSets(dir, s, missing, proxy)
 	}

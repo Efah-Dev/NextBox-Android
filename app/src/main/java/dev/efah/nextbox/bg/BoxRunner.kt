@@ -10,6 +10,9 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.efah.nextbox.data.NbJson
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import dev.efah.nextbox.data.Prefs
 import dev.efah.nextbox.data.Repo
 import dev.efah.nextbox.data.UsageReport
@@ -124,6 +127,7 @@ class BoxRunner(
             s.start()
             server = s
             Box.coreStartedAt = System.currentTimeMillis()
+            scope0 = scopeKey()
             s.startOrReloadService(config, overrideOptions())
             Nbtest.trackProxy(s)
             onStarted()
@@ -180,6 +184,7 @@ class BoxRunner(
         Box._session.value = Speed()
         Box._speed.value = Speed()
         Box._history.value = List(60) { Speed() }
+        AppTraffic.start(service)
         lastUp = 0
         lastDown = 0
         lastProxyUp = Nbtest.proxyUplink()
@@ -190,6 +195,8 @@ class BoxRunner(
         notifier.update(label(), Speed(), Speed(), usage)
         connectStatus()
         startAutoTest()
+        // the chosen ad list is not waited for when connecting (B11)
+        Repo.refreshRuleSets()
         statsJob = scope.launch {
             var ticks = 0
             while (isActive) {
@@ -213,6 +220,9 @@ class BoxRunner(
                     Box.coreStartedAt = System.currentTimeMillis()
                     s.startOrReloadService(config, overrideOptions())
                     Nbtest.trackProxy(s)
+                    // B3: connections opened before keep their old way (chat
+                    // apps, downloads): closed, they reconnect under the new rules
+                    closeConnections()
                     applyNodeInfo()
                     lastUp = 0
                     lastDown = 0
@@ -256,6 +266,7 @@ class BoxRunner(
         runCatching { Nbcore.stopAutoTest() }
         networkJob?.cancel()
         runCatching { Nbcore.flush() }
+        AppTraffic.stop()
         withContext(Dispatchers.Main) {
             if (receiverRegistered) {
                 runCatching { service.unregisterReceiver(receiver) }
@@ -264,6 +275,7 @@ class BoxRunner(
             notifier.stop()
             Box._error.value = error
             Box._speed.value = Speed()
+            Box._core.value = Box.CoreStats()
             Box._status.value = Status.Stopped
             if (Box.runner === this@BoxRunner) Box.runner = null
             if (then != null) android.os.Handler(android.os.Looper.getMainLooper()).post(then)
@@ -288,11 +300,13 @@ class BoxRunner(
             DefaultNetworkMonitor.stop()
             DefaultNetworkMonitor.onSameInterfaceChange = null
             runCatching { Nbcore.flush() }
+            AppTraffic.stop()
             if (receiverRegistered) {
                 runCatching { service.unregisterReceiver(receiver) }
                 receiverRegistered = false
             }
             Box._speed.value = Speed()
+            Box._core.value = Box.CoreStats()
             Box._status.value = Status.Stopped
             Box.runner = null
         }
@@ -381,6 +395,27 @@ class BoxRunner(
     private fun switchedNotice(r: AutoSelect.Outcome.Switched) =
         if (r.from.isEmpty()) T("已自动选择 %s（%d ms）", r.to, r.ms) else T("%s 连不上，已换到 %s（%d ms）", r.from, r.to, r.ms)
 
+    /** The apps the VPN takes, as given to the system when it was set up. */
+    private var scope0 = ""
+
+    private fun scopeKey() = Prefs.routeScope.value + "|" + Prefs.perAppMode.value + "|" + Prefs.perAppList.value.sorted().joinToString(",")
+
+    /**
+     * B3: the apps of the VPN changed since it was set up. The system keeps
+     * the list of the VPN it has, so a reload does not change it: the VPN must
+     * be set up again (Box.reloadIfRunning).
+     */
+    fun scopeChanged() = isVpn && scope0.isNotEmpty() && scope0 != scopeKey()
+
+    private fun closeConnections() {
+        val c = Libbox.newCommandClient(QuietHandler(), CommandClientOptions())
+        runCatching {
+            c.connect()
+            c.closeConnections()
+        }.onFailure { Log.w(TAG, "close connections", it) }
+        runCatching { c.disconnect() }
+    }
+
     private fun needsOwner(config: String) = Prefs.showApps.value || config.contains("\"package_name\"")
 
     private fun overrideOptions() = OverrideOptions().apply {
@@ -424,8 +459,12 @@ class BoxRunner(
             StatusHandler(),
             CommandClientOptions().apply {
                 addCommand(Libbox.CommandStatus)
+                // the hint when a node's address cannot be looked up (nbcore NodeLookupFailed)
+                addCommand(Libbox.CommandLog)
                 // which member a policy group in use picks
                 if (policy != null) addCommand(Libbox.CommandGroup)
+                // the traffic of each app (A10), when connections are looked up by app
+                if (Prefs.showApps.value) addCommand(Libbox.CommandConnections)
                 statusInterval = 1_000_000_000L
             },
         )
@@ -467,6 +506,7 @@ class BoxRunner(
                 period = usage.period.copy(up = usage.period.up + dUp, down = usage.period.down + dDown),
             )
         }
+        Box._core.value = Box.CoreStats(m.memory, m.goroutines, m.connectionsIn)
         val speed = Speed(m.uplink, m.downlink)
         val session = Speed(Box.session.value.up + dUp, Box.session.value.down + dDown)
         Box._speed.value = speed
@@ -477,7 +517,23 @@ class BoxRunner(
 
     private inner class StatusHandler : QuietHandler() {
         override fun writeStatus(message: StatusMessage) = onStatus(message)
+        override fun writeLogs(messageList: LogIterator?) {
+            val it = messageList ?: return
+            while (it.hasNext()) {
+                val msg = it.next().message.orEmpty()
+                if ("lookup " !in msg) continue
+                val hit = runCatching { Nbcore.nodeLookupFailed(msg) }.getOrDefault("")
+                if (hit.isEmpty()) continue
+                runCatching { NbJson.parseToJsonElement(hit).jsonObject }.getOrNull()?.let { o ->
+                    val gid = o["groupId"]?.jsonPrimitive?.longOrNull ?: return@let
+                    Box._lookupHint.value = gid to o["host"]?.jsonPrimitive?.content.orEmpty()
+                }
+            }
+        }
         override fun writeGroups(message: OutboundGroupIterator?) = onGroups(message)
+        override fun writeConnectionEvents(events: ConnectionEvents?) {
+            events?.let { AppTraffic.onEvents(it) }
+        }
     }
 
     // ---------------------------------------------------------------- CommandServerHandler

@@ -54,32 +54,74 @@ import dev.efah.nextbox.ui.theme.NbType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class AppItem(val pkg: String, val label: String, val system: Boolean, val icon: Bitmap?)
 
-/** The installed apps, loaded once per process (labels and icons are slow to read). */
+/**
+ * The installed apps (A24). Reading every label and icon is slow, so:
+ * labels come from a copy kept on disk (shown at once) while a fresh list is
+ * read in the background, and icons are read one by one as rows show them
+ * (icon) and kept in memory. The list is warmed when the app starts.
+ */
 object InstalledApps {
     private val mutex = Mutex()
     private var cache: List<AppItem>? = null
+    private val icons = android.util.LruCache<String, Bitmap>(400)
 
-    suspend fun load(ctx: Context, refresh: Boolean = false): List<AppItem> = mutex.withLock {
+    private fun diskFile(ctx: Context) = java.io.File(ctx.filesDir, "apps.tsv")
+
+    /** The apps without icons: the memory copy, else the disk copy (refreshed in the background), else read now. */
+    suspend fun load(ctx: Context, refresh: Boolean = false): List<AppItem> {
         cache?.takeIf { !refresh }?.let { return it }
+        if (!refresh) {
+            val disk = withContext(Dispatchers.IO) { readDisk(ctx) }
+            if (disk.isNotEmpty()) {
+                cache = disk
+                dev.efah.nextbox.data.Repo.scope.launch { read(ctx) }
+                return disk
+            }
+        }
+        return read(ctx)
+    }
+
+    /** Reads the list (labels only) and keeps it in memory and on disk. */
+    suspend fun read(ctx: Context): List<AppItem> = mutex.withLock {
         withContext(Dispatchers.IO) {
             val pm = ctx.packageManager
-            installed(pm)
+            val list = installed(pm)
                 .filter { it.packageName != ctx.packageName }
-                .map {
-                    AppItem(
-                        pkg = it.packageName,
-                        label = pm.getApplicationLabel(it).toString(),
-                        system = it.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                        icon = runCatching { pm.getApplicationIcon(it).toBitmap(72, 72) }.getOrNull(),
-                    )
-                }
+                .map { AppItem(pkg = it.packageName, label = pm.getApplicationLabel(it).toString(), system = it.flags and ApplicationInfo.FLAG_SYSTEM != 0, icon = null) }
                 .sortedBy { it.label.lowercase() }
-        }.also { cache = it }
+            cache = list
+            runCatching {
+                diskFile(ctx).writeText(list.joinToString("\n") { "${it.pkg}\t${if (it.system) 1 else 0}\t${it.label.replace('\t', ' ').replace('\n', ' ')}" })
+            }
+            list
+        }
     }
+
+    private fun readDisk(ctx: Context): List<AppItem> = runCatching {
+        diskFile(ctx).readLines().mapNotNull { line ->
+            val p = line.split('\t')
+            if (p.size < 3) null else AppItem(p[0], p[2], p[1] == "1", null)
+        }
+    }.getOrDefault(emptyList())
+
+    /** The icon if it was read already (for the first frame of a row). */
+    fun iconNow(pkg: String): Bitmap? = icons.get(pkg)
+
+    /** An app's icon, read once and kept (null while it cannot be read). */
+    suspend fun icon(ctx: Context, pkg: String): Bitmap? {
+        icons.get(pkg)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(72, 72) }.getOrNull()?.also { icons.put(pkg, it) }
+        }
+    }
+
+    /** The label of an app if the list was read already. */
+    fun labelNow(pkg: String): String? = cache?.firstOrNull { it.pkg == pkg }?.label
 
     /** The label of an app, or null when it is not installed. */
     fun label(ctx: Context, pkg: String): String? = cache?.firstOrNull { it.pkg == pkg }?.label
@@ -102,6 +144,16 @@ object InstalledApps {
             @Suppress("DEPRECATION")
             pm.getApplicationInfo(pkg, 0)
         }
+}
+
+/** An app's name for a row: the known label at once, else read; "未识别应用" for none. */
+@Composable
+fun rememberAppLabel(pkg: String): String {
+    val ctx = LocalContext.current
+    val label by androidx.compose.runtime.produceState(InstalledApps.labelNow(pkg), pkg) {
+        if (value == null && pkg.isNotEmpty()) value = withContext(Dispatchers.IO) { InstalledApps.label(ctx, pkg) }
+    }
+    return label ?: pkg.ifEmpty { T("未识别应用") }
 }
 
 /**
@@ -184,14 +236,7 @@ fun AppChooser(
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (a.icon != null) {
-                    Image(a.icon.asImageBitmap(), null, Modifier.size(36.dp))
-                } else {
-                    Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.accentSoft),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(a.label.take(1).uppercase(), color = c.accentInk, style = NbType.bodyBold) }
-                }
+                AppIcon(a.pkg, listOf(a), 36.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(a.label, style = NbType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

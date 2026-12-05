@@ -1,5 +1,5 @@
 # Builds app/libs/libbox.aar with gomobile from
-#   github.com/sagernet/sing-box v1.14.6  experimental/libbox (the proxy core, unmodified)
+#   github.com/sagernet/sing-box v1.14.7  experimental/libbox (the proxy core, unmodified)
 #   ./nextbox/mobile                      nbcore: data store, share links, subscriptions, config builder
 #   ./nbtest                              in-process URL latency test
 #
@@ -46,11 +46,11 @@ if (-not $env:JAVA_HOME) { $env:JAVA_HOME = "C:\Program Files\Android\Android St
 $env:Path = (Join-Path $env:JAVA_HOME "bin") + ";" + $env:Path
 
 # Only what NextBox uses: gvisor (TUN stack), QUIC (Hysteria2 / TUIC),
-# uTLS (fingerprints, Reality) and NaiveProxy (cronet). Leaving out
-# tailscale, wireguard, openvpn, openconnect, usbip and the clash API keeps
-# the library small.
-$tags = "with_gvisor,with_quic,with_utls,with_naive_outbound,badlinkname,tfogo_checklinkname0"
-$version = "1.14.6"
+# uTLS (fingerprints, Reality), NaiveProxy (cronet) and WireGuard (WARP
+# nodes). Leaving out tailscale, openvpn, openconnect, usbip and the clash
+# API keeps the library small.
+$tags = "with_gvisor,with_quic,with_utls,with_naive_outbound,with_wireguard,badlinkname,tfogo_checklinkname0"
+$version = "1.14.7"
 $ldflags = "-X github.com/sagernet/sing-box/constant.Version=$version -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
 if (-not $DebugBuild) { $ldflags += " -s -w -buildid=" }
 

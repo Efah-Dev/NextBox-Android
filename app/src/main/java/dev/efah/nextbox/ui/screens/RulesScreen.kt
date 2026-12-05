@@ -3,6 +3,7 @@ package dev.efah.nextbox.ui.screens
 import dev.efah.nextbox.ui.LeaveWhenEmpty
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -202,8 +202,8 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                     appMode == Prefs.APPS_EXCLUDE -> T("除了排除的 %d 个应用", apps.size)
                     else -> T("选中的 %d 个应用", apps.size)
                 }
-                Row(Modifier.height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).clickable(onClick = onPerApp)) {
-                    Rail(first = true) { StartDot() }
+                Row(Modifier.railLine(first = true).clip(RoundedCornerShape(16.dp)).clickable(onClick = onPerApp)) {
+                    Rail { StartDot() }
                     Row(
                         Modifier.weight(1f).padding(bottom = 6.dp).heightIn(min = DotTop * 2 + DotSize).padding(start = 2.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -241,7 +241,11 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                             r.kind == "ads" -> StepCard(
                                 number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = detailed,
                                 title = T("屏蔽广告"), tag = T("内置"),
-                                sub = if (s.blockAds) T("常见的广告和跟踪域名") else T("已关闭"),
+                                sub = when {
+                                    !s.blockAds -> T("已关闭")
+                                    s.adBlockSource.isEmpty() -> T("常见的广告和跟踪域名")
+                                    else -> T(Repo.adSources.firstOrNull { it.id == s.adBlockSource }?.name ?: s.adBlockSource)
+                                },
                                 exit = T("屏蔽"), exitTarget = "block",
                                 checked = s.blockAds,
                                 onToggle = { v -> scope.launch { Repo.updateSettings(buildJsonObject { put("blockAds", v) }) } },
@@ -255,7 +259,7 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                                     sub = when {
                                         !Route.sceneOn(s, id) -> T("已关闭")
                                         s.routeMode != "rule" -> T("规则分流时生效")
-                                        else -> Route.sceneDesc(id) + " · " + ResolveDns.label(s.bypassDns)
+                                        else -> Route.sceneDesc(id) + " · " + ResolveDns.label(s.bypassResolve)
                                     },
                                     exit = exitLabel(target), exitTarget = target,
                                     checked = Route.sceneOn(s, id),
@@ -386,7 +390,7 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
             }
             Spacer(Modifier.height(14.dp))
             // always direct; what can be chosen is how names are resolved
-            ResolveDnsChoice(s.bypassDns)
+            ResolveDnsChoice(s.bypassResolve)
         }
     }
     if (adsSheet) {
@@ -394,6 +398,24 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
             Text(T("屏蔽广告"), style = NbType.big, color = c.text)
             Text(T("常见的广告和跟踪域名"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
             EnabledCard(T("开启"), s.blockAds) { v -> scope.launch { Repo.updateSettings(buildJsonObject { put("blockAds", v) }) } }
+            // B11: which list blocks the ads; a downloaded one stands in once it is there
+            Text(T("规则来源"), style = NbType.bodyBold.copy(fontSize = 14.sp), color = c.text, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Repo.adSources.forEach { src ->
+                    dev.efah.nextbox.ui.ChoiceCard(s.adBlockSource == src.id, T(src.name), T(src.note), onClick = {
+                        if (s.adBlockSource == src.id) return@ChoiceCard
+                        scope.launch {
+                            Repo.updateSettings(buildJsonObject { put("adBlockSource", src.id) })
+                                .onSuccess { Repo.refreshRuleSets() }
+                                .onFailure { toast.error(it.message ?: T("保存失败")) }
+                        }
+                    })
+                }
+            }
+            Text(
+                T("第三方列表连接后在后台下载，每天更新一次；下载好之前和下载失败时用内置列表。"),
+                style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
     if (finalSheet) {
@@ -473,25 +495,30 @@ private val DotSize = 26.dp
 private val DotTop = 15.dp
 
 /**
- * The left column of the path: a dot on the line that runs through every
- * step. Each row draws its own piece of the line over its whole height, so
- * the pieces meet; the first starts and the last ends at its dot.
+ * The line through every step of the path, drawn behind a row over the
+ * height the row has right now: each row draws its own piece, so the pieces
+ * meet; the first starts and the last ends at its dot. (Measured ahead with
+ * IntrinsicSize, the row took a card's final height at once, and the steps
+ * below jumped when a card got shorter.)
  */
 @Composable
-private fun Rail(first: Boolean = false, last: Boolean = false, dot: @Composable () -> Unit) {
+private fun Modifier.railLine(first: Boolean = false, last: Boolean = false): Modifier {
     val line = Nb.c.accent.copy(alpha = 0.35f)
-    Box(
-        Modifier.width(30.dp).fillMaxHeight().drawBehind {
-            val x = size.width / 2
-            val mid = (DotTop + DotSize / 2).toPx()
-            val top = if (first) mid else 0f
-            val bottom = if (last) mid else size.height
-            if (bottom > top) drawLine(line, Offset(x, top), Offset(x, bottom), strokeWidth = 2.dp.toPx())
-        },
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Box(Modifier.padding(top = DotTop)) { dot() }
+    return drawBehind {
+        val x = RailWidth.toPx() / 2
+        val mid = (DotTop + DotSize / 2).toPx()
+        val top = if (first) mid else 0f
+        val bottom = if (last) mid else size.height
+        if (bottom > top) drawLine(line, Offset(x, top), Offset(x, bottom), strokeWidth = 2.dp.toPx())
     }
+}
+
+private val RailWidth = 30.dp
+
+/** The left column of the path: a step's dot, on the line of railLine. */
+@Composable
+private fun Rail(dot: @Composable () -> Unit) {
+    Box(Modifier.width(RailWidth).padding(top = DotTop), contentAlignment = Alignment.TopCenter) { dot() }
     Spacer(Modifier.width(10.dp))
 }
 
@@ -531,8 +558,8 @@ fun StepCard(
     val dotFill by animateColorAsState(if (highlight) fg else if (active) c.card else c.line.copy(alpha = 0.4f), anim, label = "dotFill")
     val dotRing by animateColorAsState(if (active || highlight) fg else c.line, anim, label = "dotRing")
     val dotText by animateColorAsState(if (active) fg else c.muted, anim, label = "dotText")
-    Row(Modifier.height(IntrinsicSize.Min)) {
-        Rail(last = last) {
+    Row(Modifier.railLine(last = last)) {
+        Rail {
             Box(
                 Modifier.size(DotSize).clip(CircleShape).background(dotFill).border(2.dp, dotRing, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -551,7 +578,13 @@ fun StepCard(
             color = if (highlight) bg else if (active) c.card else c.card.copy(alpha = 0.5f),
             border = if (highlight) fg else c.cardBorder,
         ) {
-            if (detailed) {
+            // A1: 简约 ↔ 详细 crossfades while the card changes height
+            androidx.compose.animation.AnimatedContent(
+                detailed,
+                transitionSpec = { (dev.efah.nextbox.ui.Motion.fadeIn() togetherWith dev.efah.nextbox.ui.Motion.fadeOut()).using(androidx.compose.animation.SizeTransform(clip = false)) },
+                label = "detail",
+            ) { full -> Column {
+            if (full) {
                 Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                     StepTitle(tag, title, Modifier.weight(1f))
                     if (onToggle != null) dev.efah.nextbox.ui.NbSwitch(checked, onToggle, Modifier.padding(start = 6.dp), scale = 0.8f)
@@ -571,6 +604,7 @@ fun StepCard(
                     ExitPill(exit, active || highlight, bg, fg, onExitClick, Modifier.padding(start = 8.dp).widthIn(max = 104.dp), arrow = false)
                 }
             }
+            } }
         }
     }
 }
@@ -721,9 +755,11 @@ fun AppsField(selected: Set<String>, installed: List<AppItem>, onPick: () -> Uni
 fun AppIcon(pkg: String, apps: List<AppItem>, size: Dp) {
     val c = Nb.c
     val a = apps.firstOrNull { it.pkg == pkg }
-    val icon = a?.icon
+    // read when the row shows (InstalledApps keeps it)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val icon by androidx.compose.runtime.produceState(InstalledApps.iconNow(pkg), pkg) { value = InstalledApps.icon(ctx, pkg) }
     if (icon != null) {
-        Image(icon.asImageBitmap(), null, Modifier.size(size))
+        Image(icon!!.asImageBitmap(), null, Modifier.size(size))
     } else {
         Box(Modifier.size(size).clip(RoundedCornerShape(size / 3)).background(c.accentSoft), contentAlignment = Alignment.Center) {
             Text((a?.label ?: pkg.substringAfterLast('.')).take(1).uppercase(), color = c.accentInk, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold)
@@ -731,27 +767,45 @@ fun AppIcon(pkg: String, apps: List<AppItem>, size: Dp) {
     }
 }
 
-/** Direct, proxy, block and the policy groups as chips. */
+/** Direct, proxy, block, the policy groups and one node (B10) as chips. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TargetChips(selected: String, policies: List<PolicyView>, withBlock: Boolean = true, onPick: (String) -> Unit) {
     val c = Nb.c
+    var pickNode by remember { mutableStateOf(false) }
     val options = buildList {
         add("direct")
         add("proxy")
         if (withBlock) add("block")
         policies.forEach { add("policy:${it.id}") }
+        // the chosen node, or the chip that picks one
+        add(if (selected.startsWith("node:")) selected else "node:")
+    }
+    if (pickNode) {
+        val all by Repo.allNodes.collectAsState()
+        NodePicker(
+            all.filter { !it.info }, title = T("指定节点"), initial = listOfNotNull(RuleUi.nodeId(selected).takeIf { it != 0L }), max = 1,
+            onDismiss = { pickNode = false },
+        ) { ids ->
+            pickNode = false
+            ids.firstOrNull()?.let { onPick("node:$it") }
+        }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { t ->
             val on = t == selected
             val (bg, fg) = RuleUi.targetColors(t, c)
-            val label = if (t.startsWith("policy:")) T("分组代理 · %s", RuleUi.targetLabel(t, policies)) else RuleUi.targetLabel(t, policies)
+            val label = when {
+                t == "node:" -> T("指定节点…")
+                t.startsWith("node:") -> T("节点 · %s", RuleUi.targetLabel(t, policies))
+                t.startsWith("policy:") -> T("分组代理 · %s", RuleUi.targetLabel(t, policies))
+                else -> RuleUi.targetLabel(t, policies)
+            }
             Box(
                 Modifier.height(38.dp).clip(RoundedCornerShape(19.dp))
                     .background(if (on) bg else Color.Transparent)
                     .border(1.dp, if (on) fg.copy(alpha = 0.5f) else c.line, RoundedCornerShape(19.dp))
-                    .clickable { onPick(t) }.padding(horizontal = 14.dp),
+                    .clickable { if (t.startsWith("node:")) pickNode = true else onPick(t) }.padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label, color = if (on) fg else c.muted, fontSize = 13.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1)

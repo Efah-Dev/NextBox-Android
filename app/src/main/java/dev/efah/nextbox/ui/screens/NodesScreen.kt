@@ -58,6 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import dev.efah.nextbox.ui.pressPosition
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.Group
@@ -152,7 +156,19 @@ fun NodesScreen(
     LaunchedEffect(Unit) { Repo.loadPolicies() }
     LaunchedEffect(state.selectedPolicy, runningNode) { if (showPolicies) Repo.loadPolicies() }
     if (policies.isEmpty()) showPolicies = false
-    var qr by remember { mutableStateOf<Pair<String, String>?>(null) } // node name, share link
+    var qr by remember { mutableStateOf<QrShow?>(null) } // a node's or subscription's share link
+    // the nodes a speed test confirmation is about when not the page's (a node's menu)
+    var speedIds by remember { mutableStateOf<List<Long>?>(null) }
+    // the policy group card a speed test confirmation is for (0: none)
+    var speedFor by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(dialog) { if (dialog != "speed") { speedIds = null; speedFor = 0L } }
+    // how each policy group card sorts its members (only while the page is open)
+    var memberSort by remember { mutableStateOf(mapOf<Long, MemberSort>()) }
+    // the card whose own test runs: its id and "lat" or "spd"
+    var policyTest by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    // B9: the node whose unlock results show (0: none)
+    var unlockFor by remember { mutableLongStateOf(0L) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     // the nodes in the order being dragged into, until the new order is saved
     var arranged by remember { mutableStateOf<List<Profile>?>(null) }
     // the nodes the delete confirmation is about
@@ -267,6 +283,9 @@ fun NodesScreen(
     // never moved); the first test of a whole group asks once
     var sortAsk by remember { mutableStateOf<List<Long>?>(null) }
     // the nodes the page is about: on 分组代理 those of the policy groups, else the nodes shown
+    val nodeById = remember(allNodes) { allNodes.associateBy { it.id } }
+    val anyTest = testing.isNotEmpty() || speedActive
+    LaunchedEffect(anyTest) { if (!anyTest) policyTest = null }
     val pageNodes = if (showPolicies) {
         val inPolicies = policies.flatMap { p -> p.nodes.map { it.id } }.toSet()
         allNodes.filter { it.id in inPolicies }
@@ -305,11 +324,24 @@ fun NodesScreen(
         }
     }
 
+    // the hint when a node's address could not be looked up opens its subscription here
+    val editRequest by Repo.editGroup.collectAsState()
+    LaunchedEffect(editRequest, state.groups) {
+        val id = editRequest ?: return@LaunchedEffect
+        val g = state.groups.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        Repo.requestEditGroup(null)
+        dialogGroup = g
+        dialog = "edit-group"
+    }
+
     fun groupAction(g: Group, action: String) {
         when (action) {
             "update" -> Repo.updateInBackground(g.id)
             "test" -> testGroup(profiles.map { it.id })
             "speed" -> dialog = "speed"
+            "unlock" -> Repo.checkUnlock(profiles.map { it.id })
+            // A11: the subscription's address as a QR code
+            "qr-sub" -> qr = QrShow(g.displayName, g.url, subQrDetails(g), true)
             "clash" -> Repo.reviewClash(g.id)
             else -> { dialogGroup = g; dialog = action }
         }
@@ -514,7 +546,9 @@ fun NodesScreen(
             }
             if (query == null && picked == null && !policySel.active && cardPages.isNotEmpty()) {
                 item(key = "group-card") {
-                    Box(Modifier.padding(bottom = 4.dp)) {
+                    // the card's menu opens where the finger is (NbContextMenu)
+                    var cardAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                    Box(Modifier.padding(bottom = 4.dp).pressPosition { cardAt = it }) {
                         GroupCard(
                             cardPager, cardPages, allNodes, policies, state.selectedPolicy, updating,
                             onOpenList = { groupSheet = true },
@@ -525,12 +559,17 @@ fun NodesScreen(
                                 }
                             },
                             onLongPress = { g -> cardMenu = g },
+                            onSortBy = { g, key ->
+                                // A3: the tiles sort; latency starts low → high, speed high → low
+                                val cur = if (g.sortBy == key) g.sortDir else ""
+                                val dir = if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
+                                scope.launch {
+                                    Repo.sortGroup(if (dir.isEmpty()) "" else key, dir).onFailure { toast.error(it.message ?: T("保存失败")) }
+                                }
+                            },
                         )
-                        // the card's menu opens on its right
-                        Box(Modifier.align(Alignment.TopEnd).padding(top = 56.dp)) {
-                            NbMenu(cardMenu != null, { cardMenu = null }) {
-                                cardMenu?.let { g -> GroupMenuItems(g, { cardMenu = null }) { groupAction(g, it) } }
-                            }
+                        dev.efah.nextbox.ui.NbContextMenu(cardMenu != null, cardAt, { cardMenu = null }) {
+                            cardMenu?.let { g -> GroupMenuItems(g, { cardMenu = null }) { groupAction(g, it) } }
                         }
                     }
                 }
@@ -553,6 +592,28 @@ fun NodesScreen(
                             }
                         },
                         onPick = { id -> scope.launch { Repo.selectPolicyNode(p.id, id) } },
+                        latencyOf = { id -> nodeById[id]?.latency ?: 0 },
+                        speedOf = { id -> nodeById[id]?.speed ?: 0L },
+                        sort = memberSort[p.id] ?: MemberSort(),
+                        // latency low → high → high → low → the group's order; speed high first
+                        onSort = { key ->
+                            val cur = memberSort[p.id]?.takeIf { it.by == key }?.dir ?: ""
+                            val dir = if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
+                            memberSort = memberSort + (p.id to MemberSort(if (dir.isEmpty()) "" else key, dir))
+                        },
+                        tests = MemberTests(
+                            latency = policyTest == (p.id to "lat") && testing.isNotEmpty(),
+                            speed = policyTest == (p.id to "spd") && speedActive,
+                            idle = !anyTest,
+                            onLatency = {
+                                if (testing.isNotEmpty()) Repo.cancelTest()
+                                else if (!speedActive) { policyTest = p.id to "lat"; Repo.testLatency(p.nodes.map { it.id }) }
+                            },
+                            onSpeed = {
+                                if (speedActive) Repo.cancelTest()
+                                else if (testing.isEmpty()) { speedIds = p.nodes.map { it.id }; speedFor = p.id; dialog = "speed" }
+                            },
+                        ),
                     )
                     }
                 }
@@ -589,8 +650,11 @@ fun NodesScreen(
             items(shown, key = { it.id }) { p ->
                 val sel = picked
                 var rowMenu by remember { mutableStateOf(false) }
+                // the menu opens where the finger is (NbContextMenu)
+                var pressAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                 Box(
-                    Modifier.animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = if (drag.key != null) null else dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast())
+                    Modifier.pressPosition { pressAt = it }
+                        .animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = if (drag.key != null) null else dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast())
                         .then(follow)
                         .dragRow(drag, p.id)
                         .longPressDrag(
@@ -623,17 +687,24 @@ fun NodesScreen(
                             if (sel != null) {
                                 picked = if (p.id in sel) sel - p.id else sel + p.id
                             } else {
-                                scope.launch { Repo.select(p.id) }
+                                if (p.info) toast(T("“%s”是订阅里的信息条目，不是节点", p.name))
+                                else scope.launch { Repo.select(p.id) }
                             }
                         },
                         // in multi-select mode, and in search results (no dragging), a long press is the menu
                         onLongClick = if (!canDrag && sel == null) ({ rowMenu = true }) else null,
                     )
-                    NbMenu(rowMenu, { rowMenu = false }, offset = DpOffset(24.dp, 0.dp)) {
+                    dev.efah.nextbox.ui.NbContextMenu(rowMenu, pressAt, { rowMenu = false }) {
                         NbMenuItem(T("编辑"), NbIcons.Edit, { rowMenu = false; onEdit(p.id) })
-                        NbMenuItem(T("测速"), NbIcons.Bolt, { rowMenu = false; Repo.testLatency(listOf(p.id)) })
-                        NbMenuItem(T("复制分享链接"), NbIcons.Link, { rowMenu = false; shareLink(p) { copyToClipboard(it); toast.ok(T("已复制分享链接")) } })
-                        NbMenuItem(T("显示二维码"), NbIcons.Qr, { rowMenu = false; shareLink(p) { link -> qr = p.name to link } })
+                        NbMenuItem(T("测延迟"), NbIcons.Bolt, { rowMenu = false; Repo.testLatency(listOf(p.id)) }, enabled = !p.info)
+                        // A20: this one node's download speed
+                        NbMenuItem(T("测下载速度"), NbIcons.Download, { rowMenu = false; speedIds = listOf(p.id); dialog = "speed" }, enabled = !p.info && !speedActive && testing.isEmpty())
+                        NbMenuItem(if (p.unlockAt != 0L) T("解锁结果") else T("检测解锁"), NbIcons.Tv, {
+                            rowMenu = false
+                            if (p.unlockAt == 0L) Repo.checkUnlock(listOf(p.id))
+                            unlockFor = p.id
+                        }, enabled = !p.info)
+                        NbMenuItem(T("显示二维码"), NbIcons.Qr, { rowMenu = false; shareLink(p) { link -> qr = QrShow(p.name, link, nodeQrDetails(p)) } })
                         if (!p.isChain) NbMenuItem(T("经过其他节点连接…"), NbIcons.Chain, { rowMenu = false; onNewChain(p.id) })
                         NbMenuItem(T("多选"), NbIcons.CheckBox, { rowMenu = false; picked = setOf(p.id) })
                         NbMenuDivider()
@@ -643,6 +714,8 @@ fun NodesScreen(
             }
         }
     }
+
+    if (unlockFor != 0L) UnlockSheet(unlockFor) { unlockFor = 0L }
 
     if (groupSheet) {
         GroupSheet(
@@ -698,20 +771,16 @@ fun NodesScreen(
                 }
                 Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.height(14.dp))
-            Text(T("手动填写"), style = NbType.bodyBold.copy(fontSize = 14.sp), color = c.text)
-            Spacer(Modifier.height(8.dp))
-            val protocols = listOf("shadowsocks", "vmess", "vless", "trojan", "hysteria2", "tuic", "anytls", "naive")
-            (protocols.map { it to protocolName(it) } + ("json" to T("粘贴 JSON"))).chunked(3).forEach { row ->
-                Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (type, label) ->
-                        Box(
-                            Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, c.line, RoundedCornerShape(12.dp))
-                                .clickable { sheet = false; onNew(type) },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(label, style = NbType.small.copy(fontSize = 13.sp), color = c.text, maxLines = 1) }
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            Spacer(Modifier.height(10.dp))
+            // B7: a Cloudflare WARP device as a WireGuard node
+            SheetItem(NbIcons.Globe, T("生成 WARP 节点")) {
+                sheet = false
+                scope.launch {
+                    toast(T("正在向 Cloudflare 注册…"))
+                    Repo.addWarp().onSuccess { p ->
+                        toast.ok(T("已生成 WARP 节点：%s", p.name))
+                        Repo.selectGroupNow(p.groupId)
+                    }.onFailure { toast.error(it.message ?: T("生成失败")) }
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -719,13 +788,14 @@ fun NodesScreen(
         }
     }
 
-    qr?.let { (name, link) -> QrDialog(name, link) { qr = null } }
+    qr?.let { q -> QrDialog(q.name, q.link, q.details, q.subscription) { qr = null } }
 
     val dg = dialogGroup ?: group
     sortAsk?.let { ids -> SortAfterTestDialog(ids.size, { sortAsk = null }) { by -> sortAsk = null; Repo.testLatency(ids, by) } }
     when (dialog) {
         "speed" -> {
-            val ids = pageNodes.filter { !it.isChain || it.members.none { m -> m.name.isEmpty() } }.map { it.id }
+            // one node (its long-press menu), or the page's nodes
+            val ids = speedIds ?: pageNodes.filter { !it.info && (!it.isChain || it.members.none { m -> m.name.isEmpty() }) }.map { it.id }
             val (secs, mb) = remember { Repo.speedLimits() }
             val cellular = remember { dev.efah.nextbox.bg.onMobileData(ctx) }
             dev.efah.nextbox.ui.NbAlertDialog(
@@ -745,7 +815,7 @@ fun NodesScreen(
                         Text(T("依次经每个节点下载测试文件，每个节点最多 %d 秒或 %d MB。共 %d 个节点，最多约消耗 %s 流量。", secs, mb, ids.size, dev.efah.nextbox.ui.fmtBytes(ids.size.toLong() * mb * 1024 * 1024)))
                     }
                 },
-                confirmButton = { NbButton(T("开始"), { dialog = null; Repo.testSpeed(ids) }, kind = if (cellular) BtnKind.Danger else BtnKind.Primary) },
+                confirmButton = { NbButton(T("开始"), { if (speedFor != 0L) policyTest = speedFor to "spd"; dialog = null; Repo.testSpeed(ids) }, kind = if (cellular) BtnKind.Danger else BtnKind.Primary) },
                 dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
             )
         }
@@ -801,6 +871,17 @@ fun NodesScreen(
             TwoFieldDialog(
                 title = if (dg.isSubscription) T("编辑订阅") else T("编辑分组"), first = T("名称"), second = if (dg.isSubscription) T("订阅地址") else null,
                 initialFirst = dg.name, initialSecond = dg.url, confirm = T("保存"), onDismiss = { dialog = null },
+                third = if (dg.isSubscription) T("节点域名 DNS（可选）") else null,
+                initialThird = dg.dns?.resolver.orEmpty(),
+                thirdPlaceholder = dg.suggestedDns?.resolver?.takeIf { it.isNotEmpty() } ?: T("留空用直连 DNS"),
+                thirdHint = dg.suggestedDns?.resolver?.takeIf { it.isNotEmpty() && dg.dns?.resolver.isNullOrEmpty() }
+                    ?.let { T("订阅提供了 %s，填上就会使用。只解析这个订阅的节点地址。", it) }
+                    ?: T("只解析这个订阅的节点地址，不影响其他订阅和网站。留空用直连 DNS。"),
+                onThird = { r ->
+                    if (r != dg.dns?.resolver.orEmpty()) {
+                        scope.launch { Repo.setGroupDns(dg.id, dg.dns?.remote.orEmpty(), r).onFailure { toast.error(it.message ?: T("保存失败")) } }
+                    }
+                },
             ) { name, url ->
                 dialog = null
                 scope.launch { Repo.editGroup(dg, name, url).onFailure { toast.error(it.message ?: T("保存失败")) } }
@@ -810,13 +891,12 @@ fun NodesScreen(
             T("排列方式"),
             listOf(
                 ChoiceOption("default", T("默认排序"), if (group?.isSubscription == true) T("订阅里的顺序") else T("添加的先后")),
-                ChoiceOption("latency", T("按延迟"), T("最快的在最上面")),
-                ChoiceOption("name", T("按名称"), T("数字按大小排，日本2 在 日本10 前面")),
+                ChoiceOption("name", T("按名称"), T("名称里的数字按大小排")),
                 ChoiceOption("type", T("按协议"), T("同一种协议排在一起")),
                 ChoiceOption("region", T("按地区"), T("同一地区的排在一起")),
             ),
             current = group?.takeIf { it.sortDir.isNotEmpty() }?.sortBy ?: "default",
-            onDismiss = { dialog = null }, sub = T("订阅卡片上的排序按钮可以切换方向；也可以长按节点拖动排序"),
+            onDismiss = { dialog = null }, sub = T("点分组卡片上的「最快延迟」「最快下载」按延迟或速度排序；也可以长按节点拖动排序"),
         ) { by ->
             dialog = null
             val (key, dir) = if (by == "default") "" to "" else by to "asc"
@@ -863,6 +943,8 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
     NbMenuItem(if (g.isSubscription) T("编辑订阅") else T("编辑分组"), NbIcons.Edit, { act("edit-group") })
     NbMenuItem(T("测延迟"), NbIcons.Bolt, { act("test") })
     NbMenuItem(T("测下载速度"), NbIcons.Download, { act("speed") })
+    NbMenuItem(T("检测解锁"), NbIcons.Tv, { act("unlock") }, sub = T("Netflix、ChatGPT 等能不能用"))
+    if (g.isSubscription) NbMenuItem(T("订阅二维码"), NbIcons.Qr, { act("qr-sub") })
     // only for a Clash subscription (asked about its other parts once)
     if (g.isSubscription && g.clash != null) NbMenuItem(T("订阅附带的分组和规则"), NbIcons.Layers, { act("clash") }, sub = T("机场的分组、规则、DNS"))
     NbMenuDivider()
@@ -934,7 +1016,9 @@ private fun NodeRow(
             .border(if (lit || lifted || flash) 1.5.dp else 1.dp, border, RoundedCornerShape(16.dp))
             // with dragging on, the long press belongs to longPressDrag: an empty one here keeps it from being a tap
             .combinedClickable(onClick = onClick, onLongClick = onLongClick ?: {}, hapticFeedbackEnabled = onLongClick != null)
-            .padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp)
+            // an information entry of the subscription ("剩余流量…") is shown, not used
+            .graphicsLayer { alpha = if (p.info) 0.5f else 1f },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // multi-select: the tick box slides in on the left
@@ -948,7 +1032,7 @@ private fun NodeRow(
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // a tight line height: the default one made the tag, and the row, taller than the text
                 Text(
-                    protocolTag(p.type), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c.muted, maxLines = 1,
+                    if (p.info) T("信息") else protocolTag(p.type), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c.muted, maxLines = 1,
                     style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
                     modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(c.line).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
@@ -963,7 +1047,7 @@ private fun NodeRow(
             }
         }
         // the node in use shows by its colours (no mark taking room on the right)
-        dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 52.dp))
+        if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 52.dp))
     }
 }
 
@@ -1009,10 +1093,17 @@ fun TwoFieldDialog(
     confirm: String,
     onDismiss: () -> Unit,
     note: String? = null,
+    /** an optional third field (a subscription's node domain DNS), given to [onThird] before [onConfirm] */
+    third: String? = null,
+    initialThird: String = "",
+    thirdPlaceholder: String = "",
+    thirdHint: String = "",
+    onThird: (String) -> Unit = {},
     onConfirm: (String, String) -> Unit,
 ) {
     var a by remember { mutableStateOf(initialFirst) }
     var b by remember { mutableStateOf(initialSecond) }
+    var c3 by remember { mutableStateOf(initialThird) }
     NbAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -1023,13 +1114,48 @@ fun TwoFieldDialog(
                 if (second != null) {
                     NbField(b, { b = it }, label = { Text(second) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
+                if (third != null) {
+                    dev.efah.nextbox.ui.NbLabeledField(third, c3, { c3 = it }, placeholder = thirdPlaceholder, hint = thirdHint, mono = true)
+                }
             }
         },
-        confirmButton = { NbButton(confirm, { onConfirm(a.trim(), b.trim()) }) },
+        confirmButton = {
+            NbButton(confirm, {
+                if (third != null) onThird(c3.trim())
+                onConfirm(a.trim(), b.trim())
+            })
+        },
         dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
     )
 }
 
 fun copyToClipboard(text: String) {
     dev.efah.nextbox.App.clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NextBox", text))
+}
+
+/** What the QR dialog shows (A11). */
+data class QrShow(val name: String, val link: String, val details: List<Pair<String, String>> = emptyList(), val subscription: Boolean = false)
+
+/** "downloadcf.example.com" → "downloadcf•••.com": enough to tell, not to copy. */
+private fun maskHost(h: String): String = if (h.length <= 10) h else h.take(10) + "•••" + h.takeLast(4)
+
+private fun nodeQrDetails(p: Profile): List<Pair<String, String>> {
+    val host = runCatching { p.outbound["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    val port = runCatching { p.outbound["server_port"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    return listOfNotNull(
+        T("协议") to protocolName(p.type),
+        if (p.region.isNotEmpty()) T("地区") to (dev.efah.nextbox.ui.flagOf(p.region) + " " + Places.name(p.region)) else null,
+        if (host.isNotEmpty()) T("地址") to maskHost(host) else null,
+        if (port.isNotEmpty()) T("端口") to port else null,
+    )
+}
+
+private fun subQrDetails(g: Group): List<Pair<String, String>> {
+    val host = runCatching { android.net.Uri.parse(g.url).host }.getOrNull().orEmpty()
+    val u = g.usage
+    return listOfNotNull(
+        T("地址") to maskHost(host),
+        T("节点") to T("%d 个", Repo.allNodes.value.count { it.groupId == g.id && !it.info }),
+        if (u != null && u.total > 0) T("已用") to (dev.efah.nextbox.ui.fmtBytes(u.upload + u.download) + " / " + dev.efah.nextbox.ui.fmtBytes(u.total)) else null,
+    )
 }

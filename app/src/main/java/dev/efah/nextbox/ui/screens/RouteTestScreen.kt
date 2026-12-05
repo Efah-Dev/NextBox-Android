@@ -1,5 +1,8 @@
 package dev.efah.nextbox.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -163,61 +166,85 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                 "scene" -> stepOf(s.rules.indexOfFirst { it.kind == "scene" && it.values.firstOrNull() == r.scene })
                 else -> last
             }
+            // A25: the steps light up one by one down to the one that takes it,
+            // then the result card opens
+            var lit by remember { mutableIntStateOf(-1) }
+            LaunchedEffect(hit, r?.target) {
+                if (r == null) {
+                    lit = -1
+                    return@LaunchedEffect
+                }
+                for (k in 0..hit) {
+                    lit = k
+                    delay(if (k == hit) 0 else 70)
+                }
+            }
+            val landed = r != null && lit >= hit
+            val cur = if (r == null) -1 else minOf(lit, hit)
             steps.forEachIndexed { i, st ->
+                val isHit = landed && i == hit
                 val on = st.on
                 val step = if (i == 0) "lan" else ""
                 val target = if (r != null && i == hit) r.target else ""
                 val tone = when {
-                    i != hit -> c.accent
+                    !isHit -> c.accent
                     target == "final" -> if (direct) RuleUi.targetColors("direct", c).second else c.accentInk
                     step == "lan" -> RuleUi.targetColors("direct", c).second
                     else -> RuleUi.targetColors(target, c).second
                 }
                 val toneBg = when {
-                    i != hit -> c.card
+                    !isHit -> c.card
                     target == "final" -> if (direct) RuleUi.targetColors("direct", c).first else c.accentSoft
                     step == "lan" -> RuleUi.targetColors("direct", c).first
                     else -> RuleUi.targetColors(target, c).first
                 }
-                val passed = r != null && i < hit
+                val passed = r != null && i < hit && i <= lit
                 val state2 = when {
                     r == null -> ""
-                    i == hit -> T("在这一步接住")
-                    !on && i < hit -> T("没开，跳过")
+                    isHit -> T("在这一步接住")
+                    !on && passed -> T("没开，跳过")
                     passed -> T("没匹配，继续")
-                    else -> T("不再经过")
+                    i > hit -> T("不再经过")
+                    else -> ""
                 }
+                val dot by animateDpAsState(if (isHit) 22.dp else 14.dp, label = "dot")
+                val cardBg by animateColorAsState(if (isHit) toneBg else c.card.copy(alpha = if (passed || r == null || i <= hit) 1f else 0.5f), label = "bg")
+                val cardLine by animateColorAsState(if (isHit) tone else c.cardBorder, label = "line")
                 Row(Modifier.height(IntrinsicSize.Min)) {
                     Column(Modifier.width(26.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                         val lineOn = c.accentStrong.copy(alpha = 0.7f)
                         val lineOff = c.line
-                        Box(Modifier.width(2.dp).height(if (i == hit) 12.dp else 16.dp).background(if (i == 0) Color.Transparent else if (r != null && i <= hit) lineOn else lineOff))
+                        Box(Modifier.width(2.dp).height(11.dp + (22.dp - dot) / 2).background(if (i == 0) Color.Transparent else if (r != null && i <= cur) lineOn else lineOff))
                         Box(
-                            Modifier.size(if (i == hit) 22.dp else 14.dp).clip(CircleShape)
-                                .background(if (i == hit) tone else if (passed) c.card else c.line.copy(alpha = 0.4f))
-                                .border(2.dp, if (i == hit) tone else if (passed) c.accentStrong else c.line, CircleShape),
+                            Modifier.size(dot).clip(CircleShape)
+                                .background(if (isHit) tone else if (passed) c.card else c.line.copy(alpha = 0.4f))
+                                .border(2.dp, if (isHit) tone else if (passed) c.accentStrong else c.line, CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { if (i == hit) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(12.dp)) }
-                        Box(Modifier.width(2.dp).weight(1f).background(if (i == last) Color.Transparent else if (r != null && i < hit) lineOn else lineOff))
+                        ) { if (isHit) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(12.dp)) }
+                        Box(Modifier.width(2.dp).weight(1f).background(if (i == last) Color.Transparent else if (r != null && i < cur) lineOn else lineOff))
                     }
                     Spacer(Modifier.width(10.dp))
                     Row(
                         Modifier.weight(1f).padding(vertical = 2.dp).heightIn(min = 42.dp)
                             .alpha(if (r == null || i <= hit) 1f else 0.55f)
-                            .clip(RoundedCornerShape(14.dp)).background(if (i == hit) toneBg else c.card.copy(alpha = if (passed || r == null) 1f else 0.5f))
-                            .border(1.dp, if (i == hit) tone else c.cardBorder, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp)).background(cardBg)
+                            .border(1.dp, cardLine, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            st.title, style = NbType.body.copy(fontSize = 13.5.sp, fontWeight = if (i == hit) FontWeight.Bold else FontWeight.Normal),
+                            st.title, style = NbType.body.copy(fontSize = 13.5.sp, fontWeight = if (isHit) FontWeight.Bold else FontWeight.Normal),
                             color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                         )
-                        Text(state2, style = NbType.small.copy(fontSize = 11.5.sp, fontWeight = if (i == hit) FontWeight.Bold else FontWeight.Normal), color = if (i == hit) tone else c.muted)
+                        Text(state2, style = NbType.small.copy(fontSize = 11.5.sp, fontWeight = if (isHit) FontWeight.Bold else FontWeight.Normal), color = if (isHit) tone else c.muted)
                     }
                 }
             }
-            if (r != null) {
+            androidx.compose.animation.AnimatedVisibility(
+                landed,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+            ) { if (r != null) Column {
                 Spacer(Modifier.height(14.dp))
                 val exitTarget = when {
                     r.target == "final" -> if (direct) "direct" else "proxy"
@@ -261,7 +288,7 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                         else RuleDraft(tab = 0, text = hostOf(input), target = if (exitTarget == "direct") "proxy" else "direct")
                     }, bold = true)
                 }
-            }
+            } }
         }
     }
 
