@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -103,22 +104,28 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // the four changed most, as tiles with what they are set to
+            val ruleCount = RuleUi.count(s.rules) { true }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingTile(NbIcons.Shield, T("连接方式"), if (s.tunEnabled) T("VPN 模式") else T("仅代理"), Tints.blue, Modifier.weight(1f)) { dialog = "mode" }
+                    SettingTile(
+                        NbIcons.Route, T("分流规则"),
+                        listOfNotNull(
+                            when (s.routeMode) { "rule" -> T("规则分流"); "direct" -> T("全部直连"); else -> T("全局代理") },
+                            if (s.routeMode == "rule" && ruleCount > 0) T("%d 条", ruleCount) else null,
+                        ).joinToString(" · "),
+                        Tints.green, Modifier.weight(1f), onRules,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingTile(NbIcons.Swap, T("自动选择节点"), if (autoSelect) T("已开启") else T("关闭"), Tints.orange, Modifier.weight(1f)) { onOpen(SettingsPages.AUTO_SELECT) }
+                    SettingTile(NbIcons.Palette, T("主题"), themeLabel(s.theme), Tints.pink, Modifier.weight(1f)) { dialog = "theme" }
+                }
+            }
+
             IconGroup(T("连接")) {
-                IconNav(NbIcons.Shield, T("连接方式"), null, if (s.tunEnabled) T("VPN 模式") else T("仅代理")) { dialog = "mode" }
-                IconSep()
-                IconSwitch(NbIcons.Power, T("打开 App 时自动连接"), T("只在你自己打开 App 时"), autoConnect, { Prefs.setAutoConnect(it) })
-                IconSep()
-                IconNav(NbIcons.Swap, T("自动选择节点"), T("当前节点连不上时换一个能用的"), if (autoSelect) T("已开启") else T("关闭")) { onOpen(SettingsPages.AUTO_SELECT) }
-                IconSep()
-                val ruleCount = RuleUi.count(s.rules) { true }
-                IconNav(
-                    NbIcons.Route, T("分流规则"), T("路由模式、路由路径、规则集、分组代理"),
-                    listOfNotNull(
-                        when (s.routeMode) { "rule" -> T("规则分流"); "direct" -> T("全部直连"); else -> T("全局代理") },
-                        if (s.routeMode == "rule" && ruleCount > 0) T("%d 条", ruleCount) else null,
-                    ).joinToString(" · "),
-                    onClick = onRules,
-                )
+                IconSwitch(NbIcons.Power, T("打开 App 时自动连接"), T("只在你自己打开 App 时"), autoConnect, { Prefs.setAutoConnect(it) }, tint = Tints.teal)
                 IconSep()
                 IconNav(
                     NbIcons.Apps, T("代理范围"), T("哪些应用使用 VPN"),
@@ -127,16 +134,18 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                         appMode == Prefs.APPS_EXCLUDE -> T("排除 %d 个", perApp.size)
                         else -> T("代理 %d 个", perApp.size)
                     },
+                    tint = Tints.indigo,
                     onClick = onPerApp,
                 )
             }
 
             IconGroup(T("节点与订阅")) {
-                IconNav(NbIcons.Refresh, T("自动更新订阅"), null, autoLabel(subAuto)) { dialog = "subAuto" }
+                IconNav(NbIcons.Refresh, T("自动更新订阅"), null, autoLabel(subAuto), tint = Tints.purple) { dialog = "subAuto" }
                 IconSep()
                 IconNav(
                     NbIcons.Bolt, T("测速"), T("方式、测试地址、超时、并发"),
                     (if (s.testMode == "url") "URL" else "TCP") + " · " + T("%d 秒", s.testTimeout / 1000),
+                    tint = Tints.amber,
                 ) { onOpen(SettingsPages.TEST) }
             }
 
@@ -144,30 +153,33 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 IconNav(
                     NbIcons.Bell, T("通知栏"), T("实时网速、流量统计、结算日"),
                     if (notifySpeed || notifyStats) T("已开启") else T("关闭"),
+                    tint = Tints.red,
                 ) { onOpen(SettingsPages.NOTIFY) }
                 IconSep()
-                IconNav(NbIcons.Palette, T("主题"), null, themeLabel(s.theme)) { dialog = "theme" }
+                val bgImage by Prefs.bgImage.collectAsState()
+                IconNav(NbIcons.Sparkle, T("背景图片"), T("卡片变为半透明，透出图片"), if (bgImage.isNotEmpty()) T("已设置") else T("未设置"), tint = Tints.rose) { dialog = "background" }
                 IconSep()
                 IconSwitch(
                     NbIcons.Sparkle, T("玻璃效果"), T("省电模式下自动关闭"), glass, { Prefs.setGlass(it) },
-                    enabled = android.os.Build.VERSION.SDK_INT >= 31,
+                    enabled = android.os.Build.VERSION.SDK_INT >= 31, tint = Tints.sky,
                 )
                 IconSep()
-                IconSwitch(NbIcons.EyeOff, T("在最近任务中隐藏"), T("多任务界面不显示 NextBox"), hideRecents, { Prefs.setHideRecents(it) })
+                IconSwitch(NbIcons.EyeOff, T("在最近任务中隐藏"), T("多任务界面不显示 NextBox"), hideRecents, { Prefs.setHideRecents(it) }, tint = Tints.slate)
                 IconSep()
-                IconNav(NbIcons.Globe, T("语言"), null, languages.firstOrNull { it.first == language }?.second?.let { if (language == "auto") T(it) else it }.orEmpty()) { dialog = "language" }
+                IconNav(NbIcons.Globe, T("语言"), null, languages.firstOrNull { it.first == language }?.second?.let { if (language == "auto") T(it) else it }.orEmpty(), tint = Tints.teal) { dialog = "language" }
             }
 
             IconGroup(T("数据与其他")) {
-                IconNav(NbIcons.Archive, T("备份与恢复"), T("可以和 Windows 版互相导入")) { onOpen(SettingsPages.BACKUP) }
+                IconNav(NbIcons.Archive, T("备份与恢复"), T("可以和 Windows 版互相导入"), tint = Tints.green) { onOpen(SettingsPages.BACKUP) }
                 IconSep()
-                IconNav(NbIcons.Settings, T("高级"), T("DNS、端口、局域网、IPv6、FakeIP")) { onOpen(SettingsPages.ADVANCED) }
+                IconNav(NbIcons.Settings, T("高级"), T("DNS、端口、局域网、IPv6、FakeIP"), tint = Tints.slate) { onOpen(SettingsPages.ADVANCED) }
                 IconSep()
                 val newer by dev.efah.nextbox.data.Updater.latest.collectAsState()
                 val pending = dev.efah.nextbox.data.Updater.pending(newer)
                 IconNav(
                     NbIcons.Info, T("关于 NextBox"), T("更新、官网、GitHub"),
                     if (pending) T("有新版本 %s", newer!!.version.removePrefix("v")) else dev.efah.nextbox.BuildConfig.VERSION_NAME, dot = pending,
+                    tint = Tints.blue,
                 ) { onOpen(SettingsPages.ABOUT) }
             }
         }
@@ -191,6 +203,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
             Prefs.setLanguage(v)
             Lang.apply(v)
         }
+        "background" -> BackgroundSheet { dialog = null }
         "theme" -> ThemeSheet(ThemePick(s.theme, s.accentColor, s.themeStyle, s.accentColor2, s.recentColors), { dialog = null }) { p ->
             patch(reload = false) {
                 put("theme", p.theme)
@@ -213,16 +226,89 @@ fun IconGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** The colours of the settings icons: one per entry, the same in both themes. */
+private object Tints {
+    val blue = Color(0xFF2F6FD6)
+    val green = Color(0xFF2FA36B)
+    val orange = Color(0xFFE0773A)
+    val pink = Color(0xFFE0559A)
+    val rose = Color(0xFFD9467A)
+    val teal = Color(0xFF1C9AA0)
+    val indigo = Color(0xFF5468D4)
+    val purple = Color(0xFF8A5CF0)
+    val amber = Color(0xFFD39A16)
+    val red = Color(0xFFD9534F)
+    val sky = Color(0xFF2E9BD8)
+    val slate = Color(0xFF5B6B82)
+}
+
+/** An entry's icon: on a soft accent, or white on its own colour (tint). */
 @Composable
-private fun RowIcon(icon: ImageVector) {
+private fun RowIcon(icon: ImageVector, tint: Color? = null) {
     val c = Nb.c
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(19.dp))
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(tint ?: c.accentSoft), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = if (tint != null) Color.White else c.accentInk, modifier = Modifier.size(19.dp))
+    }
+}
+
+/** One of the four tiles at the top: the icon, what it is, what it is set to. */
+@Composable
+private fun SettingTile(icon: ImageVector, label: String, value: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = Nb.c
+    NbCard(modifier, onClick = onClick, padding = PaddingValues(14.dp), radius = 18.dp) {
+        RowIcon(icon, tint)
+        androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+        Text(label, style = NbType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 背景图片: choose, change or remove the picture; how solid the cards are, how blurred it is. */
+@Composable
+private fun BackgroundSheet(onDismiss: () -> Unit) {
+    val c = Nb.c
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val toast = LocalToast.current
+    val path by Prefs.bgImage.collectAsState()
+    val opacity by Prefs.bgOpacity.collectAsState()
+    val blur by Prefs.bgBlur.collectAsState()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { dev.efah.nextbox.ui.Wallpaper.import(ctx, uri).onFailure { toast.error(it.message ?: T("导入失败")) } }
+    }
+    val bmp = dev.efah.nextbox.ui.rememberWallpaper()
+    NbSheet(onDismiss) {
+        Text(T("背景图片"), style = NbType.big, color = c.text)
+        Text(T("卡片变为半透明，透出图片。建议竖图，会按屏幕居中裁剪。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+        if (bmp != null) {
+            androidx.compose.foundation.Image(
+                bmp, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp).size(160.dp).clip(RoundedCornerShape(14.dp)),
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NbButton(
+                if (path.isEmpty()) T("选择图片") else T("更换"),
+                { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                Modifier.weight(1f),
+            )
+            if (path.isNotEmpty()) NbButton(T("移除"), { dev.efah.nextbox.ui.Wallpaper.clear(ctx) }, kind = BtnKind.Secondary)
+        }
+        if (path.isNotEmpty()) {
+            Text(T("卡片不透明度 %d%%", opacity), style = NbType.body, color = c.text, modifier = Modifier.padding(top = 18.dp))
+            androidx.compose.material3.Slider(
+                value = opacity.toFloat(), onValueChange = { Prefs.setBgOpacity(it.toInt()) }, valueRange = 40f..100f,
+            )
+            Text(T("背景模糊"), style = NbType.body, color = c.text, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+            val blurs = listOf("none", "light", "strong")
+            dev.efah.nextbox.ui.Segmented(listOf(T("不模糊"), T("轻微"), T("较强")), blurs.indexOf(blur).coerceAtLeast(1), onSelect = { Prefs.setBgBlur(blurs[it]) })
+        }
     }
 }
 
 @Composable
-fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String = "", dot: Boolean = false, onClick: () -> Unit) {
+fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String = "", dot: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
     val c = Nb.c
     Column {
         Row(
@@ -230,7 +316,7 @@ fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            RowIcon(icon)
+            RowIcon(icon, tint)
             Column(Modifier.weight(1f)) {
                 Text(label, style = NbType.body, color = c.text)
                 if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)
@@ -246,7 +332,7 @@ fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String
 }
 
 @Composable
-fun IconSwitch(icon: ImageVector, label: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+fun IconSwitch(icon: ImageVector, label: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true, tint: Color? = null) {
     val c = Nb.c
     Column {
         Row(
@@ -254,7 +340,7 @@ fun IconSwitch(icon: ImageVector, label: String, sub: String?, checked: Boolean,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            RowIcon(icon)
+            RowIcon(icon, tint)
             Column(Modifier.weight(1f)) {
                 Text(label, style = NbType.body, color = if (enabled) c.text else c.muted)
                 if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)

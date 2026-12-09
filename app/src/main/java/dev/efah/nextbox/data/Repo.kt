@@ -49,6 +49,12 @@ object Repo {
     val allNodes: StateFlow<List<Profile>> = _allNodes.asStateFlow()
 
     /** Changes one node in both lists (a test result arriving). */
+    /** Nodes whose server name the core could not look up: shown as 解析失败 (saved by nbcore). */
+    fun markLookupFailed(ids: List<Long>) {
+        val msg = T("解析失败")
+        ids.forEach { id -> updateNode(id) { it.copy(latency = -1, latencyError = msg) } }
+    }
+
     private fun updateNode(id: Long, change: (Profile) -> Profile) {
         _profiles.update { list -> list.map { if (it.id == id) change(it) else it } }
         _allNodes.update { list -> list.map { if (it.id == id) change(it) else it } }

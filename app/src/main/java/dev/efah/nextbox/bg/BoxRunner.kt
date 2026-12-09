@@ -534,6 +534,10 @@ class BoxRunner(
                 val hit = runCatching { Nbcore.nodeLookupFailed(msg) }.getOrDefault("")
                 if (hit.isEmpty()) continue
                 runCatching { NbJson.parseToJsonElement(hit).jsonObject }.getOrNull()?.let { o ->
+                    // the nodes with that name show 解析失败 instead of a timeout
+                    val ids = (o["nodes"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.jsonPrimitive.longOrNull }.orEmpty()
+                    if (ids.isNotEmpty()) Repo.markLookupFailed(ids)
+                    if (o["warn"]?.jsonPrimitive?.content != "true") return@let
                     val gid = o["groupId"]?.jsonPrimitive?.longOrNull ?: return@let
                     Box._lookupHint.value = gid to o["host"]?.jsonPrimitive?.content.orEmpty()
                 }

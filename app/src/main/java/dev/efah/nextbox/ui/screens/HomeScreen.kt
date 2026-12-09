@@ -462,9 +462,11 @@ fun badge(name: String): String {
 }
 
 @Composable
-fun LatencyText(latency: Int, modifier: Modifier = Modifier) {
+fun LatencyText(latency: Int, modifier: Modifier = Modifier, error: String = "") {
     val c = Nb.c
     val (text, color) = when {
+        // a server name that could not be looked up shows as such, not as a timeout
+        latency < 0 && error.isNotEmpty() && error == T("解析失败") -> error to c.bad
         latency < 0 -> T("超时") to c.bad
         latency == 0 -> "" to c.muted
         latency < 150 -> "$latency ms" to c.good

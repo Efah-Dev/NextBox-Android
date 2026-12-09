@@ -419,19 +419,15 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
         }
     }
     if (finalSheet) {
-        NbSheet(onDismiss = { finalSheet = false }) {
-            Text(T("其余流量走哪里"), style = NbType.big, color = c.text)
-            Text(
-                T("上面的步骤都没有命中的流量。只让部分网站走节点时，可以选「直连」。"),
-                style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp),
-            )
-            // no blocking: it would cut the phone off everything not listed above
-            TargetChips(Route.finalTarget(s, policies), policies, withBlock = false) { t ->
-                finalSheet = false
-                scope.launch {
-                    Repo.updateSettings(buildJsonObject { put("finalTarget", if (t == "proxy") "" else t) })
-                        .onFailure { toast.error(it.message ?: T("保存失败")) }
-                }
+        // a page of its own: a sheet as long as the screen jerked while scrolling;
+        // no blocking: it would cut the phone off everything not listed above
+        TargetPickerPage(
+            T("其余流量"), T("上面的步骤都没有命中的流量。只让部分网站走节点时，可以选「直连」。"),
+            Route.finalTarget(s, policies), policies, withBlock = false, onDismiss = { finalSheet = false },
+        ) { t ->
+            scope.launch {
+                Repo.updateSettings(buildJsonObject { put("finalTarget", if (t == "proxy") "" else t) })
+                    .onFailure { toast.error(it.message ?: T("保存失败")) }
             }
         }
     }
@@ -767,48 +763,40 @@ fun AppIcon(pkg: String, apps: List<AppItem>, size: Dp) {
     }
 }
 
-/** Direct, proxy, block, the policy groups and one node (B10) as chips. */
+/**
+ * Direct, proxy and block as chips, and one more that opens the page with the
+ * policy groups and one node (TargetPickerPage): many groups made a long,
+ * ragged run of chips here.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TargetChips(selected: String, policies: List<PolicyView>, withBlock: Boolean = true, onPick: (String) -> Unit) {
     val c = Nb.c
-    var pickNode by remember { mutableStateOf(false) }
-    val options = buildList {
-        add("direct")
-        add("proxy")
-        if (withBlock) add("block")
-        policies.forEach { add("policy:${it.id}") }
-        // the chosen node, or the chip that picks one
-        add(if (selected.startsWith("node:")) selected else "node:")
-    }
-    if (pickNode) {
-        val all by Repo.allNodes.collectAsState()
-        NodePicker(
-            all.filter { !it.info }, title = T("指定节点"), initial = listOfNotNull(RuleUi.nodeId(selected).takeIf { it != 0L }), max = 1,
-            onDismiss = { pickNode = false },
-        ) { ids ->
-            pickNode = false
-            ids.firstOrNull()?.let { onPick("node:$it") }
-        }
+    var page by remember { mutableStateOf(false) }
+    if (page) {
+        TargetPickerPage(T("选择去向"), null, selected, policies, withBlock, onDismiss = { page = false }, onPick = onPick)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { t ->
-            val on = t == selected
-            val (bg, fg) = RuleUi.targetColors(t, c)
+        val basic = listOfNotNull("direct", "proxy", if (withBlock) "block" else null)
+        val more = selected.startsWith("policy:") || selected.startsWith("node:")
+        (basic + "more").forEach { t ->
+            val on = if (t == "more") more else t == selected
+            val (bg, fg) = RuleUi.targetColors(if (t == "more") selected.ifEmpty { "policy:" } else t, c)
             val label = when {
-                t == "node:" -> T("指定节点…")
-                t.startsWith("node:") -> T("节点 · %s", RuleUi.targetLabel(t, policies))
-                t.startsWith("policy:") -> T("分组代理 · %s", RuleUi.targetLabel(t, policies))
-                else -> RuleUi.targetLabel(t, policies)
+                t != "more" -> RuleUi.targetLabel(t, policies)
+                selected.startsWith("node:") -> T("节点 · %s", RuleUi.targetLabel(selected, policies))
+                selected.startsWith("policy:") -> T("分组代理 · %s", RuleUi.targetLabel(selected, policies))
+                policies.isEmpty() -> T("指定节点…")
+                else -> T("分组代理 / 节点…")
             }
             Box(
                 Modifier.height(38.dp).clip(RoundedCornerShape(19.dp))
                     .background(if (on) bg else Color.Transparent)
                     .border(1.dp, if (on) fg.copy(alpha = 0.5f) else c.line, RoundedCornerShape(19.dp))
-                    .clickable { if (t.startsWith("node:")) pickNode = true else onPick(t) }.padding(horizontal = 14.dp),
+                    .clickable { if (t == "more") page = true else onPick(t) }.padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (on) fg else c.muted, fontSize = 13.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                Text(label, color = if (on) fg else c.muted, fontSize = 13.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }

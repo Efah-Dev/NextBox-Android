@@ -33,6 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +82,8 @@ fun PolicyUseCard(
     latencyOf: (Long) -> Int = { 0 }, speedOf: (Long) -> Long = { 0L },
     sort: MemberSort = MemberSort(), onSort: ((String) -> Unit)? = null, tests: MemberTests? = null,
     open: Boolean = true, onToggle: (() -> Unit)? = null,
+    /** A member's node (its transport, its last error), from the node list. */
+    profileOf: (Long) -> dev.efah.nextbox.data.Profile? = { null },
 ) {
     val c = Nb.c
     // a member's latency: live from the node list, else the one the group reported
@@ -189,18 +195,69 @@ fun PolicyUseCard(
                 }
             }
         }
+        // unfolded: one member a row, the whole name, its protocol and transport,
+        // the download speed and latency lined up on the right
+        @Composable
+        fun MemberRow(n: dev.efah.nextbox.data.PolicyNode, on: Boolean) {
+            val (flag, name) = splitFlag(n.name)
+            val prof = profileOf(n.id)
+            val ms = lat(n.id)
+            val speed = speedOf(n.id)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(if (on) c.accentSoft else Color.Transparent)
+                    .then(if (p.mode == "select") Modifier.clickable { onPick(n.id) } else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val f = flag.ifEmpty { flagOf(n.region) }
+                if (f.isNotEmpty()) {
+                    FlagText(f, fontSize = 13.sp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontSize = 13.sp, color = c.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val transport = prof?.let { dev.efah.nextbox.ui.transportLabel(it.type, it.outbound) }.orEmpty()
+                    Text(
+                        listOf(dev.efah.nextbox.data.protocolName(n.type), transport).filter { it.isNotEmpty() }.joinToString(" · "),
+                        fontSize = 10.5.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (speed > 0) {
+                    // the speed of an earlier test: faint while the node fails now
+                    Text(
+                        fmtSpeed(speed), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                        color = if (ms < 0) c.muted.copy(alpha = 0.45f) else c.muted,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                Box(Modifier.widthIn(min = 58.dp).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                    LatencyText(ms, error = prof?.latencyError.orEmpty())
+                }
+            }
+        }
+        var showAll by remember(p.id) { mutableStateOf(false) }
         androidx.compose.animation.AnimatedVisibility(!folded && p.nodes.isNotEmpty(), enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal()) {
           Column {
-            Spacer(Modifier.height(10.dp))
-            FlowRow(Modifier.padding(start = 30.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.padding(start = 22.dp)) {
                 val members = when (sort.by) {
                     "latency" -> Sorting.byLatency(p.nodes, sort.dir) { lat(it.id) }
                     "speed" -> Sorting.bySpeed(p.nodes, sort.dir) { speedOf(it.id) }
                     else -> p.nodes
                 }
-                members.take(12).forEach { n -> Member(n, n.id == current) }
-                if (p.nodes.size > 12) {
-                    Text(T("等 %d 个", p.nodes.size), fontSize = 12.sp, color = c.muted, modifier = Modifier.align(Alignment.CenterVertically).padding(4.dp))
+                // the first 8, with the member in use among them always
+                val shown = if (showAll || members.size <= 8) members else {
+                    val first = members.take(8)
+                    if (first.any { it.id == current }) first else (members.filter { it.id == current } + first.take(7))
+                }
+                shown.forEach { n -> MemberRow(n, n.id == current) }
+                if (members.size > 8) {
+                    Text(
+                        if (showAll) T("收起") else T("显示全部 %d 个", members.size),
+                        fontSize = 12.sp, color = c.accentInk, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(8.dp)).clickable { showAll = !showAll }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
             if (onSort != null && tests != null && !picking) {

@@ -596,6 +596,7 @@ fun NodesScreen(
                         onPick = { id -> scope.launch { Repo.selectPolicyNode(p.id, id) } },
                         latencyOf = { id -> nodeById[id]?.latency ?: 0 },
                         speedOf = { id -> nodeById[id]?.speed ?: 0L },
+                        profileOf = { id -> nodeById[id] },
                         sort = memberSort[p.id] ?: MemberSort(),
                         open = dev.efah.nextbox.data.Prefs.isPolicyOpen(policyOpen, p.id),
                         onToggle = { dev.efah.nextbox.data.Prefs.togglePolicyOpen(p.id) },
@@ -1040,6 +1041,11 @@ private fun NodeRow(
                     style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
                     modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(c.line).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
+                // transport and encryption beyond the protocol's defaults ("WS · TLS")
+                val transport = if (p.isChain || p.info) "" else dev.efah.nextbox.ui.transportLabel(p.type, p.outbound)
+                if (transport.isNotEmpty()) {
+                    Text(transport, fontSize = 11.sp, color = c.accentInk, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                }
                 val detail = if (p.isChain) p.members.joinToString(" → ") { it.name.ifEmpty { T("已删除") } } else serverOf(p)
                 if (detail.isNotEmpty()) {
                     Text(

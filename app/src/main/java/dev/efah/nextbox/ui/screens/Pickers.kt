@@ -69,12 +69,19 @@ import dev.efah.nextbox.ui.theme.NbType
 import dev.efah.nextbox.ui.TopBar
 
 /**
- * A full-screen page for picking from a long list (apps, regions, services)
- * over a sheet. It is a window of its own: the list scrolls by itself, with
- * no bottom sheet around it to drag along, and it has the whole screen.
+ * A full-screen page over a sheet or a page: a window of its own, so its list
+ * scrolls by itself, with no bottom sheet around it to drag along (a sheet
+ * that fills the screen jerked while scrolling), and it has the whole screen.
+ * [actions] sit in its bar, [bottom] under the content.
  */
 @Composable
-fun PickerPage(title: String, count: Int, onDone: () -> Unit, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun FullPage(
+    title: String,
+    onDismiss: () -> Unit,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    bottom: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val c = Nb.c
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -92,13 +99,25 @@ fun PickerPage(title: String, count: Int, onDone: () -> Unit, onDismiss: () -> U
             Box(Modifier.fillMaxSize().background(c.bg)) {
                 GlowBackground(strength = 0.6f)
                 Column(Modifier.fillMaxSize().imePadding()) {
-                    TopBar(title, leading = { BarIcon(NbIcons.Back, T("返回"), onDismiss) })
+                    TopBar(title, leading = { BarIcon(NbIcons.Back, T("返回"), onDismiss) }, actions = actions)
                     Column(Modifier.weight(1f).fillMaxWidth(), content = content)
-                    NbButton(if (count == 0) T("完成") else T("完成（%d 个）", count), onDone, Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp).fillMaxWidth().height(50.dp))
+                    bottom?.invoke()
                 }
             }
         }
     }
+}
+
+/** A full page for picking from a long list (apps, regions, services), with a 完成 button. */
+@Composable
+fun PickerPage(
+    title: String, count: Int, onDone: () -> Unit, onDismiss: () -> Unit,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    FullPage(title, onDismiss, actions, bottom = {
+        NbButton(if (count == 0) T("完成") else T("完成（%d 个）", count), onDone, Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp).fillMaxWidth().height(50.dp))
+    }, content = content)
 }
 
 private val packageName = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
@@ -110,7 +129,7 @@ fun AppPicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss: ()
     val toast = LocalToast.current
     var picked by remember { mutableStateOf(initial) }
     var manual by remember { mutableStateOf(false) }
-    PickerPage(T("选择应用"), picked.size, onDone = { onDone(picked) }, onDismiss = onDismiss) {
+    PickerPage(T("选择应用"), picked.size, onDone = { onDone(picked) }, onDismiss = onDismiss, actions = { PackageClipActions(picked) { picked = it } }) {
         AppChooser(
             selected = picked, onChange = { picked = it }, showBulkActions = false,
             padding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),

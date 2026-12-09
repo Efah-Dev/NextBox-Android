@@ -370,7 +370,10 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barSpace = navInset + 64.dp + 22.dp
 
-    CompositionLocalProvider(LocalToast provides toast, LocalGlass provides glassOn) {
+    val bgImage by Prefs.bgImage.collectAsState()
+    val bgOpacity by Prefs.bgOpacity.collectAsState()
+    val cardAlpha = if (bgImage.isNotEmpty()) bgOpacity.coerceIn(30, 100) / 100f else 1f
+    CompositionLocalProvider(LocalToast provides toast, LocalGlass provides glassOn, LocalCardAlpha provides cardAlpha) {
         Box(Modifier.fillMaxSize().background(c.bg)) {
             AnimatedContent(
                 targetState = overlay,

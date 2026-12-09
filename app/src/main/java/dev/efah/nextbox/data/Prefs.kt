@@ -81,7 +81,7 @@ object Prefs {
         subHours.flow.value = sp.getInt(subHours.key, subHours.default)
         hideRecentsPref.flow.value = sp.getBoolean(hideRecentsPref.key, hideRecentsPref.default)
         autoUpdatePref.flow.value = sp.getBoolean(autoUpdatePref.key, autoUpdatePref.default)
-        listOf(textModePref, appModePref, autoConnectPref, autoSelectPref, autoSelectAllPref, autoSelectTimeoutPref, autoSelectWatchPref, fabTipPref, ruleCardsDetailedPref, policyOpenPref).forEach { load(it) }
+        listOf(textModePref, appModePref, autoConnectPref, autoSelectPref, autoSelectAllPref, autoSelectTimeoutPref, autoSelectWatchPref, fabTipPref, ruleCardsDetailedPref, policyOpenPref, bgImagePref, bgOpacityPref, bgBlurPref).forEach { load(it) }
     }
 
     /** First start of this version: derive the route scope from the core setting. */
@@ -234,6 +234,17 @@ object Prefs {
 
     // ---- added in 2.4.2 ----
     private val policyOpenPref = Pref("policy_open", "")
+    // the background picture (ui/Wallpaper.kt): its copy, how solid the cards
+    // over it are (percent), how much it is blurred (none, light, strong)
+    private val bgImagePref = Pref("bg_image", "")
+    private val bgOpacityPref = Pref("bg_opacity", 78)
+    private val bgBlurPref = Pref("bg_blur", "light")
+    val bgImage: StateFlow<String> = bgImagePref.flow.asStateFlow()
+    val bgOpacity: StateFlow<Int> = bgOpacityPref.flow.asStateFlow()
+    val bgBlur: StateFlow<String> = bgBlurPref.flow.asStateFlow()
+    fun setBgImage(v: String) { bgImagePref.flow.value = v; sp.edit().putString(bgImagePref.key, v).apply() }
+    fun setBgOpacity(v: Int) { bgOpacityPref.flow.value = v; sp.edit().putInt(bgOpacityPref.key, v).apply() }
+    fun setBgBlur(v: String) { bgBlurPref.flow.value = v; sp.edit().putString(bgBlurPref.key, v).apply() }
 
     /** The policy group cards on the node page that are unfolded (their IDs); the others are folded. */
     val policyOpen: StateFlow<String> = policyOpenPref.flow.asStateFlow()

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"nextbox/internal/config"
+	"nextbox/internal/i18n"
 	"nextbox/internal/store"
 )
 
@@ -58,13 +60,25 @@ func watchLookups(s *store.Store, in config.Input) {
 }
 
 // NodeLookupFailed takes a line of the core's log: when it says a node's
-// server name could not be looked up with the direct DNS (the first time for
-// its subscription in this connection), JSON {groupId, host}; "" otherwise.
+// server name could not be looked up, JSON {groupId, host, nodes, warn}:
+// nodes are marked 解析失败 (saved here; the app shows them so too), warn
+// asks the app to offer the subscription's own DNS (the node in use failed
+// twice, see config.LookupWatch); "" for other lines.
 func NodeLookupFailed(line string) string {
-	gid, host, ok := lookups.Failed(line)
+	f, ok := lookups.Failed(line)
 	if !ok {
 		return ""
 	}
-	out, _ := marshal(map[string]any{"groupId": gid, "host": host})
+	if s, err := current(); err == nil {
+		now := time.Now().Unix()
+		for _, id := range f.Nodes {
+			s.SetLatency(id, -1, i18n.T("解析失败"), now, "url")
+		}
+	}
+	nodes := f.Nodes
+	if nodes == nil {
+		nodes = []int64{}
+	}
+	out, _ := marshal(map[string]any{"groupId": f.Group, "host": f.Host, "nodes": nodes, "warn": f.Warn})
 	return out
 }

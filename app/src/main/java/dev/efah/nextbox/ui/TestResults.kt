@@ -37,7 +37,7 @@ fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifi
         if (latencyTesting) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.accent)
         } else {
-            LatencyText(p.latency)
+            LatencyText(p.latency, error = p.latencyError)
         }
         if (hasSpeed) {
             // the words change with a short fade (not the live figure: it changes every quarter second)

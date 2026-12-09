@@ -343,7 +343,7 @@ private fun ColumnScope.AdvancedPage() {
     SettingsGroup(T("DNS")) {
         NavRow(T("远程 DNS"), T("通过代理查询"), s.remoteDns) { edit = "remoteDns" }
         RowDivider()
-        NavRow(T("直连 DNS"), T("国内域名、直连流量；节点域名默认也用它"), s.directDns) { edit = "directDns" }
+        NavRow(T("直连 DNS"), T("国内域名、直连流量；节点域名默认也用它"), directDnsLabel(s.directDns)) { edit = "directDnsMode" }
         RowDivider()
         DnsOverridesRow(s.dnsOverrides)
         RowDivider()
@@ -372,7 +372,23 @@ private fun ColumnScope.AdvancedPage() {
     }
     when (edit) {
         "remoteDns" -> TextDialog(T("远程 DNS"), s.remoteDns, T("例如 https://1.1.1.1/dns-query"), { edit = null }) { v -> edit = null; patch(true) { put("remoteDns", v) } }
-        "directDns" -> TextDialog(T("直连 DNS"), s.directDns, T("例如 https://223.5.5.5/dns-query、223.5.5.5 或 local（系统 DNS）"), { edit = null }) { v -> edit = null; patch(true) { put("directDns", v) } }
+        // encrypted (the default), the system's, or one typed in
+        "directDnsMode" -> dev.efah.nextbox.ui.ChoiceSheet(
+            T("直连 DNS"),
+            listOf(
+                dev.efah.nextbox.ui.ChoiceOption("doh", T("加密 DNS（推荐）"), T("阿里 DNS，不会被宽带拦截")),
+                dev.efah.nextbox.ui.ChoiceOption("local", T("系统 DNS"), T("用当前网络的 DNS，适合公司、学校内网")),
+                dev.efah.nextbox.ui.ChoiceOption("custom", T("自定义…"), T("填写 DNS 地址")),
+            ),
+            directDnsMode(s.directDns), { edit = null },
+        ) { m ->
+            when (m) {
+                "doh" -> { edit = null; patch(true) { put("directDns", DEFAULT_DIRECT_DNS) } }
+                "local" -> { edit = null; patch(true) { put("directDns", "local") } }
+                else -> edit = "directDns"
+            }
+        }
+        "directDns" -> TextDialog(T("直连 DNS"), if (directDnsMode(s.directDns) == "custom") s.directDns else "", T("例如 223.5.5.5、tls://223.5.5.5、https://doh.pub/dns-query"), { edit = null }) { v -> edit = null; patch(true) { put("directDns", v) } }
         "mixedPort" -> TextDialog(T("本地代理端口"), s.mixedPort.toString(), "1024 - 65535", { edit = null }, number = true) { v ->
             edit = null
             val port = v.toIntOrNull()
@@ -667,4 +683,19 @@ private fun sceneName(id: String): String = when (id) {
     "ai" -> T("AI 服务")
     "media" -> T("流媒体")
     else -> id
+}
+
+/** The direct DNS NextBox uses by default (store.DefaultDirectDNS). */
+private const val DEFAULT_DIRECT_DNS = "https://223.5.5.5/dns-query"
+
+private fun directDnsMode(v: String): String = when (v.trim()) {
+    "", DEFAULT_DIRECT_DNS -> "doh"
+    "local" -> "local"
+    else -> "custom"
+}
+
+private fun directDnsLabel(v: String): String = when (directDnsMode(v)) {
+    "doh" -> T("加密 DNS")
+    "local" -> T("系统 DNS")
+    else -> v
 }

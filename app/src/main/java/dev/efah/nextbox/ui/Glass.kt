@@ -198,6 +198,8 @@ private object Refraction {
 /** Soft accent-colored light behind the content, so glass has something to show. */
 @Composable
 fun GlowBackground(modifier: Modifier = Modifier, strength: Float = 1f) {
+    // a background picture takes the place of the lights
+    rememberWallpaper()?.let { WallpaperLayer(it, modifier); return }
     val c = Nb.c
     val second = c.accent2
     Canvas(modifier.fillMaxSize().background(c.bg)) {

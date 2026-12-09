@@ -42,7 +42,9 @@ fun PerAppScreen(onClose: () -> Unit) {
 
     GlassScreen(header = {
         TopBar(T("代理范围"), leading = { BarIcon(NbIcons.Back, T("返回"), onClose) }) {
-            if (choice != 0) Text(T("已选 %d 个", selected.size), style = NbType.small, color = c.muted, modifier = Modifier.padding(end = 12.dp))
+            if (choice != 0) Text(T("已选 %d 个", selected.size), style = NbType.small, color = c.muted, modifier = Modifier.padding(end = 4.dp))
+            // copy and paste package names, as other clients have them
+            PackageClipActions(selected) { Prefs.setPerAppList(it) }
         }
     }) { pad ->
         AppChooser(

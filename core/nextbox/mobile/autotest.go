@@ -53,7 +53,7 @@ func StartAutoTest(t GroupTester) int32 {
 		}
 		b, _ := json.Marshal(members)
 		// a fallback group only needs the latency
-		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, why == autotest.Network || g.Fallback)
+		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, g.StartLatencyOnly(why))
 	})
 	return int32(autoClock.Len())
 }

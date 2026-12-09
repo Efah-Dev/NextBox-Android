@@ -30,6 +30,28 @@ the same rules route the same way on your phone and your PC, and encrypted backu
 
 > NextBox is an independent project, not affiliated with or endorsed by SagerNet / sing-box or MatsuriDayo / nekoray.
 
+## What's new in 2.4.4
+
+**New**
+
+- Background picture: Settings → Background picture sets a picture behind the app, with see-through cards; card opacity and blur are adjustable
+- The proxy scope and app pickers copy package names and import them from the clipboard
+- The node list shows the transport and encryption after the protocol (such as `WS · TLS`, `Reality`)
+
+**Improvements**
+
+- Settings are laid out anew: the common ones as tiles at the top, the entries with coloured icons
+- An unfolded policy group lists its nodes one a row, with the full name, protocol, download speed and latency
+- "Everything else" and rule targets are picked on a page of their own, grouped into basic targets, policy groups and one node, searchable when there are many groups
+- The direct DNS is a choice of encrypted DNS, the system DNS or a custom server
+- A node whose address cannot be resolved shows "Lookup failed" instead of a timeout
+
+**Fixes**
+
+- Policy groups start with the fastest node of the last test and test once right after connecting; before, they waited for the next scheduled test
+- "Cannot resolve the node address" is only shown for the node in use; before, any policy group member that failed to resolve brought it up
+- The "Everything else" sheet jerked while scrolling when it had many choices
+
 ## What's new in 2.4.3
 
 **Fixes**

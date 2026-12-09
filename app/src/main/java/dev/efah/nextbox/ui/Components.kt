@@ -65,7 +65,8 @@ fun NbCard(
     val m = modifier
         .let { if (onClick != null) it.pressScale(press, 0.98f) else it }
         .clip(shape)
-        .background(color)
+        // see-through over a background picture (LocalCardAlpha), the default card colour only
+        .background(if (color == Nb.c.card) color.copy(alpha = color.alpha * LocalCardAlpha.current) else color)
         .let { if (onClick != null) it.clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick) else it }
     Surface(
         modifier = m,
