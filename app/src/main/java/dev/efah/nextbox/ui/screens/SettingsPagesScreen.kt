@@ -372,7 +372,7 @@ private fun ColumnScope.AdvancedPage() {
     }
     when (edit) {
         "remoteDns" -> TextDialog(T("远程 DNS"), s.remoteDns, T("例如 https://1.1.1.1/dns-query"), { edit = null }) { v -> edit = null; patch(true) { put("remoteDns", v) } }
-        "directDns" -> TextDialog(T("直连 DNS"), s.directDns, T("例如 223.5.5.5"), { edit = null }) { v -> edit = null; patch(true) { put("directDns", v) } }
+        "directDns" -> TextDialog(T("直连 DNS"), s.directDns, T("例如 https://223.5.5.5/dns-query、223.5.5.5 或 local（系统 DNS）"), { edit = null }) { v -> edit = null; patch(true) { put("directDns", v) } }
         "mixedPort" -> TextDialog(T("本地代理端口"), s.mixedPort.toString(), "1024 - 65535", { edit = null }, number = true) { v ->
             edit = null
             val port = v.toIntOrNull()

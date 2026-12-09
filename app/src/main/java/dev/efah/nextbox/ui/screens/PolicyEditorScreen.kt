@@ -144,8 +144,8 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             }
 
             Text(T("使用方式"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
-            val modes = listOf("auto", "speed", "select")
-            Segmented(listOf(T("延迟最低"), T("下载最快"), T("手动选择")), modes.indexOf(p.mode).coerceAtLeast(0), onSelect = {
+            val modes = listOf("auto", "speed", "fallback", "select")
+            Segmented(listOf(T("延迟最低"), T("下载最快"), T("按顺序"), T("手动选择")), modes.indexOf(p.mode).coerceAtLeast(0), onSelect = {
                 val m = modes[it]
                 // 下载最快 tests at 21:00 each day unless told otherwise
                 p = if (m == "speed" && p.mode != "speed" && p.schedule != "daily") p.copy(mode = m, schedule = "daily", times = p.times.ifEmpty { listOf("21:00") }) else p.copy(mode = m)
@@ -154,8 +154,11 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                 Text(T("在下面的列表里点一个节点。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             } else {
                 Text(
-                    if (p.mode == "speed") T("测下载速度，用下载最快的节点。测下载会用掉一些流量，建议每天测一两次。")
-                    else T("测延迟，用延迟最低的节点；当前节点不可用时立即换掉。"),
+                    when (p.mode) {
+                        "speed" -> T("测下载速度，用下载最快的节点。测下载会用掉一些流量，建议每天测一两次。")
+                        "fallback" -> T("用排在最前、可用的节点；前面的节点恢复后自动换回去（同 Clash 的 fallback）。")
+                        else -> T("测延迟，用延迟最低的节点；当前节点不可用时立即换掉。")
+                    },
                     style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
                 )
                 // when the group tests its members (Policy.schedule / interval / times, shared with Windows)

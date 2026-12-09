@@ -17,6 +17,7 @@ import (
 
 	"nextbox/internal/config"
 	"nextbox/internal/i18n"
+	"nextbox/internal/link"
 	"nextbox/internal/ruleset"
 	"nextbox/internal/store"
 
@@ -82,9 +83,17 @@ func directNodeServers(cfg map[string]any, profiles []store.Profile) {
 	}
 	var domains, cidrs []string
 	seen := map[string]bool{}
+	var servers []string
 	for _, p := range profiles {
-		host, _ := p.Outbound["server"].(string)
-		if host == "" || seen[host] {
+		// each hop of a node reached through another (Clash dialer-proxy)
+		for _, h := range link.Hops(p.Outbound) {
+			if host, _ := h["server"].(string); host != "" {
+				servers = append(servers, host)
+			}
+		}
+	}
+	for _, host := range servers {
+		if seen[host] {
 			continue
 		}
 		seen[host] = true

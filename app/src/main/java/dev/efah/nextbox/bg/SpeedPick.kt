@@ -45,7 +45,7 @@ object SpeedPick {
             Repo.testSpeed(cand, onEach = { id, v -> speed[id] = v })?.join()
             if (Box.status.value != Status.Started) return
         }
-        val pick = Nbcore.chooseMember(current, json(latency), json(speed))
+        val pick = Nbcore.choosePolicyMember(policy, current, json(latency), json(speed))
         val out = members[pick] ?: return
         if (pick == current) return
         val c = Libbox.newCommandClient(BoxRunner.QuietHandler(), CommandClientOptions())

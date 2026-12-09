@@ -252,7 +252,7 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
 fun SubscriptionDnsRow(groups: List<Group>) {
     var open by remember { mutableStateOf(false) }
     val subs = groups.filter { it.isSubscription }
-    val inUse = subs.count { it.dns?.isSet == true }
+    val inUse = subs.count { it.dns?.isSet == true || it.autoResolver.isNotEmpty() }
     NavRow(T("订阅专属 DNS"), T("按订阅里的配置，只用于它的节点"), if (inUse > 0) T("%d 个在用", inUse) else T("未使用")) { open = true }
     if (open) SubscriptionDnsSheet(subs) { open = false }
 }
@@ -279,12 +279,14 @@ private fun SubscriptionDnsSheet(subs: List<Group>, onDismiss: () -> Unit) {
         if (subs.isEmpty()) Text(T("还没有添加订阅"), style = NbType.body, color = c.muted, modifier = Modifier.padding(vertical = 12.dp))
         subs.forEachIndexed { i, g ->
             if (i > 0) HorizontalDivider(color = c.line, thickness = 0.5.dp)
-            val using = g.dns?.isSet == true
+            val auto = g.autoResolver
+            val using = g.dns?.isSet == true || auto.isNotEmpty()
             val offered = g.suggestedDns?.isSet == true
             val (state, lines) = when {
-                using -> (if (g.clash?.subDns == true || g.clash?.subRemote == true) T("使用订阅自带的 DNS") else T("手动设置")) to addrs(g.dns) +
+                auto.isNotEmpty() -> T("自动使用订阅自带的 DNS 解析节点") to listOf(T("节点域名 %s", auto))
+                using -> (if (g.clash?.subDns == true || g.clash?.subRemote == true) T("使用订阅自带的 DNS") else T("手动设置")) to addrs(g.dns!!) +
                     // the subscription's remote DNS is only taken when asked for
-                    listOfNotNull(g.suggestedDns?.remote?.takeIf { it.isNotEmpty() && g.dns.remote.isEmpty() }?.let { T("订阅提供的远程 %s 未使用", it) })
+                    listOfNotNull(g.suggestedDns?.remote?.takeIf { it.isNotEmpty() && g.dns!!.remote.isEmpty() }?.let { T("订阅提供的远程 %s 未使用", it) })
                 offered -> T("订阅提供了 DNS，未使用") to addrs(g.suggestedDns)
                 else -> T("订阅没有提供，使用全局 DNS") to emptyList()
             }
@@ -314,7 +316,7 @@ private fun SubscriptionDnsEditor(g: Group, onCancel: () -> Unit, onSave: (remot
     SheetHead(T("订阅专属 DNS：%s", g.displayName), T("只用于这个订阅的节点：连接它的节点时代替远程 DNS，并用来解析它的节点地址。手动设置后，更新订阅不会再覆盖。"))
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         NbLabeledField(T("专属远程 DNS"), remote, { remote = it }, placeholder = "https://1.1.1.1/dns-query", hint = T("留空用全局的远程 DNS"), mono = true)
-        NbLabeledField(T("节点域名解析 DNS"), resolver, { resolver = it }, placeholder = "223.5.5.5", hint = T("留空用直连 DNS"), mono = true)
+        NbLabeledField(T("节点域名解析 DNS"), resolver, { resolver = it }, placeholder = "https://223.5.5.5/dns-query", hint = T("留空用直连 DNS"), mono = true)
     }
     SheetButtons(T("取消"), onCancel, T("保存")) { onSave(remote.trim(), resolver.trim()) }
 }

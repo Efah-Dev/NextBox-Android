@@ -6,9 +6,10 @@ import java.util.Calendar
 // How a policy group picks its member, in words (cards, lists), as NextBox
 // for Windows (policies.ts policyMode / policyHow).
 
-/** 延迟最低, 下载最快 or 手动选择. */
+/** 延迟最低, 下载最快, 按顺序 or 手动选择. */
 fun policyMode(mode: String): String = when (mode) {
     "speed" -> T("下载最快")
+    "fallback" -> T("按顺序")
     "select" -> T("手动选择")
     else -> T("延迟最低")
 }

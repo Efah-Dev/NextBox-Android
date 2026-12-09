@@ -36,7 +36,7 @@ func StartAutoTest(t GroupTester) int32 {
 	defer autoMu.Unlock()
 	autoClock.Stop()
 	autoClock = autotest.Start(autoGroups, func(g autotest.Group, why autotest.Why) {
-		if !g.Speed {
+		if !g.Picked() {
 			t.TestGroup(g.Tag)
 			return
 		}
@@ -52,7 +52,8 @@ func StartAutoTest(t GroupTester) int32 {
 			members[strconv.FormatInt(id, 10)] = tag
 		}
 		b, _ := json.Marshal(members)
-		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, why == autotest.Network)
+		// a fallback group only needs the latency
+		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, why == autotest.Network || g.Fallback)
 	})
 	return int32(autoClock.Len())
 }
@@ -72,6 +73,24 @@ func SpeedCandidates(latency string, current int64, top int32) string {
 // none works), from the results (JSON: ID → ms, ID → bytes per second).
 func ChooseMember(current int64, latency, speed string) int64 {
 	return autotest.Choose(current, intMap[int](latency), intMap[int64](speed))
+}
+
+// ChoosePolicyMember is ChooseMember for the policy group policy: a fallback
+// group takes the first member, in their order, that works.
+func ChoosePolicyMember(policy, current int64, latency, speed string) int64 {
+	autoMu.Lock()
+	var order []int64
+	fallback := false
+	for _, g := range autoGroups {
+		if g.Policy == policy && g.Fallback {
+			fallback, order = true, g.Order
+		}
+	}
+	autoMu.Unlock()
+	if fallback {
+		return autotest.ChooseFirst(order, intMap[int](latency))
+	}
+	return ChooseMember(current, latency, speed)
 }
 
 func intMap[V int | int64](s string) map[int64]V {

@@ -41,8 +41,17 @@ data class Group(
     val dns: GroupDns? = null,
     /** The DNS the subscription names, as of its last update (offered in Settings → 高级 → DNS). */
     val suggestedDns: GroupDns? = null,
+    /** The user turned the suggested DNS off. */
+    val noSubDns: Boolean = false,
 ) {
     val isSubscription: Boolean get() = url.isNotEmpty()
+    /**
+     * Nothing set and not turned off: the server the subscription names
+     * resolves its node names by itself (store.Group.AutoResolver), as Clash
+     * clients do; "" otherwise.
+     */
+    val autoResolver: String get() =
+        if (dns?.isSet == true || noSubDns) "" else suggestedDns?.resolver?.ifEmpty { suggestedDns.remote }.orEmpty()
     val displayName: String get() = if (default) T("默认分组") else name
 }
 

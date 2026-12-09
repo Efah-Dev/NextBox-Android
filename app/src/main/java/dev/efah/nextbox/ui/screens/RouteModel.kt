@@ -37,7 +37,7 @@ object Route {
     fun sceneOn(s: Settings, id: String): Boolean = s.scenes.firstOrNull { it.id == id }?.enabled == true
 
     /** Kinds a rule set holds, in the order its editor lists them. */
-    val setKinds = listOf("suffix", "domain", "keyword", "regex", "geosite", "cidr", "geoip", "package", "url")
+    val setKinds = listOf("suffix", "domain", "keyword", "regex", "geosite", "cidr", "geoip", "package", "port", "network", "srcip", "url")
 
     fun kindLabel(kind: String): String = when (kind) {
         "url" -> T("规则集网址")
@@ -147,6 +147,7 @@ object Route {
         "keyword" to "keyword", "domain_keyword" to "keyword", "regex" to "regex", "regexp" to "regex", "geoip" to "geoip",
         "cidr" to "cidr", "ip" to "cidr", "ip_cidr" to "cidr", "process" to "process", "process_name" to "process",
         "package" to "package", "package_name" to "package", "app" to "package", "url" to "url",
+        "port" to "port", "dst_port" to "port", "network" to "network", "srcip" to "srcip", "source_ip_cidr" to "srcip", "src_ip" to "srcip",
     )
     private val ipLike = Regex("^(\\d{1,3}(\\.\\d{1,3}){3}|[0-9a-fA-F]*:[0-9a-fA-F:]+)(/\\d{1,3})?$")
 

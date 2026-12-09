@@ -514,6 +514,7 @@ object Repo {
     private fun urlOnly(p: Profile): Boolean =
         p.type in urlOnlyTypes ||
             (p.type == "naive" && p.outbound["quic"]?.toString() == "true") ||
+            p.outbound.containsKey("nextbox_via") || // reached through another node (Clash dialer-proxy): a chain
             ((p.outbound["transport"] as? JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content == "quic"
 
     /**

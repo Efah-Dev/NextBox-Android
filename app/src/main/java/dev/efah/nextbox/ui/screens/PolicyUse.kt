@@ -86,7 +86,7 @@ fun PolicyUseCard(
         used && now != 0L -> now
         p.mode == "select" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: p.nodes.firstOrNull()?.id ?: 0L
         // 下载最快: the member the last download test picked
-        p.mode == "speed" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: 0L
+        p.mode == "speed" || p.mode == "fallback" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: 0L
         else -> 0L
     }
     NbCard(

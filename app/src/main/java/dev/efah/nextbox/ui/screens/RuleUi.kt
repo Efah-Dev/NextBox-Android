@@ -40,6 +40,9 @@ object RuleUi {
         "geoip" -> T("IP 归属地")
         "package" -> T("应用")
         "process" -> T("电脑程序")
+        "port" -> T("端口")
+        "network" -> T("网络协议")
+        "srcip" -> T("来源 IP")
         else -> kind
     }
 
@@ -156,8 +159,9 @@ object RuleUi {
         val t = v.trim()
         return when (kind) {
             "suffix" -> t.lowercase().trimStart('.')
-            "domain", "keyword", "geosite", "geoip" -> t.lowercase()
-            "cidr" -> if (t.isEmpty() || '/' in t) t else if (':' in t) "$t/128" else "$t/32"
+            "domain", "keyword", "geosite", "geoip", "network" -> t.lowercase()
+            "cidr", "srcip" -> if (t.isEmpty() || '/' in t) t else if (':' in t) "$t/128" else "$t/32"
+            "port" -> t.replace(':', '-')
             else -> t
         }
     }
@@ -180,7 +184,13 @@ object RuleUi {
         for (raw in parts.map { it.trim() }.filter { it.isNotEmpty() }) {
             val v = normalize(kind, if (kind == "suffix" || kind == "domain") hostOf(raw) else raw)
             val valid = when (kind) {
-                "cidr" -> ipv4.matchEntire(v)?.groupValues?.let { g -> (1..4).all { g[it].toInt() <= 255 } && (g[6].isEmpty() || g[6].toInt() <= 32) }
+                "port" -> Regex("^(\\d{1,5})(-(\\d{1,5}))?$").matchEntire(v)?.groupValues?.let { g ->
+                    val a = g[1].toInt()
+                    val b = g[3].ifEmpty { g[1] }.toInt()
+                    a in 1..65535 && b in a..65535
+                } ?: false
+                "network" -> v == "tcp" || v == "udp"
+                "cidr", "srcip" -> ipv4.matchEntire(v)?.groupValues?.let { g -> (1..4).all { g[it].toInt() <= 255 } && (g[6].isEmpty() || g[6].toInt() <= 32) }
                     ?: ipv6.matchEntire(v)?.groupValues?.let { g -> g[2].isEmpty() || g[2].toInt() <= 128 } ?: false
                 "suffix", "domain" -> siteName.matches(v)
                 "geosite" -> geositeName.matches(v)

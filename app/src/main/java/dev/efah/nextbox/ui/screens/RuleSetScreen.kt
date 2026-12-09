@@ -210,6 +210,9 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
                                     "regex" -> "^ads?\\."
                                     "geosite" -> "netflix"
                                     "cidr" -> "1.2.3.4 / 1.2.3.0/24"
+                                    "port" -> "443 / 8000-9000"
+                                    "network" -> "tcp / udp"
+                                    "srcip" -> "192.168.1.0/24"
                                     else -> "https://example.com/rules.srs"
                                 },
                                 parse = { RuleUi.parseValues(kind, it) }, onBad = ::bad,

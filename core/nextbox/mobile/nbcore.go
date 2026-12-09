@@ -334,6 +334,8 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 	if res.Clash != nil {
 		g.SuggestedDNS = res.Clash.SubDNS
 	}
+	// the addresses its hosts give its own nodes, always used for them
+	g.NodeHosts = res.NodeHosts()
 	if err := s.UpdateGroup(g); err != nil {
 		return "", err
 	}
