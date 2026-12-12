@@ -126,7 +126,7 @@ private fun ColumnScope.AutoSelectPage() {
     val timeout by Prefs.autoSelectTimeout.collectAsState()
     val watch by Prefs.autoSelectWatch.collectAsState()
     var dialog by remember { mutableStateOf(false) }
-    NbCard(padding = PaddingValues(0.dp)) {
+    dev.efah.nextbox.ui.Panel {
         SwitchRow(T("自动选择节点"), T("节点失效时自动切换"), on, { Prefs.setAutoSelect(it) }, info = T("连接时若当前节点不可用，从下方范围内测出最快的可用节点并切换。默认关闭。"))
         RowDivider()
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -182,7 +182,7 @@ private fun ColumnScope.TestPage() {
     val s = state.settings
     val patch = patcher(reloadDefault = false)
     var edit by remember { mutableStateOf<String?>(null) }
-    NbCard(padding = PaddingValues(0.dp)) {
+    dev.efah.nextbox.ui.Panel {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Segmented(listOf(T("TCP 测试"), T("URL 测试")), if (s.testMode == "url") 1 else 0, onSelect = { i ->
                 patch(false) { put("testMode", if (i == 1) "url" else "tcp") }
@@ -208,7 +208,7 @@ private fun ColumnScope.TestPage() {
     }
     // the download speed test (节点页顶栏的下载按钮), the same settings as NextBox for Windows
     Text(T("下载测速"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
-    NbCard(padding = PaddingValues(0.dp)) {
+    dev.efah.nextbox.ui.Panel {
         NavRow(T("每个节点最多"), T("到时间就换下一个节点"), T("%d 秒", s.speedTestSeconds.takeIf { it > 0 } ?: 10)) { edit = "speedSecs" }
         RowDivider()
         NavRow(T("每个节点最多下载"), T("下够就换下一个节点，也是每个节点最多消耗的流量"), "${s.speedTestMb.takeIf { it > 0 } ?: 50} MB") { edit = "speedMb" }
@@ -310,7 +310,7 @@ private fun ColumnScope.NotifyPage() {
     val style by Prefs.notifyStyle.collectAsState()
     var edit by remember { mutableStateOf(false) }
     var pickStyle by remember { mutableStateOf(false) }
-    NbCard(padding = PaddingValues(0.dp)) {
+    dev.efah.nextbox.ui.Panel {
         NavRow(
             T("通知样式"), T("部分手机会把常驻通知折叠起来，看不到网速时换一种试试"),
             if (style == Prefs.NOTIFY_CARD) T("双行卡片") else T("标准"),
@@ -464,10 +464,10 @@ private fun ColumnScope.AboutPage() {
             kind = if (newRelease != null) BtnKind.Primary else BtnKind.Secondary,
         )
     }
-    NbCard(padding = PaddingValues(0.dp)) {
+    dev.efah.nextbox.ui.Panel {
         SwitchRow(T("自动检查更新"), T("打开 App 时检查，有新版本会询问是否下载"), autoUpdate, { Prefs.setAutoUpdate(it) })
     }
-    NbCard(padding = PaddingValues(0.dp)) {
+    dev.efah.nextbox.ui.Panel {
         NavRow("GitHub", "github.com/" + Updater.REPO) { open(Updater.GITHUB) }
         RowDivider()
         NavRow(T("官网"), "nextbox.efah.dev") { open(Updater.WEBSITE) }
@@ -478,7 +478,7 @@ private fun ColumnScope.AboutPage() {
     }
     Column {
         Text(T("开源许可与致谢"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        NbCard(padding = PaddingValues(0.dp)) {
+        dev.efah.nextbox.ui.Panel {
             val credits = listOf(
                 Triple("sing-box", "GPL-3.0", "https://github.com/SagerNet/sing-box"),
                 Triple("Jetpack Compose", "Apache-2.0", "https://developer.android.com/jetpack/compose"),

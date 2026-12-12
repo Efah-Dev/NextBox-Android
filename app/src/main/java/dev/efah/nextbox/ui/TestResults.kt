@@ -26,14 +26,15 @@ import dev.efah.nextbox.ui.theme.Nb
  * the live speed or 等待中 (download).
  */
 @Composable
-fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifier) {
+fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifier, align: Alignment.Horizontal = Alignment.End) {
     val c = Nb.c
     // read here, not by the page: only this small part follows the live figures
     val run = Repo.speedRun.collectAsState().value
     val speedLive = run != null && run.current == p.id
     val speedWaiting = run != null && p.id in run.waiting
     val hasSpeed = p.speedAt != 0L || speedLive || speedWaiting
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    // the figures line up on their right edge, latency above speed
+    Column(modifier, horizontalAlignment = align) {
         if (latencyTesting) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.accent)
         } else {

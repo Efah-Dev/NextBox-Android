@@ -247,6 +247,8 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                                     else -> T(Repo.adSources.firstOrNull { it.id == s.adBlockSource }?.name ?: s.adBlockSource)
                                 },
                                 exit = T("屏蔽"), exitTarget = "block",
+                                option = if (s.adBlockSource.isEmpty()) T("内置规则") else T(Repo.adSources.firstOrNull { it.id == s.adBlockSource }?.name ?: s.adBlockSource),
+                                onOption = { adsSheet = true },
                                 checked = s.blockAds,
                                 onToggle = { v -> scope.launch { Repo.updateSettings(buildJsonObject { put("blockAds", v) }) } },
                                 onClick = { adsSheet = true },
@@ -262,6 +264,10 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                                         else -> Route.sceneDesc(id) + " · " + ResolveDns.label(s.bypassResolve)
                                     },
                                     exit = exitLabel(target), exitTarget = target,
+                                    // bypassing mainland China always goes direct; its choice is how names resolve
+                                    onTarget = if (id == "cn") null else ({ t -> scope.launch { Repo.saveRules(s.rules, s.scenes.map { if (it.id == id) it.copy(target = t) else it }) } }),
+                                    option = if (id == "cn") ResolveDns.short(s.bypassResolve) else null,
+                                    onOption = if (id == "cn") ({ sceneSheet = id }) else null,
                                     checked = Route.sceneOn(s, id),
                                     onToggle = { v -> scope.launch { Repo.saveRules(s.rules, s.scenes.map { if (it.id == id) it.copy(enabled = v) else it }) } },
                                     onClick = { sceneSheet = id },
@@ -277,6 +283,9 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                                     else -> Route.summary(r, appLabel)
                                 },
                                 exit = exitLabel(target), exitTarget = target,
+                                onTarget = { t -> save(rules.toMutableList().also { it[i] = r.copy(target = t) }) },
+                                option = if (r.isSet) T("%d 项", r.items.size) else null,
+                                onOption = if (r.isSet) ({ onEditSet(i) }) else null,
                                 checked = !r.disabled,
                                 onToggle = if (r.kind == "process") null else ({ v -> save(rules.toMutableList().also { it[i] = r.copy(disabled = !v) }) }),
                                 onClick = { if (r.isSet) onEditSet(i) else editing = i },
@@ -544,6 +553,11 @@ fun StepCard(
     highlight: Boolean = false,
     /** Every detail (two lines, the exit below, the switch) instead of one line; the switch is then in the step's sheet. */
     detailed: Boolean = true,
+    /** 详细: the exit at the bottom left opens a row of targets (直连 / 代理 / 屏蔽, and [onClick] for the rest). */
+    onTarget: ((String) -> Unit)? = null,
+    /** 详细: a small choice of the step at the bottom right (its list, its resolving). */
+    option: String? = null,
+    onOption: (() -> Unit)? = null,
     /** On the card only (see dragRow): the dot and the line stay in place. */
     cardModifier: Modifier = Modifier,
 ) {
@@ -589,7 +603,30 @@ fun StepCard(
                     sub, style = NbType.small.copy(fontSize = 12.sp, lineHeight = 17.sp), color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(end = 6.dp),
                 )
-                ExitPill(exit, active || highlight, bg, fg, onExitClick, Modifier.padding(top = 8.dp))
+                // the exit on the left (opening the targets), the step's own choice on the right
+                var choosing by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ExitPill(
+                        exit, active || highlight, bg, fg,
+                        onExitClick ?: onTarget?.let { { choosing = !choosing } },
+                        Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (option != null) OptionChip(option, onOption)
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    choosing && onTarget != null,
+                    enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal(),
+                ) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("direct" to T("直连"), "proxy" to T("代理"), "block" to T("屏蔽")).forEach { (t, label) ->
+                            TargetQuick(label, t == exitTarget) { choosing = false; onTarget?.invoke(t) }
+                        }
+                        if (onClick != null) TargetQuick(T("单个节点 / 分组…"), exitTarget.startsWith("node:") || exitTarget.startsWith("policy:")) { choosing = false; onClick() }
+                    }
+                }
             } else {
                 // one line: what it is (and what it matches) on the left, where it goes on the right
                 Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -602,6 +639,33 @@ fun StepCard(
             }
             } }
         }
+    }
+}
+
+/** One of the targets offered under a step (详细). */
+@Composable
+private fun TargetQuick(label: String, on: Boolean, onClick: () -> Unit) {
+    val c = Nb.c
+    Text(
+        label, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) c.accentInk else c.text,
+        modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (on) c.accentSoft else c.text.copy(alpha = 0.05f))
+            .border(1.dp, if (on) c.accent.copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 6.dp),
+    )
+}
+
+/** A step's own small choice at the bottom right of its card (详细). */
+@Composable
+private fun OptionChip(label: String, onClick: (() -> Unit)?) {
+    val c = Nb.c
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, c.line, RoundedCornerShape(8.dp))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(start = 8.dp, end = if (onClick != null) 4.dp else 8.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 11.5.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+        if (onClick != null) Icon(NbIcons.ChevronDown, null, tint = c.muted, modifier = Modifier.padding(start = 2.dp).size(14.dp))
     }
 }
 
@@ -787,7 +851,7 @@ fun TargetChips(selected: String, policies: List<PolicyView>, withBlock: Boolean
                 selected.startsWith("node:") -> T("节点 · %s", RuleUi.targetLabel(selected, policies))
                 selected.startsWith("policy:") -> T("分组代理 · %s", RuleUi.targetLabel(selected, policies))
                 policies.isEmpty() -> T("指定节点…")
-                else -> T("分组代理 / 节点…")
+                else -> T("单个节点 / 分组…")
             }
             Box(
                 Modifier.height(38.dp).clip(RoundedCornerShape(19.dp))

@@ -207,6 +207,10 @@ func adaptForAndroid(cfg map[string]any, s store.Settings, opt androidOptions) {
 			// handshake on recent Android builds; the user space gVisor stack
 			// works everywhere.
 			m["stack"] = "gvisor"
+			// UDP answers from another address than the one asked (voice calls:
+			// WeChat and QQ answer from other relays) are taken, not dropped:
+			// without it the other side of a call could not be heard
+			m["endpoint_independent_nat"] = true
 			excludeLAN(m, s.EnableIPv6)
 		}
 		cfg["inbounds"] = kept

@@ -50,7 +50,7 @@ import kotlinx.serialization.json.put
  */
 object ResolveDns {
     val values = listOf("smart", "remote", "direct")
-    fun labels() = listOf(T("智能解析"), T("接管 DNS 解析"), T("直连 DNS 解析"))
+    fun labels() = listOf(T("智能解析"), T("接管 DNS"), T("直连 DNS"))
     fun label(value: String) = labels()[values.indexOf(value).coerceAtLeast(0)]
     /** For the tag on the home page. */
     fun short(value: String) = when (value) {

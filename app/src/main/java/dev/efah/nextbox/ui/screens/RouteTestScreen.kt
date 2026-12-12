@@ -81,6 +81,7 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
     var result by remember { mutableStateOf<RouteMatch?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pickApp by remember { mutableStateOf(false) }
+    var recent by remember { mutableStateOf(dev.efah.nextbox.data.Prefs.recentTests()) }
     var adding by remember { mutableStateOf<RuleDraft?>(null) }
     val apps by produceState<List<AppItem>>(emptyList()) { value = InstalledApps.load(ctx) }
     val appLabel = apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
@@ -99,6 +100,12 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
         }
         delay(250)
         Repo.testRoute(input, pkg).onSuccess { result = it; error = null }.onFailure { result = null; error = it.message }
+        // kept once the typing has settled
+        delay(1500)
+        if (error == null) {
+            dev.efah.nextbox.data.Prefs.addRecentTest(input)
+            recent = dev.efah.nextbox.data.Prefs.recentTests()
+        }
     }
 
     GlassScreen(header = {
@@ -134,12 +141,38 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                 .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = LocalBottomInset.current + 24.dp),
         ) {
             val r = result
-            if (r == null) {
-                Text(
-                    error ?: T("输入一个网址（比如 chatgpt.com）或 IP，看看它会在哪一步被接住、从哪里出去。也可以选上发起连接的应用。"),
-                    style = NbType.small, color = if (error != null) c.bad else c.muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
+            // something to try with one tap: common sites, then the last ones tried
+            @Composable
+            fun TryChips(title: String, list: List<String>) {
+                if (list.isEmpty()) return
+                Text(title, style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 6.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    list.forEach { h ->
+                        Text(
+                            h, style = NbType.small.copy(fontSize = 13.sp), color = if (h == input) c.accentInk else c.text,
+                            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (h == input) c.accentSoft else c.text.copy(alpha = 0.05f))
+                                .clickable { input = h }.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
             }
+            if (r == null) {
+                NbCard(padding = PaddingValues(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                            Icon(NbIcons.Route, null, tint = c.accentInk, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            error ?: T("输入网址或 IP，看它在第几步被接住、从哪里出去。也可以选上发起连接的应用。"),
+                            style = NbType.small, color = if (error != null) c.bad else c.muted, modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            TryChips(T("常用"), listOf("google.com", "chatgpt.com", "youtube.com", "bilibili.com", "8.8.8.8"))
+            TryChips(T("最近"), recent)
+            Spacer(Modifier.height(12.dp))
             // the route as the rules page shows it: LAN, the steps in order, everything else
             // (the scenes the phone does not show are left out; index is the rule's place in Settings.rules)
             data class Step(val title: String, val on: Boolean, val index: Int)

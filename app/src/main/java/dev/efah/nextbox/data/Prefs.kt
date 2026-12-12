@@ -74,6 +74,14 @@ object Prefs {
         if (q.isNullOrBlank()) all.remove(group.toString()) else all[group.toString()] = kotlinx.serialization.json.JsonPrimitive(q)
         sp.edit().putString("node_queries", kotlinx.serialization.json.JsonObject(all).toString()).apply()
     }
+    /** The last few addresses tried in 试一试, newest first. */
+    fun recentTests(): List<String> = sp.getString("route_tests", "").orEmpty().split("\n").filter { it.isNotBlank() }
+    fun addRecentTest(host: String) {
+        val h = host.trim()
+        if (h.isEmpty()) return
+        sp.edit().putString("route_tests", (listOf(h) + recentTests().filter { it != h }).take(5).joinToString("\n")).apply()
+    }
+
     var nodesOnPolicies: Boolean
         get() = sp.getBoolean("nodes_on_policies", false)
         set(v) { sp.edit().putBoolean("nodes_on_policies", v).apply() }

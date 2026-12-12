@@ -124,6 +124,7 @@ fun NodesScreen(
     onImportClipboard: () -> Unit,
     onScan: () -> Unit,
     onNewChain: (exit: Long) -> Unit,
+    onEditPolicy: (Long) -> Unit = {},
 ) {
     val c = Nb.c
     val toast = LocalToast.current
@@ -244,7 +245,9 @@ fun NodesScreen(
     val shown = remember(searchFrom, query, search) {
         if (query == null) searchFrom else searchNodes(searchFrom, query.orEmpty(), search) { serverOf(it) }
     }
-    androidx.activity.compose.BackHandler(enabled = query != null) {
+    // picking nodes: back leaves picking first, not the page
+    androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
+    androidx.activity.compose.BackHandler(enabled = query != null && picked == null) {
         query = null
         Prefs.setNodeQuery(state.currentGroupId, null)
         search = SearchFilter()
@@ -590,7 +593,8 @@ fun NodesScreen(
                     PolicyUseCard(
                         p, used, if (used) runningNode else 0L,
                         picking = policySel.active, picked = policySel.has(p.id),
-                        onLongPress = { if (!policySel.active) policySel.start(p.id) },
+                        // a long press opens the group's settings; 多选 is in the ⋮ menu
+                        onLongPress = { if (!policySel.active) onEditPolicy(p.id) },
                         onUse = {
                             if (policySel.active) policySel.toggle(p.id) else scope.launch {
                                 Repo.usePolicy(if (used) 0L else p.id)
@@ -799,7 +803,6 @@ fun NodesScreen(
                     }.onFailure { toast.error(it.message ?: T("生成失败")) }
                 }
             }
-            Spacer(Modifier.height(6.dp))
             SheetItem(NbIcons.Folder, T("新建分组")) { sheet = false; dialog = "group" }
         }
     }
@@ -919,6 +922,7 @@ fun NodesScreen(
             scope.launch { Repo.sortGroup(key, dir).onFailure { toast.error(it.message ?: T("保存失败")) } }
         }
         "duplicates" -> DuplicatesSheet(onDismiss = { dialog = null })
+        "dead" -> dialogGroup?.let { g -> DeadNodesDialog(g) { dialog = null } }
         "delete-group" -> if (dg != null) {
             NbAlertDialog(
                 onDismissRequest = { dialog = null },
@@ -957,13 +961,12 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
     fun act(a: String) { close(); onAction(a) }
     if (g.isSubscription) NbMenuItem(T("更新订阅"), NbIcons.Refresh, { act("update") })
     NbMenuItem(if (g.isSubscription) T("编辑订阅") else T("编辑分组"), NbIcons.Edit, { act("edit-group") })
-    NbMenuItem(T("测延迟"), NbIcons.Bolt, { act("test") })
-    NbMenuItem(T("测下载速度"), NbIcons.Download, { act("speed") })
     NbMenuItem(T("检测解锁"), NbIcons.Tv, { act("unlock") }, sub = T("Netflix、ChatGPT 等能不能用"))
     if (g.isSubscription) NbMenuItem(T("订阅二维码"), NbIcons.Qr, { act("qr-sub") })
     // only for a Clash subscription (asked about its other parts once)
     if (g.isSubscription && g.clash != null) NbMenuItem(T("订阅附带的分组和规则"), NbIcons.Layers, { act("clash") }, sub = T("机场的分组、规则、DNS"))
     NbMenuDivider()
+    NbMenuItem(T("删除失效节点"), NbIcons.Trash, { act("dead") }, danger = true, sub = T("最近一次测试失败的节点"))
     NbMenuItem(T("删除分组"), NbIcons.Trash, { act("delete-group") }, danger = true)
 }
 
@@ -1039,9 +1042,15 @@ private fun NodeRow(
     ) {
         // multi-select: the tick box slides in on the left
         dev.efah.nextbox.ui.SelectTick(picked != null, picked == true)
+        // the flag in a column of its own: the name and the line below it start
+        // at the same place, whatever the width of the flag
+        val (flag, bare) = dev.efah.nextbox.ui.splitFlag(p.label)
+        Box(Modifier.width(26.dp).align(Alignment.Top).padding(top = 1.dp), contentAlignment = Alignment.CenterStart) {
+            if (flag.isNotEmpty()) dev.efah.nextbox.ui.FlagText(flag, fontSize = 15.sp)
+        }
         Column(Modifier.weight(1f)) {
             dev.efah.nextbox.ui.FlagText(
-                p.label, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                bare, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight,
             )
             if (groupName != null) Text(groupName, style = NbType.small.copy(fontSize = 11.sp), color = c.accentInk, maxLines = 1)
@@ -1068,7 +1077,7 @@ private fun NodeRow(
             }
         }
         // the node in use shows by its colours (no mark taking room on the right)
-        if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 52.dp))
+        if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 64.dp))
     }
 }
 
@@ -1092,7 +1101,7 @@ private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(50.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),

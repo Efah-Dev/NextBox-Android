@@ -140,7 +140,8 @@ fun ThemeSheet(pick: ThemePick, onDismiss: () -> Unit, onChange: (ThemePick) -> 
         })
         Text(if (pick.duo) T("主题双色") else T("主题色"), style = NbType.section, color = c.muted, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
         if (pick.duo) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            // the swatches in the middle of the page, whatever its width
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 accentPairs.forEach { (a, b) ->
                     PairSwatch(a, b, !duoCustom && a.equals(pick.accent, ignoreCase = true) && b.equals(pick.accent2, ignoreCase = true)) {
                         editing = null
@@ -164,7 +165,8 @@ fun ThemeSheet(pick: ThemePick, onDismiss: () -> Unit, onChange: (ThemePick) -> 
                 }
             }
         } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            // the swatches in the middle of the page, whatever its width
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 accentPresets.forEach { Swatch(it, it.equals(accent, ignoreCase = true) && !custom) { choose(it) } }
                 if (recent.isNotEmpty()) {
                     Box(Modifier.width(1.dp).height(22.dp).background(c.line))

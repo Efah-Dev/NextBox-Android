@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/sing--box-1.14.8-5B6678" alt="sing-box">
+  <img src="https://img.shields.io/badge/sing--box-1.14.9-5B6678" alt="sing-box">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -35,23 +35,33 @@ the same rules route the same way on your phone and your PC, and encrypted backu
 **New**
 
 - A node can be fixed in a policy group: automatic groups let you pick a member; tests go on but the group no longer switches by itself. "Back to automatic", or two failed tests of the fixed node in a row, lets the group pick again
-- LAN sharing: Settings → Backup and restore can share to a computer (it enters the pairing code) or scan to receive from a computer or another phone; the node page's scanner recognises share codes too
+- LAN sharing: Settings → Backup and restore shares to a computer or receives from one (the computer enters the code the phone shows), or scans to receive from another phone; the node page's scanner recognises share codes too
 - WebDAV backups: back up now, restore from the server, or back up automatically after changes or daily; backups can be encrypted and work on phone and computer alike
-- Daily local backup: one is saved the first time NextBox runs each day, the last 7 are kept and can be restored
+- Daily local backup: one is saved the first time NextBox runs each day; the last 7 are kept and can be restored or deleted
+- "Delete dead nodes" in the subscription menu: shows which go first, and can keep them out of later updates
 - A choice of notification style: standard (the speed shows even folded) or the two-line card
+- Common services show their icons
 - The node page keeps each group's search and opens the group or policy groups seen last
 
 **Improvements**
 
-- sing-box core updated to 1.14.8
-- The settings page uses grouped panels, without hairlines between entries
+- sing-box core updated to 1.14.9
+- The settings page and every page under it use grouped panels, without hairlines; coming back from a page keeps the place
+- "Detailed" route cards: the target at the bottom left changes in place, the step's own choice sits at the bottom right (ad list, resolving)
+- The route tester offers common sites and the recent ones, one tap each
+- A long press on a policy group card opens its settings; multi-select is in the top-right menu
+- Node cards are aligned: the flag in a column of its own, latency and speed right-aligned
+- The theme swatches are centred; the add menu's spacing is even
 - Node regions cover every country and region (the EU, Estonia and more), and lower-case codes are recognised; the EU flag is drawn when the system lacks it
 - Telegram rules also match Telegram's own IP ranges
 - mieru nodes say on import that the core does not support them
 
 **Fixes**
 
+- WeChat and QQ calls could not hear the other side with the VPN on: UDP answers from other addresses are now taken
 - The core did not start when a DNS server such as the direct DNS was written as a name; its address now comes from a DNS override, else a built-in bootstrap DNS
+- A long press on a card showed a grey square around the rounded card
+- Going back while picking left the page; it now leaves picking first
 - "No blur" could not be chosen for the background picture
 
 ## What's new in 2.4.4
@@ -248,7 +258,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-sing-box is the official module `github.com/sagernet/sing-box v1.14.8`, unchanged, built with the tags `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`.
+sing-box is the official module `github.com/sagernet/sing-box v1.14.9`, unchanged, built with the tags `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`.
 
 <details>
 <summary>Layout</summary>

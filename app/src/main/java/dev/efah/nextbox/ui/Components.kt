@@ -58,16 +58,26 @@ fun NbCard(
     radius: Dp = 20.dp,
     color: Color = Nb.c.card,
     border: Color = Nb.c.cardBorder,
+    /** A long press, drawn like the tap: inside the card's rounded corners. */
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val tappable = onClick != null || onLongClick != null
     val m = modifier
-        .let { if (onClick != null) it.pressScale(press, 0.98f) else it }
+        .let { if (tappable) it.pressScale(press, 0.98f) else it }
         .clip(shape)
         // see-through over a background picture (LocalCardAlpha), the default card colour only
         .background(if (color == Nb.c.card) color.copy(alpha = color.alpha * LocalCardAlpha.current) else color)
-        .let { if (onClick != null) it.clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick) else it }
+        // after the clip: the press shows only inside the rounded card, never as a square around it
+        .let {
+            when {
+                onLongClick != null -> it.combinedClickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick ?: {}, onLongClick = onLongClick)
+                onClick != null -> it.clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
+                else -> it
+            }
+        }
     Surface(
         modifier = m,
         shape = shape,
@@ -192,15 +202,46 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 
 /** A settings group: title plus a card of rows separated by hairlines. */
 @Composable
-fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle(title)
-        NbCard(padding = PaddingValues(0.dp)) { content() }
+fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) = Panel(title, content = content)
+
+/** Rows inside a [Panel] are tiles of their own (no hairlines between them). */
+val LocalTiles = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * A panel of settings (2.5.0): a head tinted with the group's colour and its
+ * title, the rows as tiles inside. The settings page and every page under it
+ * use it.
+ */
+@Composable
+fun Panel(title: String? = null, tint: Color = Nb.c.accent, content: @Composable ColumnScope.() -> Unit) {
+    NbCard(padding = PaddingValues(0.dp), border = tint.copy(alpha = 0.24f)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to tint.copy(alpha = if (title != null) 0.16f else 0.08f), 1f to Color.Transparent, endY = 150f))
+                .padding(6.dp),
+        ) {
+            if (title != null) {
+                Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.Box(Modifier.size(16.dp).clip(RoundedCornerShape(5.dp)).background(tint))
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, style = NbType.body.copy(fontWeight = FontWeight.Black, fontSize = 14.sp), color = Nb.c.text)
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(LocalTiles provides true) { content() }
+        }
     }
 }
 
+/** A row as a tile inside a [Panel], plain elsewhere. */
 @Composable
-fun RowDivider() = HorizontalDivider(color = Nb.c.line, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
+fun Modifier.tile(): Modifier = if (LocalTiles.current) this.clip(RoundedCornerShape(13.dp)).background(Nb.c.text.copy(alpha = 0.045f)) else this
+
+@Composable
+fun RowDivider() {
+    if (LocalTiles.current) Spacer(Modifier.height(5.dp))
+    else HorizontalDivider(color = Nb.c.line, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
+}
 
 @Composable
 fun SwitchRow(label: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true, info: String? = null) {
@@ -209,8 +250,9 @@ fun SwitchRow(label: String, sub: String?, checked: Boolean, onChange: (Boolean)
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
+            .tile()
             .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = if (LocalTiles.current) 12.dp else 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -239,9 +281,10 @@ fun NavRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
+            .tile()
             .background(if (picked) c.accentSoft else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = if (LocalTiles.current) 12.dp else 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SelectTick(picking, picked)

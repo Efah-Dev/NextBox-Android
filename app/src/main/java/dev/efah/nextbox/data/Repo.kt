@@ -498,6 +498,19 @@ object Repo {
         call { Nbcore.deleteDuplicates() }
     }
 
+    @kotlinx.serialization.Serializable
+    data class DeadInfo(val count: Int = 0, val names: List<String> = emptyList(), val untested: Int = 0)
+
+    /** What deleting a group's dead nodes (last test failed) would remove. */
+    suspend fun deadNodes(groupId: Long): DeadInfo = withContext(Dispatchers.IO) {
+        runCatching { NbJson.decodeFromString<DeadInfo>(Nbcore.deadNodes(groupId)) }.getOrDefault(DeadInfo())
+    }
+
+    /** Deletes them; exclude keeps them out of later updates of the subscription. */
+    suspend fun deleteDeadNodes(groupId: Long, exclude: Boolean): Result<Int> = reloadIfConfigChanges {
+        call { Nbcore.deleteDeadNodes(groupId, exclude) }
+    }
+
     /** Sorts the current group by "latency", "name" or "region". */
     /** Sorts the current group by a key in a direction ("" = the normal order), remembered on the group. */
     suspend fun sortGroup(by: String, dir: String) = call { Nbcore.sortGroup(_state.value.currentGroupId, by, dir) }

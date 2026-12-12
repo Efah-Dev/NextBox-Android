@@ -228,6 +228,8 @@ fun ServicePicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss
                                     .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                dev.efah.nextbox.ui.ServiceIcon(s.id, T(s.label), 26.dp)
+                                Spacer(Modifier.size(10.dp))
                                 Text(
                                     T(s.label), style = NbType.body.copy(fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
                                     color = if (on) c.accentInk else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 8.dp),

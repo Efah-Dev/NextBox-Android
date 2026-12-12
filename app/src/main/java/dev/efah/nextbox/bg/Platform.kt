@@ -123,6 +123,9 @@ interface Platform : PlatformInterface {
 
     override fun underNetworkExtension(): Boolean = false
 
+    // sing-box 1.14.9: App Store builds (iOS) reject some TUN options; not this app
+    override fun underAppStore(): Boolean = false
+
     override fun includeAllNetworks(): Boolean = false
 
     override fun clearDNSCache() {}

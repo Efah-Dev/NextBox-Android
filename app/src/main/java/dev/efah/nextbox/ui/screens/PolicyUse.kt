@@ -100,7 +100,8 @@ fun PolicyUseCard(
     }
     NbCard(
         // a long press starts multi-select (多选); while picking, a tap ticks
-        modifier = Modifier.combinedClickable(onClick = onUse, onLongClick = onLongPress),
+        onClick = onUse,
+        onLongClick = onLongPress,
         padding = PaddingValues(14.dp),
         color = if (picked) c.accentSoft else c.card,
         border = if (used && !picking) c.accent.copy(alpha = 0.6f) else c.cardBorder,

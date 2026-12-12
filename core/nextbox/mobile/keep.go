@@ -287,10 +287,23 @@ type shareView struct {
 	Expires int64    `json:"expires"`
 }
 
+// addrsOf splits the LAN addresses the app found (comma separated): Go
+// cannot list the interfaces on Android 10 and later.
+func addrsOf(s string) []string {
+	var out []string
+	for _, a := range strings.Split(s, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // StartShare shares this phone's configuration for five minutes: all of it
 // or only the subscriptions and nodes. The code alone opens it (a computer
-// types it); the QR code holds it too, for another phone. JSON shareView.
-func StartShare(all bool, android, device string) (string, error) {
+// types it); the QR code holds it too, for another phone. addrs are the
+// phone's LAN addresses (comma separated). JSON shareView.
+func StartShare(all bool, android, device, addrs string) (string, error) {
 	s, err := current()
 	if err != nil {
 		return "", err
@@ -317,7 +330,7 @@ func StartShare(all bool, android, device string) (string, error) {
 		}
 	}
 	StopShare()
-	sh, err := lanshare.Start([]byte(doc), sum, device, backupPlatform, false)
+	sh, err := lanshare.StartWith([]byte(doc), sum, device, backupPlatform, false, addrsOf(addrs))
 	if err != nil {
 		return "", err
 	}
@@ -325,6 +338,31 @@ func StartShare(all bool, android, device string) (string, error) {
 	share = sh
 	shareMu.Unlock()
 	return marshal(shareView{Code: sh.Code, URI: sh.URI(), Addrs: sh.Addrs, Port: sh.Port, Expires: sh.Expires.Unix()})
+}
+
+// StartReceive waits for a computer to send its configuration (局域网分享,
+// the computer connects out): JSON shareView with the code to type there.
+func StartReceive(device, addrs string) (string, error) {
+	StopShare()
+	sh, err := lanshare.Receive(device, backupPlatform, addrsOf(addrs))
+	if err != nil {
+		return "", err
+	}
+	shareMu.Lock()
+	share = sh
+	shareMu.Unlock()
+	return marshal(shareView{Code: sh.Code, URI: sh.URI(), Addrs: sh.Addrs, Port: sh.Port, Expires: sh.Expires.Unix()})
+}
+
+// TakeReceived is the backup document a computer sent ("" before).
+func TakeReceived() string {
+	shareMu.Lock()
+	sh := share
+	shareMu.Unlock()
+	if sh == nil {
+		return ""
+	}
+	return string(sh.Received())
 }
 
 // ShareStatus is the open share's state (lanshare.Waiting, Done, …; "" for
@@ -361,13 +399,13 @@ func IsShareCode(text string) bool {
 // InspectShare asks the share a scanned QR code points to what it holds
 // (JSON lanshare.Meta).
 func InspectShare(text string) (string, error) {
-	host, _, _, ok := lanshare.ParseURI(text)
+	hosts, _, _, ok := lanshare.ParseURIHosts(text)
 	if !ok {
-		host = strings.TrimSpace(text)
+		hosts = []string{strings.TrimSpace(text)}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	m, err := lanshare.Inspect(ctx, host)
+	m, err := lanshare.Reach(ctx, hosts)
 	if err != nil {
 		return "", err
 	}
@@ -378,15 +416,63 @@ func InspectShare(text string) (string, error) {
 // it) or an address with code typed. It returns the backup document for
 // InspectBackup and ImportBackup.
 func ReceiveShare(text, code string) (string, error) {
-	host, secret := strings.TrimSpace(text), ""
-	if h, c, k, ok := lanshare.ParseURI(text); ok {
-		host, code, secret = h, c, k
+	hosts, secret := []string{strings.TrimSpace(text)}, ""
+	if hs, c, k, ok := lanshare.ParseURIHosts(text); ok {
+		hosts, code, secret = hs, c, k
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	b, _, err := lanshare.Fetch(ctx, host, code, secret)
+	b, _, err := lanshare.FetchAny(ctx, hosts, code, secret)
 	if errors.Is(err, lanshare.ErrWrongCode) {
 		return "", errors.New(i18n.T("配对码不对"))
 	}
 	return string(b), err
+}
+
+// DeleteLocalBackup removes a daily backup ("" removes all of them).
+func DeleteLocalBackup(name string) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	return backups.Delete(s.Dir, name)
+}
+
+// ---------------------------------------------------------------- dead nodes
+
+type deadInfo struct {
+	Count    int      `json:"count"`
+	Names    []string `json:"names"`
+	Untested int      `json:"untested"`
+}
+
+// DeadNodes says what deleting the dead nodes of a group would remove: the
+// nodes whose last test failed (the first names) and how many were never
+// tested. JSON deadInfo.
+func DeadNodes(group int64) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	dead, untested := s.Dead(group)
+	info := deadInfo{Count: len(dead), Names: []string{}, Untested: untested}
+	for i, p := range dead {
+		if i == 5 {
+			break
+		}
+		info.Names = append(info.Names, p.Name)
+	}
+	return marshal(info)
+}
+
+// DeleteDeadNodes deletes the nodes of a group whose last test failed;
+// exclude keeps them out of later updates of the subscription. It returns
+// how many.
+func DeleteDeadNodes(group int64, exclude bool) (int32, error) {
+	s, err := current()
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.DeleteDead(group, exclude)
+	return int32(n), err
 }

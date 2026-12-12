@@ -100,7 +100,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(SettingsScroll.state)
                 .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -143,7 +143,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 IconNav(NbIcons.Refresh, T("自动更新订阅"), null, autoLabel(subAuto), tint = Tints.purple) { dialog = "subAuto" }
                 IconSep()
                 IconNav(
-                    NbIcons.Bolt, T("测速"), T("方式、测试地址、超时、并发"),
+                    NbIcons.Bolt, T("测速"), T("方式、测试、超时、并发"),
                     (if (s.testMode == "url") "URL" else "TCP") + " · " + T("%d 秒", s.testTimeout / 1000),
                     tint = Tints.amber,
                 ) { onOpen(SettingsPages.TEST) }
@@ -219,24 +219,15 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
 // ---------------------------------------------------------------- rows
 
 @Composable
-fun IconGroup(title: String, tint: Color = Nb.c.accent, content: @Composable ColumnScope.() -> Unit) {
-    // a panel (2.5.0): the title in a head tinted with the group's colour,
-    // the entries as tiles of their own inside, no hairlines between them
-    NbCard(padding = PaddingValues(0.dp), border = tint.copy(alpha = 0.24f)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to tint.copy(alpha = 0.16f), 1f to Color.Transparent, endY = 150f))
-                .padding(6.dp),
-        ) {
-            Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(16.dp).clip(RoundedCornerShape(5.dp)).background(tint))
-                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-                Text(title, style = NbType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, fontSize = 14.sp), color = Nb.c.text)
-            }
-            content()
-        }
-    }
+fun IconGroup(title: String, tint: Color = Nb.c.accent, content: @Composable ColumnScope.() -> Unit) =
+    dev.efah.nextbox.ui.Panel(title, tint, content)
+
+/**
+ * Where the settings page was scrolled to: it leaves the screen while one of
+ * its pages is open, and comes back at the same place (not at the top).
+ */
+object SettingsScroll {
+    val state = androidx.compose.foundation.ScrollState(0)
 }
 
 /** The colours of the settings icons: one per entry, the same in both themes. */

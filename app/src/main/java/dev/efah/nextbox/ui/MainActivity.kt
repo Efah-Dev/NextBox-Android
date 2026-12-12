@@ -449,6 +449,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                                 onImportClipboard = ::importClipboard,
                                                 onScan = { open(Overlay.Scan) },
                                                 onNewChain = { exit -> open(Overlay.Chain(0, exit)) },
+                                                onEditPolicy = { open(Overlay.Policy(it)) },
                                             )
                                             Tab.Usage -> UsageScreen()
                                             Tab.Activity -> ActivityScreen(onShowPath = { host, pkg -> open(Overlay.RouteTest(host, pkg)) })

@@ -70,8 +70,16 @@ class Selection<K> {
     fun all(keys: List<K>) = keys.isNotEmpty() && picked?.containsAll(keys) == true
 }
 
+/**
+ * A selection of a page. While picking, the back gesture (or key) leaves
+ * picking first; only then does it leave the page.
+ */
 @Composable
-fun <K> rememberSelection(): Selection<K> = remember { Selection() }
+fun <K> rememberSelection(): Selection<K> {
+    val s = remember { Selection<K>() }
+    androidx.activity.compose.BackHandler(enabled = s.active) { s.stop() }
+    return s
+}
 
 /** Leaves picking once the list has nothing left (all of it deleted), so the bar goes too. */
 @Composable

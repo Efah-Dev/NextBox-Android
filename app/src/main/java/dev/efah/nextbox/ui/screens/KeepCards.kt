@@ -146,8 +146,9 @@ fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
         Text(T("同一个局域网里，手机和电脑直接互传配置"), style = NbType.small, color = c.muted)
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NbButton(T("分享到电脑"), { dialog = "share" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
-            NbButton(if (receiving) T("正在接收…") else T("扫码接收"), { dialog = "scan" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary, enabled = !receiving)
+            NbButton(T("从电脑接收"), { dialog = "receive" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
         }
+        NbButton(if (receiving) T("正在接收…") else T("扫码接收（另一台手机）"), { dialog = "scan" }, Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), kind = BtnKind.Text, enabled = !receiving)
     }
 
     when (dialog) {
@@ -165,6 +166,10 @@ fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
             scope.launch { reload() }
         }
         "share" -> ShareDialog { dialog = null }
+        "receive" -> ReceiveDialog({ dialog = null }) { content ->
+            dialog = null
+            open(content, "")
+        }
         "scan" -> Dialog(onDismissRequest = { dialog = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Box(Modifier.fillMaxSize()) {
                 ScanScreen(
@@ -183,7 +188,10 @@ fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
 @Composable
 private fun LocalList(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val c = Nb.c
+    val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf<List<Keep.Local>?>(null) }
+    // a backup (or "" for all of them) about to be deleted, asked first
+    var drop by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { list = Keep.locals() }
     NbAlertDialog(
         onDismissRequest = onDismiss,
@@ -195,14 +203,34 @@ private fun LocalList(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                 when {
                     l == null -> Text(T("正在读取…"), style = NbType.small, color = c.muted)
                     l.isEmpty() -> Text(T("还没有本机备份"), style = NbType.small, color = c.muted, modifier = Modifier.padding(vertical = 12.dp))
-                    else -> l.forEach { b ->
-                        PickRow(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(b.time * 1000)), fmtSize(b.size)) { onPick(b.name) }
+                    else -> {
+                        l.forEach { b ->
+                            PickRow(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(b.time * 1000)), fmtSize(b.size), onDelete = { drop = b.name }) { onPick(b.name) }
+                        }
+                        NbButton(T("全部删除"), { drop = "" }, Modifier.fillMaxWidth(), kind = BtnKind.Danger)
                     }
                 }
             }
         },
         confirmButton = { NbButton(T("关闭"), onDismiss, kind = BtnKind.Text) },
     )
+    drop?.let { name ->
+        NbAlertDialog(
+            onDismissRequest = { drop = null },
+            title = { Text(if (name.isEmpty()) T("删除全部本机备份") else T("删除这份备份")) },
+            text = { Text(if (name.isEmpty()) T("删除全部 %d 份本机备份？删除后无法恢复。", list.orEmpty().size) else T("删除后无法恢复。")) },
+            dismissButton = { NbButton(T("取消"), { drop = null }, kind = BtnKind.Text) },
+            confirmButton = {
+                NbButton(T("删除"), {
+                    drop = null
+                    scope.launch {
+                        Keep.deleteLocal(name)
+                        list = Keep.locals()
+                    }
+                }, kind = BtnKind.Danger)
+            },
+        )
+    }
 }
 
 /** The backups on the WebDAV server, newest first; a tap downloads one. */
@@ -236,7 +264,7 @@ private fun RemoteList(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun PickRow(title: String, sub: String, onClick: () -> Unit) {
+private fun PickRow(title: String, sub: String, onDelete: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = Nb.c
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.text.copy(alpha = 0.05f)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -247,6 +275,12 @@ private fun PickRow(title: String, sub: String, onClick: () -> Unit) {
             Text(sub, style = NbType.small, color = c.muted)
         }
         Text(T("恢复"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
+        if (onDelete != null) {
+            Box(
+                Modifier.padding(start = 6.dp).size(32.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center,
+            ) { androidx.compose.material3.Icon(dev.efah.nextbox.ui.NbIcons.Trash, T("删除"), tint = c.bad, modifier = Modifier.size(17.dp)) }
+        }
     }
 }
 
@@ -343,7 +377,7 @@ private fun ShareDialog(onDismiss: () -> Unit) {
                 } else {
                     Text(T("在电脑 NextBox 里点「从手机接收」，输入配对码"), style = NbType.small, color = c.muted, textAlign = TextAlign.Center)
                     Text(s.code.chunked(3).joinToString(" "), fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp, color = c.accentInk)
-                    Text("${s.addrs.firstOrNull().orEmpty()}:${s.port}", style = NbType.small.copy(fontFamily = FontFamily.Monospace), color = c.muted)
+                    Text("${s.addrs.orEmpty().firstOrNull() ?: T("未连接 Wi-Fi")}:${s.port}", style = NbType.small.copy(fontFamily = FontFamily.Monospace), color = c.muted)
                     qrMatrix(s.uri)?.let { QrImage(it, Modifier.size(168.dp)) }
                     val left = ((s.expires * 1000 - now) / 1000).coerceAtLeast(0)
                     Text(T("%s 后失效 · 另一台手机也可以扫码", "%d:%02d".format(left / 60, left % 60)), style = NbType.small, color = c.muted)
@@ -352,5 +386,68 @@ private fun ShareDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { NbButton(if (status == "waiting") T("停止分享") else T("关闭"), onDismiss, kind = BtnKind.Text) },
+    )
+}
+
+/**
+ * 从电脑接收: the phone waits and shows a code; the computer finds it on the
+ * network, the code is typed there, and it sends (the computer connects
+ * out, its firewall never stands in the way).
+ */
+@Composable
+private fun ReceiveDialog(onDismiss: () -> Unit, onReceived: (String) -> Unit) {
+    val c = Nb.c
+    val toast = LocalToast.current
+    var share by remember { mutableStateOf<Keep.Share?>(null) }
+    var status by remember { mutableStateOf("waiting") }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val wifi = ctx.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+        val lock = runCatching { wifi?.createMulticastLock("NextBox receive")?.apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        onDispose {
+            runCatching { lock?.release() }
+            Keep.stopShare()
+        }
+    }
+    LaunchedEffect(Unit) {
+        Keep.startReceive().onSuccess { share = it }.onFailure { toast.error(it.message ?: T("接收失败")); onDismiss() }
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+            val st = Keep.shareStatus().status
+            if (st.isNotEmpty()) status = st
+            if (st == "done") {
+                val got = Keep.takeReceived()
+                if (got.isNotEmpty()) onReceived(got)
+                break
+            }
+            if (st.isNotEmpty() && st != "waiting") break
+        }
+    }
+    NbAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(T("从电脑接收")) },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val s = share
+                when {
+                    s == null -> Text(T("正在准备…"), style = NbType.small, color = c.muted)
+                    status != "waiting" -> Text(
+                        if (status == "failed") T("配对码输错太多次，这次分享已作废") else T("分享已结束"),
+                        style = NbType.bodyBold, color = c.muted, modifier = Modifier.padding(vertical = 24.dp),
+                    )
+                    else -> {
+                        Text(T("在电脑 NextBox 里点「发送到手机」，选中这台手机，输入配对码"), style = NbType.small, color = c.muted, textAlign = TextAlign.Center)
+                        Text(s.code.chunked(3).joinToString(" "), fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp, color = c.accentInk)
+                        Text(Keep.device + " · " + (s.addrs.orEmpty().firstOrNull() ?: T("未连接 Wi-Fi")), style = NbType.small.copy(fontFamily = FontFamily.Monospace), color = c.muted)
+                        val left = ((s.expires * 1000 - now) / 1000).coerceAtLeast(0)
+                        Text(T("%s 后失效 · 等待电脑…", "%d:%02d".format(left / 60, left % 60)), style = NbType.small, color = c.muted)
+                        Text(T("收到后先显示内容，再选合并或替换。"), style = NbType.small, color = c.muted, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        },
+        confirmButton = { NbButton(if (status == "waiting") T("停止") else T("关闭"), onDismiss, kind = BtnKind.Text) },
     )
 }

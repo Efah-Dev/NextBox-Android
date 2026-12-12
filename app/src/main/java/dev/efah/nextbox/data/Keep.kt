@@ -1,5 +1,6 @@
 package dev.efah.nextbox.data
 
+import dev.efah.nextbox.App
 import dev.efah.nextbox.nbcore.Nbcore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,7 +36,7 @@ object Keep {
     data class RemoteFile(val name: String = "", val size: Long = 0, val modified: String = "", val device: String = "")
 
     @Serializable
-    data class Share(val code: String = "", val uri: String = "", val addrs: List<String> = emptyList(), val port: Int = 0, val expires: Long = 0)
+    data class Share(val code: String = "", val uri: String = "", val addrs: List<String>? = null, val port: Int = 0, val expires: Long = 0)
 
     @Serializable
     data class ShareStatus(val status: String = "", val peer: String = "")
@@ -80,9 +81,33 @@ object Keep {
 
     suspend fun download(name: String): Result<String> = withContext(Dispatchers.IO) { runCatching { Nbcore.webDAVDownload(name) } }
 
-    suspend fun startShare(all: Boolean): Result<Share> = withContext(Dispatchers.IO) {
-        runCatching { NbJson.decodeFromString<Share>(Nbcore.startShare(all, android(), device)) }
+    /**
+     * The phone's IPv4 addresses on Wi-Fi and Ethernet (Go cannot list the
+     * interfaces on Android 10 and later), comma separated.
+     */
+    fun lanAddrs(): String {
+        val cm = App.app.getSystemService(android.net.ConnectivityManager::class.java) ?: return ""
+        return cm.allNetworks.flatMap { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@flatMap emptyList()
+            val lan = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+            if (!lan || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return@flatMap emptyList()
+            cm.getLinkProperties(n)?.linkAddresses.orEmpty().mapNotNull { (it.address as? java.net.Inet4Address)?.hostAddress }
+        }.distinct().joinToString(",")
     }
+
+    suspend fun startShare(all: Boolean): Result<Share> = withContext(Dispatchers.IO) {
+        runCatching { NbJson.decodeFromString<Share>(Nbcore.startShare(all, android(), device, lanAddrs())) }
+    }
+
+    /** Waits for a computer to send its configuration (it connects to the phone). */
+    suspend fun startReceive(): Result<Share> = withContext(Dispatchers.IO) {
+        runCatching { NbJson.decodeFromString<Share>(Nbcore.startReceive(device, lanAddrs())) }
+    }
+
+    /** What a computer sent, once the status is "done". */
+    fun takeReceived(): String = runCatching { Nbcore.takeReceived() }.getOrDefault("")
+
+    suspend fun deleteLocal(name: String): Result<Unit> = withContext(Dispatchers.IO) { runCatching { Nbcore.deleteLocalBackup(name) } }
 
     fun shareStatus(): ShareStatus = runCatching { NbJson.decodeFromString<ShareStatus>(Nbcore.shareStatus()) }.getOrDefault(ShareStatus())
 
