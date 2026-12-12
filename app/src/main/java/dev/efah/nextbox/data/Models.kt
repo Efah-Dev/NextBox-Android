@@ -138,6 +138,8 @@ data class Policy(
     val groupId: Long = 0,
     val mode: String = "auto", // auto (lowest latency) | speed (fastest download) | select
     val selected: Long = 0,
+    /** The member the user fixed in an automatic group (0 = none): kept while its tests go on. */
+    val pinned: Long = 0,
     /** The subscription whose Clash proxy group made it (0 = the user). */
     val from: Long = 0,
     /** Minutes between the tests of an automatic group (0 = 10; a speed group at least 30). */
@@ -167,6 +169,7 @@ data class PolicyView(
     val groupId: Long = 0,
     val mode: String = "auto",
     val selected: Long = 0,
+    val pinned: Long = 0,
     val from: Long = 0,
     val interval: Int = 0,
     val schedule: String = "",
@@ -175,7 +178,10 @@ data class PolicyView(
     val nodes: List<PolicyNode> = emptyList(),
     val rules: Int = 0,
 ) {
-    fun toPolicy() = Policy(id, name, match, country, keyword, members, groupId, mode, selected, from, interval, schedule, times, speedTop)
+    fun toPolicy() = Policy(
+        id = id, name = name, match = match, country = country, keyword = keyword, members = members, groupId = groupId,
+        mode = mode, selected = selected, pinned = pinned, from = from, interval = interval, schedule = schedule, times = times, speedTop = speedTop,
+    )
 }
 
 @Serializable
@@ -249,6 +255,8 @@ data class Settings(
     val mixedPort: Int = 2080,
     val allowLan: Boolean = false,
     val tunEnabled: Boolean = true,
+    /** The daily backup on the phone is off (2.5.0; on by default). */
+    val noLocalBackup: Boolean = false,
     val routeMode: String = "rule",
     val blockAds: Boolean = false,
     /** The list "block ads" uses: "" the built-in one, else an id of Repo.adSources (B11). */

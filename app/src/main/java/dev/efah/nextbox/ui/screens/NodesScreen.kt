@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.Group
 import dev.efah.nextbox.data.Profile
 import dev.efah.nextbox.data.protocolName
+import dev.efah.nextbox.data.Prefs
 import dev.efah.nextbox.data.Repo
 import dev.efah.nextbox.ui.BarIcon
 import dev.efah.nextbox.ui.BtnKind
@@ -144,13 +145,16 @@ fun NodesScreen(
     var dialogGroup by remember { mutableStateOf<Group?>(null) }
     var menu by remember { mutableStateOf(false) }
     // null = not searching
-    var query by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf<String?>(Prefs.nodeQuery(state.currentGroupId)) }
+    // each group brings back its own search (kept until it is closed)
+    LaunchedEffect(state.currentGroupId) { query = Prefs.nodeQuery(state.currentGroupId) }
     // null = normal mode, otherwise the ids picked in multi-select mode
     var picked by remember { mutableStateOf<Set<Long>?>(null) }
     // 分组代理: the policy groups, to connect through one (PolicyUse.kt)
     val policies by Repo.policies.collectAsState()
     val runningNode by dev.efah.nextbox.bg.Box.runningNode.collectAsState()
-    var showPolicies by remember { mutableStateOf(false) }
+    var showPolicies by remember { mutableStateOf(Prefs.nodesOnPolicies) }
+    LaunchedEffect(showPolicies) { Prefs.nodesOnPolicies = showPolicies }
     // 多选 of the policy groups (分组代理 tab): test or delete several
     val policySel = dev.efah.nextbox.ui.rememberSelection<Long>()
     policySel.LeaveWhenEmpty(policies.size)
@@ -242,6 +246,7 @@ fun NodesScreen(
     }
     androidx.activity.compose.BackHandler(enabled = query != null) {
         query = null
+        Prefs.setNodeQuery(state.currentGroupId, null)
         search = SearchFilter()
     }
     val groupNames = remember(state.groups) { state.groups.associate { it.id to it.displayName } }
@@ -361,8 +366,9 @@ fun NodesScreen(
                 val ids = policies.map { it.id }
                 dev.efah.nextbox.ui.SelectionTopBar(policySel.count, policySel.all(ids), { policySel.toggleAll(ids) }, { policySel.stop() })
             } else if (query != null) {
-                SearchTopBar(query.orEmpty(), { query = it }, {
+                SearchTopBar(query.orEmpty(), { query = it; Prefs.setNodeQuery(state.currentGroupId, it) }, {
                     query = null
+                    Prefs.setNodeQuery(state.currentGroupId, null)
                     search = SearchFilter()
                 })
                 SearchFilters(if (search.allGroups) allNodes else base, shown.size, search) { search = it }
@@ -593,7 +599,12 @@ fun NodesScreen(
                                 Repo.loadPolicies()
                             }
                         },
-                        onPick = { id -> scope.launch { Repo.selectPolicyNode(p.id, id) } },
+                        onPick = { id ->
+                            scope.launch {
+                                if (p.mode == "select") Repo.selectPolicyNode(p.id, id)
+                                else if (id != p.pinned) Repo.pinPolicyNode(p.id, id).onSuccess { toast(if (id == 0L) T("已恢复自动选择") else T("已固定，测试照常进行但不会自动切换")) }
+                            }
+                        },
                         latencyOf = { id -> nodeById[id]?.latency ?: 0 },
                         speedOf = { id -> nodeById[id]?.speed ?: 0L },
                         profileOf = { id -> nodeById[id] },

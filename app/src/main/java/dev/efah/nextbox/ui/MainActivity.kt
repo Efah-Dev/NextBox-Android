@@ -277,6 +277,12 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
      * an address that may be an HTTP proxy asks first.
      */
     fun import(text: String) {
+        // a NextBox share (局域网分享): taken on the backup page
+        if (dev.efah.nextbox.data.Keep.isShare(text)) {
+            dev.efah.nextbox.data.Keep.pendingShare.value = text
+            open(Overlay.Page(SettingsPages.BACKUP))
+            return
+        }
         val what = Repo.classify(text)
         when (what.kind) {
             "subscription" -> if (what.likelyProxy) subDialog = what else {

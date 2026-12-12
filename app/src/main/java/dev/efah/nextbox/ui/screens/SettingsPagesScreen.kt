@@ -307,8 +307,15 @@ private fun ColumnScope.NotifyPage() {
     val speed by Prefs.notifySpeed.collectAsState()
     val stats by Prefs.notifyStats.collectAsState()
     val billingDay by Prefs.billingDay.collectAsState()
+    val style by Prefs.notifyStyle.collectAsState()
     var edit by remember { mutableStateOf(false) }
+    var pickStyle by remember { mutableStateOf(false) }
     NbCard(padding = PaddingValues(0.dp)) {
+        NavRow(
+            T("通知样式"), T("部分手机会把常驻通知折叠起来，看不到网速时换一种试试"),
+            if (style == Prefs.NOTIFY_CARD) T("双行卡片") else T("标准"),
+        ) { pickStyle = true }
+        RowDivider()
         SwitchRow(T("常驻实时网速"), T("通知里显示上传 / 下载速度"), speed, { Prefs.setNotifySpeed(it) })
         RowDivider()
         SwitchRow(T("显示流量统计"), T("本次、今日和本月用量"), stats, { Prefs.setNotifyStats(it) })
@@ -318,6 +325,14 @@ private fun ColumnScope.NotifyPage() {
             RowDivider()
             NavRow(T("通知未开启"), T("开启后才能在通知栏看到网速和流量"), T("去开启")) { openNotificationSettings(ctx) }
         }
+    }
+    if (pickStyle) {
+        ChoiceDialog(
+            T("通知样式"),
+            listOf(Prefs.NOTIFY_STANDARD to T("标准"), Prefs.NOTIFY_CARD to T("双行卡片")),
+            style, { pickStyle = false },
+            descs = listOf(T("系统样式：大多数手机折叠时也显示网速"), T("自定义两行：适合 vivo 等会把通知折叠成一行的手机")),
+        ) { pickStyle = false; Prefs.setNotifyStyle(it) }
     }
     if (edit) {
         TextDialog(T("每月结算日"), billingDay.toString(), "1 - 28", { edit = false }, number = true) { v ->
@@ -546,6 +561,8 @@ private fun ColumnScope.BackupPage() {
 
     val nothing = !nodes && !rules && !look && !other
     Note(T("用密码加密备份文件。Android 版与 Windows 版的备份可以互相导入。"))
+    // kept for you: the daily backup, WebDAV, 局域网分享 (KeepCards.kt)
+    KeepCards { text, pw -> inspect(text, pw) }
     NbCard {
         Text(T("导出备份"), style = NbType.bodyBold, color = c.text)
         Spacer(Modifier.height(4.dp))

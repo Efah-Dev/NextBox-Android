@@ -805,6 +805,14 @@ object Repo {
     fun policyRuntime(): PolicyRuntime? =
         runCatching { Nbcore.policyRuntime().takeIf { it.isNotEmpty() }?.let { NbJson.decodeFromString<PolicyRuntime>(it) } }.getOrNull()
 
+    /** Fixes a member of an automatic policy group (0 lets go); a running core that uses the group reloads. */
+    suspend fun pinPolicyNode(id: Long, node: Long): Result<Unit> {
+        val r = call { Nbcore.pinPolicyNode(id, node) }
+        loadPolicies()
+        if (r.isSuccess && Nbcore.policyUsed(id)) Box.reloadIfRunning()
+        return r
+    }
+
     suspend fun selectPolicyNode(id: Long, node: Long): Result<Unit> {
         val r = call { Nbcore.selectPolicyNode(id, node) }
         loadPolicies()

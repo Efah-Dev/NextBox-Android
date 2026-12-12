@@ -81,6 +81,7 @@ while one of that subscription's nodes is connected they replace the remote DNS 
 
 ## What each version added
 
+- **2.5.0**: fixed nodes in policy groups, LAN sharing, WebDAV backups, daily local backups, a choice of notification style, grouped settings panels, the search kept, sing-box 1.14.8
 - **2.4.0**: smart resolve, a Usage tab in Activity, tests and sorting on policy group cards, in-app updates, unlock check, WARP nodes, Snell, rules to a single node, ad-blocking lists, traffic by app in Activity, subscription QR codes, node domain DNS, sing-box 1.14.7
 - **2.3.0**: connecting through a policy group, test interval for policy groups, URL test by default for new installs, sing-box 1.14.5
 - **2.2.0**: long-press to reorder, a group menu on long press, protocol and server address under nodes, the subscription order after a test, background subscription updates, LAN outside the VPN

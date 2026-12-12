@@ -88,7 +88,10 @@ fun PolicyUseCard(
     val c = Nb.c
     // a member's latency: live from the node list, else the one the group reported
     val lat = { id: Long -> latencyOf(id).takeIf { it != 0 } ?: p.nodes.firstOrNull { it.id == id }?.latency ?: 0 }
+    // a member the user fixed in an automatic group (2.5.0)
+    val pinned = p.pinned.takeIf { id -> p.mode != "select" && id != 0L && p.nodes.any { it.id == id } } ?: 0L
     val current = when {
+        pinned != 0L -> pinned
         used && now != 0L -> now
         p.mode == "select" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: p.nodes.firstOrNull()?.id ?: 0L
         // 下载最快: the member the last download test picked
@@ -114,12 +117,16 @@ fun PolicyUseCard(
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = NbType.bodyBold, color = if (used) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    dev.efah.nextbox.ui.policyHow(p),
-                    style = NbType.small, color = c.muted, maxLines = 1,
+                    if (pinned != 0L) T("已固定 · 测试照常进行") else dev.efah.nextbox.ui.policyHow(p),
+                    style = NbType.small, color = if (pinned != 0L) c.accentInk else c.muted, maxLines = 1,
                 )
             }
             when {
                 p.nodes.isEmpty() -> Text(T("没有可用节点"), style = NbType.small, color = c.bad)
+                pinned != 0L && !picking -> Text(
+                    T("恢复自动"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.accentSoft).clickable { onPick(0L) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
                 used -> Text(T("正在使用"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
             }
             // A1: fold the card to one line of figures
@@ -142,7 +149,7 @@ fun PolicyUseCard(
                     .clip(RoundedCornerShape(50))
                     .background(if (on) c.accentSoft else c.card)
                     .border(1.dp, if (on) c.accent else c.line, RoundedCornerShape(50))
-                    .then(if (p.mode == "select") Modifier.clickable { onPick(n.id) } else Modifier)
+                    .then(if (!picking) Modifier.clickable { onPick(n.id) } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -206,7 +213,7 @@ fun PolicyUseCard(
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (on) c.accentSoft else Color.Transparent)
-                    .then(if (p.mode == "select") Modifier.clickable { onPick(n.id) } else Modifier)
+                    .then(if (!picking) Modifier.clickable { onPick(n.id) } else Modifier)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

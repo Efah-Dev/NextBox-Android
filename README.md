@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/sing--box-1.14.7-5B6678" alt="sing-box">
+  <img src="https://img.shields.io/badge/sing--box-1.14.8-5B6678" alt="sing-box">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -29,6 +29,30 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 同样的规则在手机和电脑上分流结果一致，加密备份可以两边互相导入。
 
 > NextBox 是独立项目，与 SagerNet / sing-box 以及 MatsuriDayo / nekoray 没有隶属或背书关系。
+
+## 2.5.0 更新
+
+**新功能**
+
+- 分组代理里可以固定一个节点：自动选择的分组也能点选节点，测试照常进行但不会自动切换；点「恢复自动」或固定的节点连续两次测试失败时恢复自动选择
+- 局域网分享：「设置 → 备份与恢复」可以分享到电脑（电脑输入配对码），也可以扫码接收电脑或另一台手机的分享；节点页的扫码也能识别分享码
+- WebDAV 备份：可以立即备份、从云端恢复，也可以在改动后或每天自动备份；备份可加密，手机和电脑通用
+- 本机自动备份：每天第一次运行时保存一份，保留最近 7 份，可以一键恢复
+- 通知样式可选：标准（折叠时也显示网速）或双行卡片
+- 节点页每个分组的搜索词会保留，重开后回到上次查看的分组或分组代理
+
+**改进**
+
+- sing-box 内核更新到 1.14.8
+- 设置页改为分组面板样式，选项之间不再用细线分隔
+- 节点地区识别覆盖所有国家和地区（新增欧盟、爱沙尼亚等），小写代码也能识别；系统缺少欧盟旗帜时由应用绘制
+- Telegram 规则同时匹配 Telegram 官方 IP 段
+- mieru 节点导入时说明内核不支持
+
+**修复**
+
+- 直连 DNS 等 DNS 服务器写成域名时内核无法启动；现在先用 DNS 复写里的 IP，没有时用内置引导 DNS 解析
+- 背景图片的模糊程度选不中「不模糊」
 
 ## 2.4.4 更新
 
@@ -222,7 +246,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-sing-box 直接使用官方模块 `github.com/sagernet/sing-box v1.14.7`，没有修改，编译标签为 `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`。
+sing-box 直接使用官方模块 `github.com/sagernet/sing-box v1.14.8`，没有修改，编译标签为 `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`。
 
 <details>
 <summary>目录结构</summary>

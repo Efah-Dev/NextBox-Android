@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Android-only preferences. Everything shared with the Windows app (nodes,
@@ -34,6 +36,7 @@ object Prefs {
     private val lang = Pref("language", "auto")
     private val subHours = Pref("sub_auto_hours", 24)
     private val hideRecentsPref = Pref("hide_recents", false)
+    private val notifyStylePref = Pref("notify_style", NOTIFY_STANDARD)
 
     val routeScope: StateFlow<String> = scope.flow.asStateFlow()
     val bypassCn: StateFlow<Boolean> = bypass.flow.asStateFlow()
@@ -52,6 +55,29 @@ object Prefs {
 
     /** Update subscriptions older than this many hours; 0 turns it off. */
     val subAutoHours: StateFlow<Int> = subHours.flow.asStateFlow()
+
+    /** How the ongoing notification looks: the system's own (NOTIFY_STANDARD) or the two-line card of 2.4.0 (NOTIFY_CARD). */
+    val notifyStyle: StateFlow<String> = notifyStylePref.flow.asStateFlow()
+    fun setNotifyStyle(v: String) { notifyStylePref.flow.value = v; sp.edit().putString(notifyStylePref.key, v).apply() }
+    const val NOTIFY_STANDARD = "standard"
+
+    /**
+     * The search of each group on the node page, kept until it is closed (a
+     * group of hundreds of nodes is often narrowed to the same few), and
+     * whether the page was on the 分组代理 tab.
+     */
+    fun nodeQuery(group: Long): String? = runCatching {
+        kotlinx.serialization.json.Json.parseToJsonElement(sp.getString("node_queries", "{}") ?: "{}").jsonObject[group.toString()]?.jsonPrimitive?.content
+    }.getOrNull()
+    fun setNodeQuery(group: Long, q: String?) {
+        val all = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(sp.getString("node_queries", "{}") ?: "{}").jsonObject.toMutableMap() }.getOrDefault(mutableMapOf())
+        if (q.isNullOrBlank()) all.remove(group.toString()) else all[group.toString()] = kotlinx.serialization.json.JsonPrimitive(q)
+        sp.edit().putString("node_queries", kotlinx.serialization.json.JsonObject(all).toString()).apply()
+    }
+    var nodesOnPolicies: Boolean
+        get() = sp.getBoolean("nodes_on_policies", false)
+        set(v) { sp.edit().putBoolean("nodes_on_policies", v).apply() }
+    const val NOTIFY_CARD = "card"
 
     /** Keep NextBox out of the recent apps (隐藏后台); the VPN keeps running. */
     val hideRecents: StateFlow<Boolean> = hideRecentsPref.flow.asStateFlow()
@@ -78,6 +104,10 @@ object Prefs {
         if (hadData && !sp.contains(glassPref.key)) sp.edit().putBoolean(glassPref.key, true).apply()
         glassPref.flow.value = sp.getBoolean(glassPref.key, glassPref.default)
         lang.flow.value = sp.getString(lang.key, lang.default) ?: lang.default
+        // the system's notification for new installs (2.5.0); an install from
+        // before keeps the two-line card it had
+        if (hadData && !sp.contains(notifyStylePref.key)) sp.edit().putString(notifyStylePref.key, NOTIFY_CARD).apply()
+        notifyStylePref.flow.value = sp.getString(notifyStylePref.key, notifyStylePref.default) ?: notifyStylePref.default
         subHours.flow.value = sp.getInt(subHours.key, subHours.default)
         hideRecentsPref.flow.value = sp.getBoolean(hideRecentsPref.key, hideRecentsPref.default)
         autoUpdatePref.flow.value = sp.getBoolean(autoUpdatePref.key, autoUpdatePref.default)

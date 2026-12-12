@@ -43,31 +43,38 @@ class Notifier(private val service: Service, private val isVpn: Boolean) {
 
     /**
      * The notification: title and text, and big (two lines) when unfolded.
-     * A layout of its own (A8) keeps two lines also where the system shows it
-     * folded (vivo and others fold ongoing notifications, which hides the
-     * second line of a plain one).
+     * The system's own look by default; the two-line card of 2.4.0 (a layout
+     * of its own) keeps two lines where the system folds ongoing
+     * notifications (vivo and others), but on some systems shows only the
+     * title folded: so it is a choice (Prefs.notifyStyle).
      */
     private fun builder(title: String, text: String, big: String?): NotificationCompat.Builder {
         val bypass = Prefs.bypassCn.value
-        val small = RemoteViews(service.packageName, R.layout.notif_small).apply {
-            setTextViewText(R.id.title, title)
-            setTextViewText(R.id.line1, text)
-        }
-        val bigView = big?.split('\n')?.let { lines ->
-            RemoteViews(service.packageName, R.layout.notif_big).apply {
-                setTextViewText(R.id.title, title)
-                setTextViewText(R.id.line1, lines[0])
-                setTextViewText(R.id.line2, lines.getOrElse(1) { "" })
-            }
-        }
-        return NotificationCompat.Builder(service, CHANNEL)
+        val b = NotificationCompat.Builder(service, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_paw)
             .setColor(parseHex(Repo.state.value.settings.accentColor).toArgb())
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(small)
-            .apply { if (bigView != null) setCustomBigContentView(bigView) }
+        if (Prefs.notifyStyle.value == Prefs.NOTIFY_CARD) {
+            val small = RemoteViews(service.packageName, R.layout.notif_small).apply {
+                setTextViewText(R.id.title, title)
+                setTextViewText(R.id.line1, text)
+            }
+            val bigView = big?.split('\n')?.let { lines ->
+                RemoteViews(service.packageName, R.layout.notif_big).apply {
+                    setTextViewText(R.id.title, title)
+                    setTextViewText(R.id.line1, lines[0])
+                    setTextViewText(R.id.line2, lines.getOrElse(1) { "" })
+                }
+            }
+            b.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(small)
+                .apply { if (bigView != null) setCustomBigContentView(bigView) }
+        } else {
+            // the system's own look: title and the speed line, the rest when unfolded
+            b.setStyle(big?.let { NotificationCompat.BigTextStyle().bigText(it) })
+        }
+        return b
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)

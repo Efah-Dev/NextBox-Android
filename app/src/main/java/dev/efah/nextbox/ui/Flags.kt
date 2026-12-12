@@ -57,7 +57,13 @@ val Profile.label: String get() = flagged(name, region)
 private const val TW_FLAG = "🇹🇼"
 
 /** Whether the system font draws the Taiwan flag: some phones sold in mainland China leave it out (it shows blank). */
-private val twFlagMissing: Boolean by lazy { !android.graphics.Paint().hasGlyph(TW_FLAG) }
+private const val EU_FLAG = "🇪🇺"
+
+/** The flags this phone's font lacks (some ROMs drop Taiwan, older fonts the EU): drawn instead. */
+private val missingFlags: List<String> by lazy {
+    val paint = android.graphics.Paint()
+    listOf(TW_FLAG, EU_FLAG).filter { !paint.hasGlyph(it) }
+}
 
 /**
  * Text that may hold flags: where the system font has no Taiwan flag, it is
@@ -96,23 +102,31 @@ fun FlagText(
         androidx.compose.material3.Text(text = annotated, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textDecoration = textDecoration, style = style, maxLines = maxLines, overflow = overflow)
         return
     }
-    if (!twFlagMissing || TW_FLAG !in text) {
+    val drawn = missingFlags.filter { it in text }
+    if (drawn.isEmpty()) {
         androidx.compose.material3.Text(text = text, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textDecoration = textDecoration, style = style, maxLines = maxLines, overflow = overflow)
         return
     }
     val annotated = androidx.compose.ui.text.buildAnnotatedString {
-        text.split(TW_FLAG).forEachIndexed { i, part ->
-            if (i > 0) appendInlineContent("tw", TW_FLAG)
-            append(part)
+        var at = 0
+        while (at < text.length) {
+            val hit = drawn.map { it to text.indexOf(it, at) }.filter { it.second >= 0 }.minByOrNull { it.second }
+            if (hit == null) {
+                append(text.substring(at))
+                break
+            }
+            append(text.substring(at, hit.second))
+            appendInlineContent(hit.first, hit.first)
+            at = hit.second + hit.first.length
         }
     }
-    val inline = mapOf(
-        "tw" to androidx.compose.foundation.text.InlineTextContent(
+    val inline = drawn.associateWith { flag ->
+        androidx.compose.foundation.text.InlineTextContent(
             androidx.compose.ui.text.Placeholder(
                 1.3f.em, 1f.em, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter,
             ),
-        ) { TaiwanFlag(androidx.compose.ui.Modifier.fillMaxSize()) },
-    )
+        ) { if (flag == TW_FLAG) TaiwanFlag(androidx.compose.ui.Modifier.fillMaxSize()) else EuFlag(androidx.compose.ui.Modifier.fillMaxSize()) }
+    }
     androidx.compose.material3.Text(
         text = annotated, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textDecoration = textDecoration,
         style = style, maxLines = maxLines, overflow = overflow, inlineContent = inline,
@@ -151,5 +165,40 @@ private fun TaiwanFlag(modifier: androidx.compose.ui.Modifier) = androidx.compos
         drawPath(sun, white)
         drawCircle(blue, r * 0.53f, androidx.compose.ui.geometry.Offset(cx, cy))
         drawCircle(white, r * 0.45f, androidx.compose.ui.geometry.Offset(cx, cy))
+    }
+}
+
+/** The EU flag (3:2, rounded): twelve gold stars in a circle on blue. */
+@androidx.compose.runtime.Composable
+private fun EuFlag(modifier: androidx.compose.ui.Modifier) = androidx.compose.foundation.Canvas(modifier) {
+    val w = minOf(size.width, size.height * 1.5f) * 0.94f
+    val h = w / 1.5f
+    val left = (size.width - w) / 2
+    val top = (size.height - h) / 2
+    val outline = androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(left, top, left + w, top + h, androidx.compose.ui.geometry.CornerRadius(h * 0.1f)))
+    }
+    clipPath(outline) {
+        drawRect(androidx.compose.ui.graphics.Color(0xFF003399), androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(w, h))
+        val gold = androidx.compose.ui.graphics.Color(0xFFFFCC00)
+        val cx = left + w / 2
+        val cy = top + h / 2
+        val ring = h / 3
+        val star = h / 18
+        for (k in 0 until 12) {
+            val a = Math.PI * k / 6
+            val sx = cx + (ring * kotlin.math.cos(a)).toFloat()
+            val sy = cy + (ring * kotlin.math.sin(a)).toFloat()
+            val p = androidx.compose.ui.graphics.Path()
+            for (j in 0 until 10) {
+                val b = Math.PI * j / 5 - Math.PI / 2
+                val rr = if (j % 2 == 0) star else star * 0.4f
+                val x = sx + (rr * kotlin.math.cos(b)).toFloat()
+                val y = sy + (rr * kotlin.math.sin(b)).toFloat()
+                if (j == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+            p.close()
+            drawPath(p, gold)
+        }
     }
 }

@@ -42,9 +42,14 @@ func StartAutoTest(t GroupTester) int32 {
 		}
 		var cur int64
 		top := int32(0)
+		latencyOnly := g.StartLatencyOnly(why)
 		if s, err := current(); err == nil {
 			if p, ok := s.Policy(g.Policy); ok {
 				cur, top = p.Selected, int32(p.Top())
+				// a member the user fixed: only its latency is checked
+				if p.IsPinned() {
+					cur, latencyOnly = p.Pinned, true
+				}
 			}
 		}
 		members := map[string]string{}
@@ -53,7 +58,7 @@ func StartAutoTest(t GroupTester) int32 {
 		}
 		b, _ := json.Marshal(members)
 		// a fallback group only needs the latency
-		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, g.StartLatencyOnly(why))
+		t.PickBySpeed(g.Policy, g.Tag, string(b), cur, top, latencyOnly)
 	})
 	return int32(autoClock.Len())
 }
@@ -78,6 +83,14 @@ func ChooseMember(current int64, latency, speed string) int64 {
 // ChoosePolicyMember is ChooseMember for the policy group policy: a fallback
 // group takes the first member, in their order, that works.
 func ChoosePolicyMember(policy, current int64, latency, speed string) int64 {
+	lat := intMap[int](latency)
+	if pick, done, auto := choosePinned(policy, lat); done {
+		return pick
+	} else if auto {
+		// a latency group that let go of its member (a selector until the
+		// next connection): the lowest latency, as its urltest would
+		return lowestLatency(lat)
+	}
 	autoMu.Lock()
 	var order []int64
 	fallback := false

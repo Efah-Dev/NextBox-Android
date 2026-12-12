@@ -1,0 +1,392 @@
+package nbcore
+
+// v2.5 (as NextBox for Windows 2.7): members fixed in automatic policy
+// groups, backups kept for the user (daily on the phone, WebDAV), and
+// 局域网分享 between NextBox apps. The parts both apps share are in
+// internal/backups, internal/webdav and internal/lanshare.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"nextbox/internal/autotest"
+	"nextbox/internal/backups"
+	"nextbox/internal/i18n"
+	"nextbox/internal/lanshare"
+	"nextbox/internal/store"
+	"nextbox/internal/webdav"
+)
+
+// ---------------------------------------------------------------- pinned members
+
+var (
+	pinMu     sync.Mutex
+	pinFails  = map[int64]int{}
+	pinNotice string
+)
+
+// PinPolicyNode fixes a member of an automatic policy group (0 lets go):
+// the group keeps it while its tests go on. A select group picks it instead.
+// The app reloads a running core that uses the group.
+func PinPolicyNode(id, node int64) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	p, ok := s.Policy(id)
+	if !ok {
+		return errors.New(i18n.T("分组代理不存在"))
+	}
+	if !p.Automatic() {
+		return s.SetPolicySelected(id, node)
+	}
+	pinMu.Lock()
+	delete(pinFails, id)
+	pinMu.Unlock()
+	return s.SetPolicyPinned(id, node)
+}
+
+// TakePinNotice is the message of a group that let go of its fixed member
+// (two failed tests in a row), once; "" when there is none.
+func TakePinNotice() string {
+	pinMu.Lock()
+	defer pinMu.Unlock()
+	n := pinNotice
+	pinNotice = ""
+	return n
+}
+
+// choosePinned handles a test of a group with a fixed member: it stays while
+// it answers; after two failed tests in a row the group picks by itself
+// again. done: the member to use; otherwise the group picks as usual (a
+// latency group then takes the lowest latency).
+func choosePinned(policy int64, latency map[int64]int) (pick int64, done bool, auto bool) {
+	s, err := current()
+	if err != nil {
+		return 0, false, false
+	}
+	p, ok := s.Policy(policy)
+	if !ok || !p.IsPinned() {
+		return 0, false, ok && p.Mode == store.PolicyAuto
+	}
+	ms, tested := latency[p.Pinned]
+	if !tested {
+		return 0, false, p.Mode == store.PolicyAuto
+	}
+	pinMu.Lock()
+	defer pinMu.Unlock()
+	if ms > 0 {
+		delete(pinFails, policy)
+		return p.Pinned, true, false
+	}
+	pinFails[policy]++
+	if pinFails[policy] < 2 {
+		return p.Pinned, true, false
+	}
+	delete(pinFails, policy)
+	s.SetPolicyPinned(policy, 0)
+	name := ""
+	if n, ok := s.Profile(p.Pinned); ok {
+		name = n.Name
+	}
+	pinNotice = fmt.Sprintf(i18n.T("固定的节点 %s 连续两次测试失败，分组代理“%s”已恢复自动选择"), name, p.Name)
+	return 0, false, p.Mode == store.PolicyAuto
+}
+
+// lowestLatency is the member with the lowest latency, 0 when none answered.
+func lowestLatency(latency map[int64]int) int64 {
+	return autotest.Choose(0, latency, nil)
+}
+
+// ---------------------------------------------------------------- daily backups
+
+var allParts = `{"nodes":true,"rules":true,"appearance":true,"settings":true}`
+
+// LocalBackupDaily makes today's backup on the phone when there is none yet
+// (android: the Android preferences, as for ExportBackup). It returns the
+// file name, "" when nothing was due.
+func LocalBackupDaily(android string) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	if s.Settings().NoLocalBackup || !backups.HasData(s) || !backups.Due(s.Dir) {
+		return "", nil
+	}
+	plain, err := ExportBackup(allParts, android)
+	if err != nil {
+		return "", err
+	}
+	if err := backups.WriteDaily(s, s.Dir, []byte(plain)); err != nil {
+		return "", err
+	}
+	return backups.TodayName(), nil
+}
+
+// LocalBackups lists the daily backups (JSON), newest first.
+func LocalBackups() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	return marshal(backups.List(s.Dir))
+}
+
+// ReadLocalBackup gives a daily backup's document, for InspectBackup and
+// ImportBackup.
+func ReadLocalBackup(name string) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	b, err := backups.Read(s, s.Dir, name)
+	return string(b), err
+}
+
+// ---------------------------------------------------------------- WebDAV
+
+var webdavMu sync.Mutex
+
+// GetWebDAV returns the WebDAV settings (JSON).
+func GetWebDAV() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	return marshal(backups.WebDAV(s, s.Dir))
+}
+
+// SaveWebDAV keeps the WebDAV settings (JSON), after checking the server.
+func SaveWebDAV(config string) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	var c webdav.Config
+	if err := json.Unmarshal([]byte(config), &c); err != nil {
+		return err
+	}
+	if err := TestWebDAV(config); err != nil {
+		return err
+	}
+	return backups.SaveWebDAV(s, s.Dir, c)
+}
+
+// TestWebDAV checks a server (JSON settings) and makes its folder.
+func TestWebDAV(config string) error {
+	var c webdav.Config
+	if err := json.Unmarshal([]byte(config), &c); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.URL) == "" {
+		return errors.New(i18n.T("请先填写 WebDAV 地址"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return webdav.New(c, nil).Check(ctx)
+}
+
+// WebDAVState says how the last upload went (JSON).
+func WebDAVState() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	return marshal(backups.LoadState(s.Dir))
+}
+
+// WebDAVBackup uploads a backup: at once (now), or when the automatic
+// setting says one is due. device names the phone in the file name. It
+// returns the file name, "" when nothing was uploaded.
+func WebDAVBackup(android, device string, now bool) (string, error) {
+	webdavMu.Lock()
+	defer webdavMu.Unlock()
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	c := backups.WebDAV(s, s.Dir)
+	if !c.Ready() {
+		if now {
+			return "", errors.New(i18n.T("请先填写 WebDAV 地址"))
+		}
+		return "", nil
+	}
+	st := backups.LoadState(s.Dir)
+	hash := backups.Hash(s)
+	if !now {
+		due, _ := backups.AutoDue(c, st, hash)
+		if !due || !backups.HasData(s) {
+			return "", nil
+		}
+	}
+	opts := map[string]any{"nodes": true, "rules": true, "appearance": true, "settings": true, "password": c.BackupPassword}
+	ob, _ := json.Marshal(opts)
+	doc, err := ExportBackup(string(ob), android)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cl := webdav.New(c, nil)
+	name := webdav.FileName(device, time.Now())
+	if err := cl.Upload(ctx, name, []byte(doc)); err != nil {
+		st.Error = err.Error()
+		backups.SaveState(s.Dir, st)
+		return "", err
+	}
+	cl.Prune(ctx, device, webdav.Keep)
+	backups.SaveState(s.Dir, backups.State{Last: time.Now().Unix(), Hash: hash})
+	return name, nil
+}
+
+// WebDAVList lists the backups on the server (JSON), newest first.
+func WebDAVList() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	files, err := webdav.New(backups.WebDAV(s, s.Dir), nil).List(ctx)
+	if err != nil {
+		return "", err
+	}
+	return marshal(files)
+}
+
+// WebDAVDownload fetches a backup's document from the server.
+func WebDAVDownload(name string) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	b, err := webdav.New(backups.WebDAV(s, s.Dir), nil).Download(ctx, name)
+	return string(b), err
+}
+
+// ---------------------------------------------------------------- 局域网分享
+
+var (
+	shareMu sync.Mutex
+	share   *lanshare.Share
+)
+
+type shareView struct {
+	Code    string   `json:"code"`
+	URI     string   `json:"uri"`
+	Addrs   []string `json:"addrs"`
+	Port    int      `json:"port"`
+	Expires int64    `json:"expires"`
+}
+
+// StartShare shares this phone's configuration for five minutes: all of it
+// or only the subscriptions and nodes. The code alone opens it (a computer
+// types it); the QR code holds it too, for another phone. JSON shareView.
+func StartShare(all bool, android, device string) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	opts := `{"nodes":true}`
+	if all {
+		opts = allParts
+	}
+	doc, err := ExportBackup(opts, android)
+	if err != nil {
+		return "", err
+	}
+	sum := lanshare.Summary{Settings: all}
+	if raw, err := s.ExportData(); err == nil {
+		if d, err := store.SummarizeData(raw); err == nil {
+			sum.Groups, sum.Nodes, sum.Policies = d.Subscriptions, d.Nodes+d.Chains, d.Policies
+		}
+	}
+	if all {
+		for _, r := range s.Settings().Rules {
+			if !r.IsStep() {
+				sum.Rules++
+			}
+		}
+	}
+	StopShare()
+	sh, err := lanshare.Start([]byte(doc), sum, device, backupPlatform, false)
+	if err != nil {
+		return "", err
+	}
+	shareMu.Lock()
+	share = sh
+	shareMu.Unlock()
+	return marshal(shareView{Code: sh.Code, URI: sh.URI(), Addrs: sh.Addrs, Port: sh.Port, Expires: sh.Expires.Unix()})
+}
+
+// ShareStatus is the open share's state (lanshare.Waiting, Done, …; "" for
+// none) and who took it, JSON.
+func ShareStatus() string {
+	shareMu.Lock()
+	sh := share
+	shareMu.Unlock()
+	if sh == nil {
+		return `{"status":""}`
+	}
+	st, peer := sh.Status()
+	b, _ := json.Marshal(map[string]string{"status": st, "peer": peer})
+	return string(b)
+}
+
+// StopShare ends the open share.
+func StopShare() {
+	shareMu.Lock()
+	sh := share
+	share = nil
+	shareMu.Unlock()
+	if sh != nil {
+		sh.Stop()
+	}
+}
+
+// IsShareCode reports whether a scanned text is a NextBox share.
+func IsShareCode(text string) bool {
+	_, _, _, ok := lanshare.ParseURI(text)
+	return ok
+}
+
+// InspectShare asks the share a scanned QR code points to what it holds
+// (JSON lanshare.Meta).
+func InspectShare(text string) (string, error) {
+	host, _, _, ok := lanshare.ParseURI(text)
+	if !ok {
+		host = strings.TrimSpace(text)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	m, err := lanshare.Inspect(ctx, host)
+	if err != nil {
+		return "", err
+	}
+	return marshal(m)
+}
+
+// ReceiveShare takes a share: text is a scanned QR code (code and secret in
+// it) or an address with code typed. It returns the backup document for
+// InspectBackup and ImportBackup.
+func ReceiveShare(text, code string) (string, error) {
+	host, secret := strings.TrimSpace(text), ""
+	if h, c, k, ok := lanshare.ParseURI(text); ok {
+		host, code, secret = h, c, k
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	b, _, err := lanshare.Fetch(ctx, host, code, secret)
+	if errors.Is(err, lanshare.ErrWrongCode) {
+		return "", errors.New(i18n.T("配对码不对"))
+	}
+	return string(b), err
+}

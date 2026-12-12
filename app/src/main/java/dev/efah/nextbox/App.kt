@@ -38,6 +38,8 @@ class App : Application() {
             dev.efah.nextbox.data.Updater.autoCheck()
         }
         dev.efah.nextbox.data.Updater.watch()
+        // the daily backup on the phone and the automatic WebDAV backup
+        dev.efah.nextbox.data.Keep.startLoop()
         runCatching { setupLibbox() }.onFailure { Log.e("NextBox", "setup libbox", it) }
         Notifier.createChannel(this)
     }

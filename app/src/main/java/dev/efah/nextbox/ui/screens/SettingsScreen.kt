@@ -124,7 +124,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 }
             }
 
-            IconGroup(T("连接")) {
+            IconGroup(T("连接"), Tints.teal) {
                 IconSwitch(NbIcons.Power, T("打开 App 时自动连接"), T("只在你自己打开 App 时"), autoConnect, { Prefs.setAutoConnect(it) }, tint = Tints.teal)
                 IconSep()
                 IconNav(
@@ -139,7 +139,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 )
             }
 
-            IconGroup(T("节点与订阅")) {
+            IconGroup(T("节点与订阅"), Tints.purple) {
                 IconNav(NbIcons.Refresh, T("自动更新订阅"), null, autoLabel(subAuto), tint = Tints.purple) { dialog = "subAuto" }
                 IconSep()
                 IconNav(
@@ -149,7 +149,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 ) { onOpen(SettingsPages.TEST) }
             }
 
-            IconGroup(T("通知与外观")) {
+            IconGroup(T("通知与外观"), Tints.pink) {
                 IconNav(
                     NbIcons.Bell, T("通知栏"), T("实时网速、流量统计、结算日"),
                     if (notifySpeed || notifyStats) T("已开启") else T("关闭"),
@@ -169,7 +169,7 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
                 IconNav(NbIcons.Globe, T("语言"), null, languages.firstOrNull { it.first == language }?.second?.let { if (language == "auto") T(it) else it }.orEmpty(), tint = Tints.teal) { dialog = "language" }
             }
 
-            IconGroup(T("数据与其他")) {
+            IconGroup(T("数据与其他"), Tints.green) {
                 IconNav(NbIcons.Archive, T("备份与恢复"), T("可以和 Windows 版互相导入"), tint = Tints.green) { onOpen(SettingsPages.BACKUP) }
                 IconSep()
                 IconNav(NbIcons.Settings, T("高级"), T("DNS、端口、局域网、IPv6、FakeIP"), tint = Tints.slate) { onOpen(SettingsPages.ADVANCED) }
@@ -219,10 +219,23 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
 // ---------------------------------------------------------------- rows
 
 @Composable
-fun IconGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle(title)
-        NbCard(padding = PaddingValues(0.dp)) { content() }
+fun IconGroup(title: String, tint: Color = Nb.c.accent, content: @Composable ColumnScope.() -> Unit) {
+    // a panel (2.5.0): the title in a head tinted with the group's colour,
+    // the entries as tiles of their own inside, no hairlines between them
+    NbCard(padding = PaddingValues(0.dp), border = tint.copy(alpha = 0.24f)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to tint.copy(alpha = 0.16f), 1f to Color.Transparent, endY = 150f))
+                .padding(6.dp),
+        ) {
+            Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(16.dp).clip(RoundedCornerShape(5.dp)).background(tint))
+                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                Text(title, style = NbType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, fontSize = 14.sp), color = Nb.c.text)
+            }
+            content()
+        }
     }
 }
 
@@ -302,7 +315,7 @@ private fun BackgroundSheet(onDismiss: () -> Unit) {
             )
             Text(T("背景模糊"), style = NbType.body, color = c.text, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
             val blurs = listOf("none", "light", "strong")
-            dev.efah.nextbox.ui.Segmented(listOf(T("不模糊"), T("轻微"), T("较强")), blurs.indexOf(blur).coerceAtLeast(1), onSelect = { Prefs.setBgBlur(blurs[it]) })
+            dev.efah.nextbox.ui.Segmented(listOf(T("不模糊"), T("轻微"), T("较强")), blurs.indexOf(blur).takeIf { it >= 0 } ?: 1, onSelect = { Prefs.setBgBlur(blurs[it]) })
         }
     }
 }
@@ -312,7 +325,7 @@ fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String
     val c = Nb.c
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(13.dp)).background(c.text.copy(alpha = 0.045f)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -336,7 +349,7 @@ fun IconSwitch(icon: ImageVector, label: String, sub: String?, checked: Boolean,
     val c = Nb.c
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(13.dp)).background(c.text.copy(alpha = 0.045f)).clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -350,10 +363,10 @@ fun IconSwitch(icon: ImageVector, label: String, sub: String?, checked: Boolean,
     }
 }
 
-/** The hairline between two rows of an IconGroup. */
+/** The gap between two entries of an IconGroup (tiles, no hairline). */
 @Composable
 fun IconSep() {
-    HorizontalDivider(color = Nb.c.line.copy(alpha = 0.7f), thickness = 0.5.dp, modifier = Modifier.padding(start = 62.dp))
+    androidx.compose.foundation.layout.Spacer(Modifier.size(5.dp))
 }
 
 // ---------------------------------------------------------------- dialogs

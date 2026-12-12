@@ -46,6 +46,11 @@ object SpeedPick {
             if (Box.status.value != Status.Started) return
         }
         val pick = Nbcore.choosePolicyMember(policy, current, json(latency), json(speed))
+        // a member the user fixed that failed twice in a row: the group picks again
+        runCatching { Nbcore.takePinNotice() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+            Box._notice.value = it
+            Repo.loadPolicies()
+        }
         val out = members[pick] ?: return
         if (pick == current) return
         val c = Libbox.newCommandClient(BoxRunner.QuietHandler(), CommandClientOptions())

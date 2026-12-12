@@ -227,14 +227,7 @@ fun QrDialog(name: String, link: String, details: List<Pair<String, String>> = e
     val toast = LocalToast.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val matrix: BitMatrix? = remember(link) {
-        runCatching {
-            QRCodeWriter().encode(
-                link, BarcodeFormat.QR_CODE, 0, 0,
-                mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 2, EncodeHintType.CHARACTER_SET to "UTF-8"),
-            )
-        }.getOrNull()
-    }
+    val matrix: BitMatrix? = remember(link) { qrMatrix(link) }
     NbAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -254,33 +247,7 @@ fun QrDialog(name: String, link: String, details: List<Pair<String, String>> = e
                     Text(T("这个链接太长，无法生成二维码"))
                 } else {
                     // always dark on white, whatever the theme: scanners expect it
-                    Box(Modifier.size(248.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val cell = size.width / matrix.width
-                            for (y in 0 until matrix.height) {
-                                var x = 0
-                                while (x < matrix.width) {
-                                    if (matrix[x, y]) {
-                                        var run = 1
-                                        while (x + run < matrix.width && matrix[x + run, y]) run++
-                                        drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell * run + 0.5f, cell + 0.5f))
-                                        x += run
-                                    } else {
-                                        x++
-                                    }
-                                }
-                            }
-                        }
-                        // the paw in the middle: about a fifth of the code, within what H corrects
-                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(c.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                                androidx.compose.material3.Icon(
-                                    androidx.compose.ui.res.painterResource(dev.efah.nextbox.R.drawable.ic_stat_paw), null,
-                                    tint = c.accent, modifier = Modifier.size(28.dp),
-                                )
-                            }
-                        }
-                    }
+                    QrImage(matrix, Modifier.size(248.dp))
                     Text(
                         if (subscription) T("二维码里是订阅地址，别人扫了就能用你的订阅，只分享给信任的人") else T("二维码里包含节点的密码，只分享给信任的人"),
                         style = NbType.small, color = c.muted, textAlign = TextAlign.Center,
@@ -322,4 +289,45 @@ private fun saveQr(ctx: android.content.Context, m: BitMatrix, name: String) {
     }
     val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("no uri")
     ctx.contentResolver.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } ?: error("no stream")
+}
+
+/** A QR code of text: error correction H (room for the paw in the middle), or null when it is too long. */
+fun qrMatrix(text: String): BitMatrix? = runCatching {
+    QRCodeWriter().encode(
+        text, BarcodeFormat.QR_CODE, 0, 0,
+        mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 2, EncodeHintType.CHARACTER_SET to "UTF-8"),
+    )
+}.getOrNull()
+
+/** A QR code drawn dark on white whatever the theme (scanners expect it), with the paw in the middle. */
+@Composable
+fun QrImage(matrix: BitMatrix, modifier: Modifier = Modifier) {
+    val c = Nb.c
+    Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cell = size.width / matrix.width
+            for (y in 0 until matrix.height) {
+                var x = 0
+                while (x < matrix.width) {
+                    if (matrix[x, y]) {
+                        var run = 1
+                        while (x + run < matrix.width && matrix[x + run, y]) run++
+                        drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell * run + 0.5f, cell + 0.5f))
+                        x += run
+                    } else {
+                        x++
+                    }
+                }
+            }
+        }
+        // the paw in the middle: about a fifth of the code, within what H corrects
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(c.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.ui.res.painterResource(dev.efah.nextbox.R.drawable.ic_stat_paw), null,
+                    tint = c.accent, modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+    }
 }
