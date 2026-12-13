@@ -122,7 +122,8 @@ private sealed interface Overlay {
     data class Editor(val id: Long, val type: String = "vless") : Overlay
     data object PerApp : Overlay
     data object Rules : Overlay
-    data object Scan : Overlay
+    /** The QR scanner; opened from the backup page ([share]) it only takes a NextBox share. */
+    data class Scan(val share: Boolean = false) : Overlay
     data class RuleSet(val index: Int) : Overlay
     data class RouteTest(val host: String, val pkg: String) : Overlay
     data class Policy(val id: Long) : Overlay
@@ -280,7 +281,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         // a NextBox share (局域网分享): taken on the backup page
         if (dev.efah.nextbox.data.Keep.isShare(text)) {
             dev.efah.nextbox.data.Keep.pendingShare.value = text
-            open(Overlay.Page(SettingsPages.BACKUP))
+            if (stack.lastOrNull() != Overlay.Page(SettingsPages.BACKUP)) open(Overlay.Page(SettingsPages.BACKUP))
             return
         }
         val what = Repo.classify(text)
@@ -413,9 +414,17 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                     is Overlay.RouteTest -> RouteTestScreen(ov.host, ov.pkg) { close() }
                                     is Overlay.Policy -> PolicyEditorScreen(ov.id) { close() }
                                     is Overlay.Chain -> ChainEditorScreen(ov.id, ov.exit) { close() }
-                                    is Overlay.Page -> SettingsPageScreen(ov.key) { close() }
-                                    Overlay.Scan -> ScanScreen(
-                                        onResult = { text -> close(); import(text) },
+                                    is Overlay.Page -> SettingsPageScreen(ov.key, onScan = { open(Overlay.Scan(share = true)) }) { close() }
+                                    is Overlay.Scan -> ScanScreen(
+                                        onResult = { text ->
+                                            close()
+                                            when {
+                                                !ov.share -> import(text)
+                                                // back on the backup page, which receives it
+                                                dev.efah.nextbox.data.Keep.isShare(text) -> dev.efah.nextbox.data.Keep.pendingShare.value = text
+                                                else -> toast.error(T("这不是 NextBox 的分享二维码"))
+                                            }
+                                        },
                                         onClose = { close() },
                                     )
                                 }
@@ -447,7 +456,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                                 },
                                                 onNew = { type -> open(Overlay.Editor(0, type)) },
                                                 onImportClipboard = ::importClipboard,
-                                                onScan = { open(Overlay.Scan) },
+                                                onScan = { open(Overlay.Scan()) },
                                                 onNewChain = { exit -> open(Overlay.Chain(0, exit)) },
                                                 onEditPolicy = { open(Overlay.Policy(it)) },
                                             )

@@ -74,7 +74,7 @@ import kotlinx.serialization.json.put
 
 /** One settings sub-page (see SettingsPages). */
 @Composable
-fun SettingsPageScreen(page: String, onClose: () -> Unit) {
+fun SettingsPageScreen(page: String, onScan: () -> Unit = {}, onClose: () -> Unit) {
     val title = when (page) {
         SettingsPages.AUTO_SELECT -> T("自动选择节点")
         SettingsPages.TEST -> T("测速")
@@ -96,7 +96,7 @@ fun SettingsPageScreen(page: String, onClose: () -> Unit) {
                 SettingsPages.NOTIFY -> NotifyPage()
                 SettingsPages.ADVANCED -> AdvancedPage()
                 SettingsPages.ABOUT -> AboutPage()
-                SettingsPages.BACKUP -> BackupPage()
+                SettingsPages.BACKUP -> BackupPage(onScan)
             }
         }
     }
@@ -508,7 +508,7 @@ private fun ColumnScope.AboutPage() {
  * parts the user ticks.
  */
 @Composable
-private fun ColumnScope.BackupPage() {
+private fun ColumnScope.BackupPage(onScan: () -> Unit) {
     val c = Nb.c
     val ctx = LocalContext.current
     val toast = LocalToast.current
@@ -562,7 +562,7 @@ private fun ColumnScope.BackupPage() {
     val nothing = !nodes && !rules && !look && !other
     Note(T("用密码加密备份文件。Android 版与 Windows 版的备份可以互相导入。"))
     // kept for you: the daily backup, WebDAV, 局域网分享 (KeepCards.kt)
-    KeepCards { text, pw -> inspect(text, pw) }
+    KeepCards(onScan) { text, pw -> inspect(text, pw) }
     NbCard {
         Text(T("导出备份"), style = NbType.bodyBold, color = c.text)
         Spacer(Modifier.height(4.dp))

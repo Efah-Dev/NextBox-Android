@@ -36,8 +36,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.efah.nextbox.data.Keep
 import dev.efah.nextbox.data.Repo
 import dev.efah.nextbox.ui.BtnKind
@@ -63,12 +61,12 @@ import kotlinx.serialization.json.buildJsonObject
  * shows the usual import sheet.
  */
 @Composable
-fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
+fun ColumnScope.KeepCards(onScan: () -> Unit, open: (content: String, password: String) -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val state by Repo.state.collectAsState()
-    var dialog by remember { mutableStateOf<String?>(null) } // local | remote | webdav | share | scan
+    var dialog by remember { mutableStateOf<String?>(null) } // local | remote | webdav | share | receive
     var dav by remember { mutableStateOf(Keep.WebDAV()) }
     var davState by remember { mutableStateOf(Keep.WebDAVState()) }
     var busy by remember { mutableStateOf(false) }
@@ -86,7 +84,7 @@ fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
             receiving = false
         }
     }
-    // a share scanned on the node page comes here
+    // a share scanned (from here or the node page, on the full-screen scanner) comes here
     val pending by Keep.pendingShare.collectAsState()
     LaunchedEffect(pending) {
         val text = pending ?: return@LaunchedEffect
@@ -148,7 +146,7 @@ fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
             NbButton(T("分享到电脑"), { dialog = "share" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
             NbButton(T("从电脑接收"), { dialog = "receive" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
         }
-        NbButton(if (receiving) T("正在接收…") else T("扫码接收（另一台手机）"), { dialog = "scan" }, Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), kind = BtnKind.Text, enabled = !receiving)
+        NbButton(if (receiving) T("正在接收…") else T("扫码接收（另一台手机）"), onScan, Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), kind = BtnKind.Text, enabled = !receiving)
     }
 
     when (dialog) {
@@ -169,17 +167,6 @@ fun ColumnScope.KeepCards(open: (content: String, password: String) -> Unit) {
         "receive" -> ReceiveDialog({ dialog = null }) { content ->
             dialog = null
             open(content, "")
-        }
-        "scan" -> Dialog(onDismissRequest = { dialog = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Box(Modifier.fillMaxSize()) {
-                ScanScreen(
-                    onResult = { text ->
-                        dialog = null
-                        if (Keep.isShare(text)) receive(text) else toast.error(T("这不是 NextBox 的分享二维码"))
-                    },
-                    onClose = { dialog = null },
-                )
-            }
         }
     }
 }
