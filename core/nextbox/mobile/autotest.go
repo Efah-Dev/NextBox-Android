@@ -2,6 +2,7 @@ package nbcore
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,8 @@ var (
 	autoMu     sync.Mutex
 	autoGroups []autotest.Group // the automatic policy groups of the config BuildConfig made last
 	autoClock  *autotest.Clock
+	// autoQuiet: the next StartAutoTest skips the tests at the start (QuietNextStart)
+	autoQuiet bool
 )
 
 // StartAutoTest tests the automatic policy groups of the config built last
@@ -35,7 +38,15 @@ func StartAutoTest(t GroupTester) int32 {
 	autoMu.Lock()
 	defer autoMu.Unlock()
 	autoClock.Stop()
-	autoClock = autotest.Start(autoGroups, func(g autotest.Group, why autotest.Why) {
+	groups := autoGroups
+	if autoQuiet {
+		groups = slices.Clone(groups)
+		for i := range groups {
+			groups[i].Now = false
+		}
+		autoQuiet = false
+	}
+	autoClock = autotest.Start(groups, func(g autotest.Group, why autotest.Why) {
 		if !g.Picked() {
 			t.TestGroup(g.Tag)
 			return
@@ -118,13 +129,13 @@ func intMap[V int | int64](s string) map[int64]V {
 	return out
 }
 
-
 // StopAutoTest ends the clock (the core stopped).
 func StopAutoTest() {
 	autoMu.Lock()
 	defer autoMu.Unlock()
 	autoClock.Stop()
 	autoClock = nil
+	autoQuiet = false
 }
 
 // NetworkChanged tells the clock that the phone moved to another network:
@@ -134,4 +145,13 @@ func NetworkChanged() {
 	c := autoClock
 	autoMu.Unlock()
 	c.NetworkChanged()
+}
+
+// QuietNextStart makes the next StartAutoTest skip the tests every
+// automatic group has right after connecting: a reload for a member the user
+// picked keeps the last results (StopAutoTest forgets it).
+func QuietNextStart() {
+	autoMu.Lock()
+	autoQuiet = true
+	autoMu.Unlock()
 }

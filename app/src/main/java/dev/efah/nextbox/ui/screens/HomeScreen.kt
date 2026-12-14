@@ -193,11 +193,13 @@ fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> U
     val policies by Repo.policies.collectAsState()
     LaunchedEffect(state.selectedPolicy) { if (state.selectedPolicy != 0L) Repo.loadPolicies() }
     val policy = policies.firstOrNull { it.id == state.selectedPolicy }
-    val member by produceState<Profile?>(null, policy?.id, runningNode, status) {
+    val member by produceState<Profile?>(null, policy?.id, policy?.pinned, policy?.selected, runningNode, status) {
         val id = when {
             policy == null -> 0L
             status == Status.Started && runningNode != 0L -> runningNode
-            else -> policy.selected.takeIf { it != 0L } ?: policy.nodes.firstOrNull()?.id ?: 0L
+            // until the core names it: a member the user fixed, else the last pick
+            else -> policy.pinned.takeIf { id -> policy.mode != "select" && id != 0L && policy.nodes.any { it.id == id } }
+                ?: policy.selected.takeIf { it != 0L } ?: policy.nodes.firstOrNull()?.id ?: 0L
         }
         value = if (id != 0L) Repo.profile(id) else null
     }

@@ -97,6 +97,8 @@ class ToastData(val text: String, val kind: ToastKind, val action: String?, val 
  */
 class Toaster(private val post: (ToastData) -> Unit) : (String) -> Unit {
     override fun invoke(text: String) = post(ToastData(text, ToastKind.Info, null, null))
+    /** A note with one action (a tap on it runs [onAction]). */
+    operator fun invoke(text: String, action: String, onAction: () -> Unit) = post(ToastData(text, ToastKind.Info, action, onAction))
     fun ok(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Ok, action, onAction))
     fun error(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Error, action, onAction))
 }

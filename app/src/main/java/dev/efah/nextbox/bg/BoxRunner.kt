@@ -168,14 +168,26 @@ class BoxRunner(
         while (it.hasNext()) {
             val g = it.next() ?: continue
             if (g.tag != p.tag) continue
-            val id = p.nodes[g.selected] ?: return
-            if (id == nodeId) return
-            nodeId = id
-            Box._via.value = runCatching { NbJson.decodeFromString<dev.efah.nextbox.data.Profile>(Nbcore.profile(id)).name }.getOrDefault(g.selected)
-            Box._runningNode.value = id
-            notifier.update(label(), Box.speed.value, Box.session.value, usage)
+            onSelected(g.tag, g.selected)
             return
         }
+    }
+
+    /**
+     * The member a selector uses, from the status stream or right after the
+     * app moved it (Box.selectOutbound): shown on the home page and in the
+     * notification when it is the policy group the connection uses.
+     */
+    @Synchronized
+    fun onSelected(tag: String, outbound: String) {
+        val p = policy ?: return
+        if (tag != p.tag) return
+        val id = p.nodes[outbound] ?: return
+        if (id == nodeId) return
+        nodeId = id
+        Box._via.value = runCatching { NbJson.decodeFromString<dev.efah.nextbox.data.Profile>(Nbcore.profile(id)).name }.getOrDefault(outbound)
+        Box._runningNode.value = id
+        notifier.update(label(), Box.speed.value, Box.session.value, usage)
     }
 
     private suspend fun onStarted() {

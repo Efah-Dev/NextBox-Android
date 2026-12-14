@@ -973,5 +973,16 @@
   "最近": "Recent",
   "%d 项": "%d items",
   "单个节点 / 分组…": "A node / group…",
-  "方式、测试、超时、并发": "Method, test, timeout, concurrency"
+  "方式、测试、超时、并发": "Method, test, timeout, concurrency",
+  "已选中，只对走这个分组代理的规则生效": "Picked; it only applies to the rules that use this policy group",
+  "已固定，只对走这个分组代理的规则生效": "Fixed; it only applies to the rules that use this policy group",
+  "已选中，但当前连接没有使用这个分组代理": "Picked, but the connection does not use this policy group",
+  "已固定，但当前连接没有使用这个分组代理": "Fixed, but the connection does not use this policy group",
+  "改用": "Use it",
+  "已切换到 %s": "Switched to %s",
+  "已固定，当前连接已切换到 %s": "Fixed; the connection now uses %s",
+  "已选中 %s，连接后使用": "Picked %s; used once connected",
+  "已固定 %s，连接后使用": "Fixed %s; used once connected",
+  "已固定 · 只对走这个分组代理的规则生效": "Fixed · only for the rules that use this group",
+  "已固定 · 当前连接未使用这个分组代理": "Fixed · the connection does not use this group"
 }

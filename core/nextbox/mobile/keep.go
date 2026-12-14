@@ -51,6 +51,67 @@ func PinPolicyNode(id, node int64) error {
 	return s.SetPolicyPinned(id, node)
 }
 
+// policySwitch is how a running core takes a member picked in a policy
+// group (PickPolicyNode): Group and Node to move the selector in place, or
+// Reload when the group has to be built again; neither when the running
+// connection does not use the group.
+type policySwitch struct {
+	Group  string `json:"group,omitempty"`
+	Node   string `json:"node,omitempty"`
+	Reload bool   `json:"reload,omitempty"`
+}
+
+// PickPolicyNode picks the member of a select group, or fixes one of an
+// automatic group (0 lets go), as NextBox for Windows does, and says how a
+// running core takes it (policySwitch, JSON). A group the running core built
+// as a selector (a select group, one NextBox picks for, one with a fixed
+// member) moves in place, with no reload and no test; a latency group turns
+// into a selector (or back) only with a reload.
+func PickPolicyNode(id, node int64) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	p, ok := s.Policy(id)
+	if !ok {
+		return "", errors.New(i18n.T("分组代理不存在"))
+	}
+	wasSelector := p.Mode == store.PolicySelect || p.Picked() || p.IsPinned()
+	target := node
+	if p.Automatic() {
+		pinMu.Lock()
+		delete(pinFails, id)
+		pinMu.Unlock()
+		if err := s.SetPolicyPinned(id, node); err != nil {
+			return "", err
+		}
+		if node == 0 {
+			// let go: a group NextBox picks for goes back to its last pick; a
+			// latency group back to the core's own test (a urltest)
+			target = 0
+			if p.Picked() {
+				target = p.Selected
+			}
+		}
+	} else if err := s.SetPolicySelected(id, node); err != nil {
+		return "", err
+	}
+	sw := policySwitch{}
+	if PolicyUsed(id) {
+		sw.Reload = true
+		if wasSelector && target != 0 {
+			if in, err := connectInput(s, phoneSettings(s.Settings())); err == nil {
+				_, ntags, ptags := in.Tags()
+				if g, n := ptags[id], ntags[target]; g != "" && n != "" {
+					sw = policySwitch{Group: g, Node: n}
+				}
+			}
+		}
+	}
+	b, _ := json.Marshal(sw)
+	return string(b), nil
+}
+
 // TakePinNotice is the message of a group that let go of its fixed member
 // (two failed tests in a row), once; "" when there is none.
 func TakePinNotice() string {

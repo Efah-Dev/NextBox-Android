@@ -91,8 +91,9 @@ fun PolicyUseCard(
     // a member the user fixed in an automatic group (2.5.0)
     val pinned = p.pinned.takeIf { id -> p.mode != "select" && id != 0L && p.nodes.any { it.id == id } } ?: 0L
     val current = when {
-        pinned != 0L -> pinned
+        // the member the core runs, as the home page and the notification show it
         used && now != 0L -> now
+        pinned != 0L -> pinned
         p.mode == "select" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: p.nodes.firstOrNull()?.id ?: 0L
         // 下载最快: the member the last download test picked
         p.mode == "speed" || p.mode == "fallback" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: 0L
@@ -117,9 +118,16 @@ fun PolicyUseCard(
             }
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = NbType.bodyBold, color = if (used) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // a fixed member: where it takes effect (the home page shows the connection's)
                 Text(
-                    if (pinned != 0L) T("已固定 · 测试照常进行") else dev.efah.nextbox.ui.policyHow(p),
-                    style = NbType.small, color = if (pinned != 0L) c.accentInk else c.muted, maxLines = 1,
+                    when {
+                        pinned == 0L -> dev.efah.nextbox.ui.policyHow(p)
+                        used -> T("已固定 · 测试照常进行")
+                        p.rules > 0 -> T("已固定 · 只对走这个分组代理的规则生效")
+                        else -> T("已固定 · 当前连接未使用这个分组代理")
+                    },
+                    style = NbType.small, color = if (pinned != 0L && (used || p.rules > 0)) c.accentInk else c.muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             when {

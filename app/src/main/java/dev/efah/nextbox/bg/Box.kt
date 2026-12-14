@@ -132,6 +132,35 @@ object Box {
     }
 
     /**
+     * [reloadIfRunning] for a member the user picked in a policy group: the
+     * tests every automatic group has right after connecting are skipped
+     * (the last results stand), the group's own clock goes on.
+     */
+    fun reloadQuietly() {
+        if (runner == null || _status.value != Status.Started) return
+        runCatching { dev.efah.nextbox.nbcore.Nbcore.quietNextStart() }
+        reloadIfRunning()
+    }
+
+    /**
+     * Moves a selector of the running core to one of its outbounds in place
+     * (no reload, connections kept), as NextBox for Windows does; false when
+     * it could not. Blocks: call it off the main thread.
+     */
+    fun selectOutbound(group: String, outbound: String): Boolean {
+        val r = runner ?: return false
+        if (_status.value != Status.Started) return false
+        val c = dev.efah.nextbox.libbox.Libbox.newCommandClient(BoxRunner.QuietHandler(), dev.efah.nextbox.libbox.CommandClientOptions())
+        val moved = runCatching {
+            c.connect()
+            c.selectOutbound(group, outbound)
+        }.isSuccess
+        runCatching { c.disconnect() }
+        if (moved) r.onSelected(group, outbound)
+        return moved
+    }
+
+    /**
      * Proxy for downloading subscriptions and rule-sets in proxy-only mode.
      * In VPN mode the download goes through the VPN like any other app.
      */

@@ -818,19 +818,30 @@ object Repo {
     fun policyRuntime(): PolicyRuntime? =
         runCatching { Nbcore.policyRuntime().takeIf { it.isNotEmpty() }?.let { NbJson.decodeFromString<PolicyRuntime>(it) } }.getOrNull()
 
-    /** Fixes a member of an automatic policy group (0 lets go); a running core that uses the group reloads. */
-    suspend fun pinPolicyNode(id: Long, node: Long): Result<Unit> {
-        val r = call { Nbcore.pinPolicyNode(id, node) }
-        loadPolicies()
-        if (r.isSuccess && Nbcore.policyUsed(id)) Box.reloadIfRunning()
-        return r
-    }
+    /** Fixes a member of an automatic policy group (0 lets go); see [pickPolicyNode]. */
+    suspend fun pinPolicyNode(id: Long, node: Long): Result<Unit> = pickPolicyNode(id, node)
 
-    suspend fun selectPolicyNode(id: Long, node: Long): Result<Unit> {
-        val r = call { Nbcore.selectPolicyNode(id, node) }
+    /** Picks the member of a select group; see [pickPolicyNode]. */
+    suspend fun selectPolicyNode(id: Long, node: Long): Result<Unit> = pickPolicyNode(id, node)
+
+    /** How a running core takes a picked member (nbcore PickPolicyNode). */
+    @kotlinx.serialization.Serializable
+    private data class PolicySwitch(val group: String = "", val node: String = "", val reload: Boolean = false)
+
+    /**
+     * A member picked (select group) or fixed (automatic group, 0 lets go):
+     * a running core that uses the group moves to it in place, as on
+     * Windows (no reload, no test); only a latency group turning into a
+     * selector or back reloads, and then without testing again.
+     */
+    private suspend fun pickPolicyNode(id: Long, node: Long): Result<Unit> {
+        val r = call { Nbcore.pickPolicyNode(id, node) }
         loadPolicies()
-        if (r.isSuccess && Nbcore.policyUsed(id)) Box.reloadIfRunning()
-        return r
+        val sw = r.getOrElse { return Result.failure(it) }
+            .let { runCatching { NbJson.decodeFromString<PolicySwitch>(it) }.getOrDefault(PolicySwitch()) }
+        val moved = sw.group.isNotEmpty() && withContext(Dispatchers.IO) { Box.selectOutbound(sw.group, sw.node) }
+        if (!moved && (sw.reload || sw.group.isNotEmpty())) Box.reloadQuietly()
+        return Result.success(Unit)
     }
 
     /** The regions a policy group can pick, in the desktop app's order. */

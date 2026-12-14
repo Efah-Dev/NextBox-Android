@@ -605,8 +605,22 @@ fun NodesScreen(
                         },
                         onPick = { id ->
                             scope.launch {
-                                if (p.mode == "select") Repo.selectPolicyNode(p.id, id)
-                                else if (id != p.pinned) Repo.pinPolicyNode(p.id, id).onSuccess { toast(if (id == 0L) T("已恢复自动选择") else T("已固定，测试照常进行但不会自动切换")) }
+                                val select = p.mode == "select"
+                                if (!select && id == p.pinned) return@launch
+                                val r = if (select) Repo.selectPolicyNode(p.id, id) else Repo.pinPolicyNode(p.id, id)
+                                r.onFailure { toast.error(it.message ?: T("切换失败")) }
+                                if (r.isFailure) return@launch
+                                // say where the pick takes effect: the home page shows the connection's
+                                val name = p.nodes.firstOrNull { it.id == id }?.name.orEmpty()
+                                when {
+                                    !select && id == 0L -> toast(T("已恢复自动选择"))
+                                    used && dev.efah.nextbox.bg.Box.isRunning -> toast.ok(if (select) T("已切换到 %s", name) else T("已固定，当前连接已切换到 %s", name))
+                                    used -> toast.ok(if (select) T("已选中 %s，连接后使用", name) else T("已固定 %s，连接后使用", name))
+                                    p.rules > 0 -> toast(if (select) T("已选中，只对走这个分组代理的规则生效") else T("已固定，只对走这个分组代理的规则生效"))
+                                    else -> toast(if (select) T("已选中，但当前连接没有使用这个分组代理") else T("已固定，但当前连接没有使用这个分组代理"), T("改用")) {
+                                        scope.launch { Repo.usePolicy(p.id) }
+                                    }
+                                }
                             }
                         },
                         latencyOf = { id -> nodeById[id]?.latency ?: 0 },
