@@ -268,7 +268,10 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
 
     fun importNodes(text: String) {
         scope.launch {
-            Repo.importText(text).onSuccess { toast.ok(it); stack.clear(); tab = Tab.Nodes }.onFailure { toast.error(it.message ?: T("导入失败")) }
+            Repo.importText(text).onSuccess { msg ->
+                Repo.takeSkipped()?.let { s -> toast.ok(msg, T("查看")) { Repo.showSkipped(s) } } ?: toast.ok(msg)
+                stack.clear(); tab = Tab.Nodes
+            }.onFailure { toast.error(it.message ?: T("导入失败")) }
         }
     }
 
@@ -362,13 +365,16 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     LaunchedEffect(Unit) {
         Repo.notices.collect { n ->
             when (n.ok) {
-                true -> toast.ok(n.text)
+                true -> n.skipped?.let { s -> toast.ok(n.text, T("查看")) { Repo.showSkipped(s) } } ?: toast.ok(n.text)
                 false -> toast.error(n.text)
                 null -> toast(n.text)
             }
         }
     }
     val clashAsk by Repo.clashAsk.collectAsState()
+    // which nodes an import left out and why (the 查看 of its message, the mark on a group's card)
+    val skippedShown by Repo.skippedShown.collectAsState()
+    skippedShown?.let { dev.efah.nextbox.ui.screens.SkippedSheet(it) { Repo.showSkipped(null) } }
 
     BackHandler(enabled = overlay != null || tab != Tab.Home) {
         if (overlay != null) close() else tab = Tab.Home

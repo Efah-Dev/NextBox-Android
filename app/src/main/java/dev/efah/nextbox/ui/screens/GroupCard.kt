@@ -193,6 +193,15 @@ private fun CardPage(
                     }
                     Text(sub, style = NbType.small, color = if (busy) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // the last update left nodes out: a mark that opens the reasons
+                val left = g?.skipped
+                if (left != null && left.count > 0 && !busy) {
+                    Text(
+                        T("%d 个未导入", left.count), style = NbType.small, color = SkippedInk, maxLines = 1,
+                        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(50)).background(SkippedInk.copy(alpha = 0.16f))
+                            .clickable { dev.efah.nextbox.data.Repo.showSkipped(left) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
                 // latency and speed sorts show on their own tiles below, so the
                 // chip is only for the other orders (name, region …)
                 if (g != null && g.sortBy.isNotEmpty() && g.sortBy != "latency" && g.sortBy != "speed") {

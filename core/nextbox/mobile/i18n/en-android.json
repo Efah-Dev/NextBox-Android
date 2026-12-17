@@ -1,4 +1,13 @@
 {
+  "查看": "View",
+  "有 %d 个节点没有导入": "%d nodes were not imported",
+  "这些节点用到了内核不支持的协议或选项，其余节点已正常导入。": "These nodes use a protocol or an option the core does not support. The other nodes were imported.",
+  "复制清单": "Copy the list",
+  "知道了": "Got it",
+  "已复制": "Copied",
+  "%d 个未导入": "%d not imported",
+  "新安装": "New",
+  "正在更新应用列表": "Updating the list of apps",
   "首页": "Home",
   "节点": "Nodes",
   "用量": "Usage",

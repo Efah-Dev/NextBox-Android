@@ -21,6 +21,16 @@ data class SubUsage(
     val expire: Long = 0,
 )
 
+/** What an import left out (store.SkipSummary): the reasons, the commonest first, and the entries (the first 200). */
+@Serializable
+data class Skipped(val count: Int = 0, val reasons: List<SkipReason> = emptyList(), val items: List<SkipItem> = emptyList())
+
+@Serializable
+data class SkipReason(val reason: String = "", val count: Int = 0)
+
+@Serializable
+data class SkipItem(val name: String = "", val reason: String = "")
+
 @Serializable
 data class Group(
     val id: Long,
@@ -43,6 +53,8 @@ data class Group(
     val suggestedDns: GroupDns? = null,
     /** The user turned the suggested DNS off. */
     val noSubDns: Boolean = false,
+    /** What the last update left out and why; null when it took every node. */
+    val skipped: Skipped? = null,
 ) {
     val isSubscription: Boolean get() = url.isNotEmpty()
     /**

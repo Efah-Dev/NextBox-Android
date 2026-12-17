@@ -224,7 +224,17 @@ object Repo {
     }
 
     /** A message for the user from work that goes on after the page that started it. */
-    class Notice(val text: String, val ok: Boolean?) // null: neither a success nor a failure
+    class Notice(val text: String, val ok: Boolean?, val skipped: Skipped? = null) // ok null: neither a success nor a failure
+
+    /** What the import that just ended left out (once); null when it took everything. */
+    fun takeSkipped(): Skipped? = runCatching {
+        Nbcore.takeSkipped().takeIf { it.isNotEmpty() }?.let { NbJson.decodeFromString(Skipped.serializer(), it) }
+    }.getOrNull()?.takeIf { it.count > 0 }
+
+    /** The list the sheet shows (which nodes were not imported and why); null: no sheet. */
+    private val _skippedShown = MutableStateFlow<Skipped?>(null)
+    val skippedShown: StateFlow<Skipped?> = _skippedShown.asStateFlow()
+    fun showSkipped(s: Skipped?) { _skippedShown.value = s }
 
     private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 8)
     val notices: SharedFlow<Notice> = _notices
@@ -252,7 +262,7 @@ object Repo {
         scope.launch {
             try {
                 updateSubscription(groupId)
-                    .onSuccess { _notices.tryEmit(Notice(it, true)); askClashOnce(groupId) }
+                    .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped())); askClashOnce(groupId) }
                     .onFailure { _notices.tryEmit(Notice(T("更新失败：") + (it.message ?: T("未知错误")), false)) }
             } finally {
                 _updating.update { it - groupId }
@@ -266,7 +276,7 @@ object Repo {
         scope.launch {
             try {
                 addSubscription(name, url)
-                    .onSuccess { _notices.tryEmit(Notice(it, true)); askClashOnce(_state.value.currentGroupId) }
+                    .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped())); askClashOnce(_state.value.currentGroupId) }
                     .onFailure { _notices.tryEmit(Notice(T("获取订阅失败：") + (it.message ?: T("未知错误")), false)) }
             } finally {
                 _updating.update { it - ADDING }
@@ -472,6 +482,8 @@ object Repo {
                 for (g in due) {
                     lastAttempt[g.id] = now
                     runCatching { Nbcore.updateSubscription(g.id, Box.subscriptionProxy()) }
+                    // nobody is watching this update: what it left out shows on the group's card only
+                    runCatching { Nbcore.takeSkipped() }
                 }
             }
             runCatching { refreshNow() }

@@ -336,6 +336,8 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 	}
 	// the addresses its hosts give its own nodes, always used for them
 	g.NodeHosts = res.NodeHosts()
+	// what this update left out, kept with the subscription (shown on its card)
+	g.Skipped = store.SummariseSkipped(res.Skipped)
 	if err := s.UpdateGroup(g); err != nil {
 		return "", err
 	}
@@ -586,5 +588,29 @@ func skipNote(skipped []string) string {
 	if len(skipped) == 0 {
 		return ""
 	}
-	return fmt.Sprintf(i18n.T("，跳过 %d 条（%s）"), len(skipped), skipped[0])
+	skippedMu.Lock()
+	lastSkipped = store.SummariseSkipped(skipped)
+	skippedMu.Unlock()
+	return fmt.Sprintf(i18n.T("，%d 个未导入"), len(skipped))
+}
+
+// What the last import or subscription update left out, for the message
+// that reports it (its 查看 button).
+var (
+	skippedMu   sync.Mutex
+	lastSkipped *store.SkipSummary
+)
+
+// TakeSkipped returns, once, what the last import left out and why, as JSON
+// (store.SkipSummary); "" when it took everything.
+func TakeSkipped() string {
+	skippedMu.Lock()
+	s := lastSkipped
+	lastSkipped = nil
+	skippedMu.Unlock()
+	if s == nil {
+		return ""
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
 }

@@ -1,4 +1,11 @@
 {
+  "REALITY 的 short id（sid=": "REALITY's short id (sid=",
+  "）应为不超过 16 位、位数为偶数的十六进制": ") must be hexadecimal, an even number of digits and at most 16",
+  "%s 协议不能从链接导入（sing-box 内核不支持，或需要用别的方式添加）": "%s cannot be imported from a link (sing-box has no support for it, or it is added another way)",
+  "Shadowsocks 2022（%s）的密码应为 %d 字节密钥的 Base64": "The password of Shadowsocks 2022 (%s) must be the Base64 of a %d-byte key",
+  "Trojan-Go 的 Shadowsocks 二次加密 sing-box 内核不支持": "sing-box has no support for Trojan-Go's second layer of Shadowsocks encryption",
+  "TUN 已开启：TCP 握手会被 TUN 接管，本次改用 URL 测试": "The TUN is on: it would answer a TCP handshake itself, so this test uses URL tests",
+  "，%d 个未导入": ", %d not imported",
   " 已启动": " started",
   " 等 {0} 个": " and {0} more",
   " 链接": " link",
