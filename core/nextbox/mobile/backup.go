@@ -273,6 +273,7 @@ func ImportBackup(content, options string) (string, error) {
 	var done []string
 	var res importResult
 	var ids store.IDMap
+	skippedNote := "" // nodes of the backup that this version cannot use
 	if o.Nodes && len(doc.Profiles) > 0 {
 		m, err := s.ImportData(doc.Profiles, o.Replace)
 		if err != nil {
@@ -280,7 +281,10 @@ func ImportBackup(content, options string) (string, error) {
 		}
 		ids = m
 		sum, _ := store.SummarizeData(doc.Profiles)
-		done = append(done, fmt.Sprintf(i18n.T("%d 个节点"), sum.Nodes+sum.Chains))
+		done = append(done, fmt.Sprintf(i18n.T("%d 个节点"), sum.Nodes+sum.Chains-len(m.Unsupported)))
+		if n := len(m.Unsupported); n > 0 {
+			skippedNote = fmt.Sprintf(i18n.T("备份里有 %d 个节点是新版 NextBox 才支持的类型，这个版本无法使用，已跳过"), n)
+		}
 	}
 	if len(doc.Settings) > 0 {
 		// only the parts the backup has: a backup of the other settings must
@@ -335,6 +339,9 @@ func ImportBackup(content, options string) (string, error) {
 	}
 	s.Flush()
 	res.Message = i18n.T("已导入：") + strings.Join(done, i18n.T("、"))
+	if skippedNote != "" {
+		res.Message += i18n.T("。") + skippedNote
+	}
 	return marshal(res)
 }
 

@@ -1654,5 +1654,7 @@
   "已发送到 %s": "Sent to %s",
   "删除这份备份": "Delete this backup",
   "没找到。请确认手机已打开「从电脑接收」，并且和电脑在同一个局域网": "None found. Make sure the phone is on “Receive from computer” and on the same local network",
-  "正在获取订阅「{0}」…": "Fetching subscription “{0}”…"
+  "正在获取订阅「{0}」…": "Fetching subscription “{0}”…",
+  "备份里有 %d 个节点是新版 NextBox 才支持的类型，这个版本无法使用，已跳过": "%d nodes of the backup are of kinds only a newer NextBox supports: this version cannot use them and left them out",
+  "。": ". "
 }

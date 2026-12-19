@@ -220,7 +220,11 @@ data class RouteMatch(
 )
 
 @Serializable
-data class DataSummary(val groups: Int = 0, val subscriptions: Int = 0, val nodes: Int = 0, val chains: Int = 0, val policies: Int = 0)
+data class DataSummary(
+    val groups: Int = 0, val subscriptions: Int = 0, val nodes: Int = 0, val chains: Int = 0, val policies: Int = 0,
+    /** Nodes this version cannot use (kinds of a newer NextBox): the import leaves them out. */
+    val unsupported: Int = 0,
+)
 
 @Serializable
 data class BackupInfo(

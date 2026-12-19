@@ -993,5 +993,6 @@
   "已选中 %s，连接后使用": "Picked %s; used once connected",
   "已固定 %s，连接后使用": "Fixed %s; used once connected",
   "已固定 · 只对走这个分组代理的规则生效": "Fixed · only for the rules that use this group",
-  "已固定 · 当前连接未使用这个分组代理": "Fixed · the connection does not use this group"
+  "已固定 · 当前连接未使用这个分组代理": "Fixed · the connection does not use this group",
+  "备份里有 %d 个节点是新版 NextBox 才支持的类型，这个版本无法使用：导入时会跳过，只导入支持的节点。": "%d nodes of the backup are of kinds only a newer NextBox supports and this version cannot use them: the import leaves them out and takes the rest."
 }

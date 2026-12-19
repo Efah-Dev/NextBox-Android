@@ -665,6 +665,7 @@ private fun ImportSheet(i: BackupInfo, onDismiss: () -> Unit, onImport: (BackupP
             if (i.hasSettings) PartRow(other, T("其他设置"), if (fromOther) T("DNS、测速") else T("全部，包括代理范围")) { other = it }
         }
         val notes = buildList {
+            if (nodes && i.hasNodes && i.summary.unsupported > 0) add(T("备份里有 %d 个节点是新版 NextBox 才支持的类型，这个版本无法使用：导入时会跳过，只导入支持的节点。", i.summary.unsupported))
             if (rules && i.desktopRules > 0) add(T("其中 %d 条按电脑程序分流，只在 Windows 版生效，会原样保留，再导出给电脑时不会丢。", i.desktopRules))
             if (rules && i.scenes.isNotEmpty()) add(T("电脑上打开的「%s」会变成同名规则集，放在原来的位置。", i.scenes.joinToString(T("、")) { sceneName(it) }))
             if (fromOther && ((rules && i.hasRules) || (other && i.hasSettings))) add(T("全部直连的选择、端口、TUN 等这台手机的设置不会被覆盖。"))
