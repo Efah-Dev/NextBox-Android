@@ -81,6 +81,7 @@ while one of that subscription's nodes is connected they replace the remote DNS 
 
 ## What each version added
 
+- **2.5.2**: fixes connecting failing when a rule names the list of foreign sites (geolocation-!cn).
 - **2.5.1**: imports list the nodes that were left out and why; the app list follows installs and removals; fixes for node configurations that kept the core from starting; better share-link compatibility.
 - **2.5.0**: fixed nodes in policy groups, LAN sharing, WebDAV backups, daily local backups, a choice of notification style, grouped settings panels, the search kept, sing-box 1.14.9
 - **2.4.0**: smart resolve, a Usage tab in Activity, tests and sorting on policy group cards, in-app updates, unlock check, WARP nodes, Snell, rules to a single node, ad-blocking lists, traffic by app in Activity, subscription QR codes, node domain DNS, sing-box 1.14.7
