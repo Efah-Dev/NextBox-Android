@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,38 +142,6 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                 .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = LocalBottomInset.current + 24.dp),
         ) {
             val r = result
-            // something to try with one tap: common sites, then the last ones tried
-            @Composable
-            fun TryChips(title: String, list: List<String>) {
-                if (list.isEmpty()) return
-                Text(title, style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 6.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    list.forEach { h ->
-                        Text(
-                            h, style = NbType.small.copy(fontSize = 13.sp), color = if (h == input) c.accentInk else c.text,
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (h == input) c.accentSoft else c.text.copy(alpha = 0.05f))
-                                .clickable { input = h }.padding(horizontal = 12.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-            }
-            if (r == null) {
-                NbCard(padding = PaddingValues(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
-                            Icon(NbIcons.Route, null, tint = c.accentInk, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            error ?: T("输入网址或 IP，看它在第几步被接住、从哪里出去。也可以选上发起连接的应用。"),
-                            style = NbType.small, color = if (error != null) c.bad else c.muted, modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-            TryChips(T("常用"), listOf("google.com", "chatgpt.com", "youtube.com", "bilibili.com", "8.8.8.8"))
-            TryChips(T("最近"), recent)
-            Spacer(Modifier.height(12.dp))
             // the route as the rules page shows it: LAN, the steps in order, everything else
             // (the scenes the phone does not show are left out; index is the rule's place in Settings.rules)
             data class Step(val title: String, val on: Boolean, val index: Int)
@@ -213,72 +182,50 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                 }
             }
             val landed = r != null && lit >= hit
-            val cur = if (r == null) -1 else minOf(lit, hit)
-            steps.forEachIndexed { i, st ->
-                val isHit = landed && i == hit
-                val on = st.on
-                val step = if (i == 0) "lan" else ""
-                val target = if (r != null && i == hit) r.target else ""
-                val tone = when {
-                    !isHit -> c.accent
-                    target == "final" -> if (direct) RuleUi.targetColors("direct", c).second else c.accentInk
-                    step == "lan" -> RuleUi.targetColors("direct", c).second
-                    else -> RuleUi.targetColors(target, c).second
-                }
-                val toneBg = when {
-                    !isHit -> c.card
-                    target == "final" -> if (direct) RuleUi.targetColors("direct", c).first else c.accentSoft
-                    step == "lan" -> RuleUi.targetColors("direct", c).first
-                    else -> RuleUi.targetColors(target, c).first
-                }
-                val passed = r != null && i < hit && i <= lit
-                val state2 = when {
-                    r == null -> ""
-                    isHit -> T("在这一步接住")
-                    !on && passed -> T("没开，跳过")
-                    passed -> T("没匹配，继续")
-                    i > hit -> T("不再经过")
-                    else -> ""
-                }
-                val dot by animateDpAsState(if (isHit) 22.dp else 14.dp, label = "dot")
-                val cardBg by animateColorAsState(if (isHit) toneBg else c.card.copy(alpha = if (passed || r == null || i <= hit) 1f else 0.5f), label = "bg")
-                val cardLine by animateColorAsState(if (isHit) tone else c.cardBorder, label = "line")
-                Row(Modifier.height(IntrinsicSize.Min)) {
-                    Column(Modifier.width(26.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val lineOn = c.accentStrong.copy(alpha = 0.7f)
-                        val lineOff = c.line
-                        Box(Modifier.width(2.dp).height(11.dp + (22.dp - dot) / 2).background(if (i == 0) Color.Transparent else if (r != null && i <= cur) lineOn else lineOff))
-                        Box(
-                            Modifier.size(dot).clip(CircleShape)
-                                .background(if (isHit) tone else if (passed) c.card else c.line.copy(alpha = 0.4f))
-                                .border(2.dp, if (isHit) tone else if (passed) c.accentStrong else c.line, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) { if (isHit) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(12.dp)) }
-                        Box(Modifier.width(2.dp).weight(1f).background(if (i == last) Color.Transparent else if (r != null && i < cur) lineOn else lineOff))
+
+            // 3.0: the last addresses tried, on one line, with a way to forget them
+            // (the fixed list of common sites is gone)
+            if (recent.isNotEmpty()) {
+                Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(T("最近"), style = NbType.small.copy(fontWeight = FontWeight.Bold), color = c.muted, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        recent.forEach { h ->
+                            Text(
+                                h, style = NbType.small.copy(fontSize = 13.sp), color = if (h == input) c.accentInk else c.text, maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (h == input) c.accentSoft else c.card)
+                                    .clickable { input = h }.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Row(
-                        Modifier.weight(1f).padding(vertical = 2.dp).heightIn(min = 42.dp)
-                            .alpha(if (r == null || i <= hit) 1f else 0.55f)
-                            .clip(RoundedCornerShape(14.dp)).background(cardBg)
-                            .border(1.dp, cardLine, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = T("清除最近记录")) {
+                            dev.efah.nextbox.data.Prefs.clearRecentTests()
+                            recent = emptyList()
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(NbIcons.Trash, T("清除最近记录"), tint = c.muted, modifier = Modifier.size(18.dp)) }
+                }
+            }
+            if (r == null) {
+                NbCard(padding = PaddingValues(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                            Icon(NbIcons.Route, null, tint = c.accentInk, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Text(
-                            st.title, style = NbType.body.copy(fontSize = 13.5.sp, fontWeight = if (isHit) FontWeight.Bold else FontWeight.Normal),
-                            color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            error ?: T("输入网址或 IP，看它在第几步被接住、从哪里出去。也可以选上发起连接的应用。"),
+                            style = NbType.small, color = if (error != null) c.bad else c.muted, modifier = Modifier.weight(1f),
                         )
-                        Text(state2, style = NbType.small.copy(fontSize = 11.5.sp, fontWeight = if (isHit) FontWeight.Bold else FontWeight.Normal), color = if (isHit) tone else c.muted)
                     }
                 }
             }
+            // the result: which step, where it goes out, what matched
             androidx.compose.animation.AnimatedVisibility(
                 landed,
                 enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
-            ) { if (r != null) Column {
-                Spacer(Modifier.height(14.dp))
+            ) { if (r != null) {
                 val exitTarget = when {
                     r.target == "final" -> if (direct) "direct" else "proxy"
                     else -> r.target
@@ -293,35 +240,104 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                     else -> RuleUi.targetLabel(exitTarget, policies)
                 }
                 val what = when {
+                    r.step == "lan" -> T("局域网地址")
+                    r.step == "final" -> T("前面都没有匹配到")
                     r.kind == "package" -> T("应用「%s」", apps.firstOrNull { it.pkg == r.value }?.label ?: r.value)
-                    r.kind == "geosite" -> T("「%s」", RuleUi.services.firstOrNull { r.value in it.geosite }?.let { T(it.label) } ?: r.value)
-                    else -> T("「%s」", r.value)
+                    r.kind == "geosite" -> T("网站分类 %s", RuleUi.services.firstOrNull { r.value in it.geosite }?.let { T(it.label) } ?: r.value)
+                    r.value.isNotEmpty() -> r.value
+                    r.step == "ads" -> T("广告域名列表")
+                    else -> steps.getOrNull(hit)?.title.orEmpty()
                 }
-                val reason = when (r.step) {
-                    "ads" -> T("在广告域名列表里，被「屏蔽广告」拦下。")
-                    "lan" -> T("这是局域网地址（比如家里的路由器），总是直连。")
-                    "scene" -> T("被「%s」接住。", Route.sceneTitle(r.scene))
-                    "final" -> when (s.routeMode) {
-                        "direct" -> T("现在是全部直连。")
-                        "global" -> T("现在是全局代理，规则不生效，走首页选中的节点。")
-                        else -> T("前面每一步都没匹配到，走首页选中的节点。")
-                    }
-                    else -> T("命中「%s」：%s", s.rules.getOrNull(r.rule)?.let { Route.title(it, appName) } ?: "", what) +
-                        if (r.kind == "package") "\n" + T("这个应用的所有连接都按这条走，不看网址。") else ""
-                } + (if (r.resolved.isNotEmpty()) "\n" + T("按 IP 判断的步骤用直连 DNS 解析出的 %s", r.resolved) else "") +
-                    if (r.note.isNotEmpty()) "\n" + r.note else ""
+                // what the step is about, when that needs a word
+                val note = listOfNotNull(
+                    when {
+                        r.step == "final" && s.routeMode == "direct" -> T("现在是全部直连。")
+                        r.step == "final" && s.routeMode == "global" -> T("现在是全局代理，规则不生效，走首页选中的节点。")
+                        r.kind == "package" -> T("这个应用的所有连接都按这条走，不看网址。")
+                        else -> null
+                    },
+                    r.note.ifEmpty { null },
+                ).joinToString("\n")
+                val (pillBg, pillFg) = RuleUi.targetColors(exitTarget, c)
                 NbCard(padding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(T("结果"), style = NbType.bodyBold.copy(fontSize = 13.sp), color = c.muted, modifier = Modifier.weight(1f))
-                        TargetPill(exitTarget, policies, label = exit)
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c.accent, if (c.duo) c.accent2 else c.accentStrong))),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("${hit + 1}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(T("在第 %d 步被接住", hit + 1), style = NbType.small, color = c.muted, maxLines = 1)
+                            Text(steps.getOrNull(hit)?.title.orEmpty(), fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(
+                            when (exitTarget) { "direct" -> T("直连"); "block" -> T("屏蔽"); else -> T("代理") },
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pillFg,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(pillBg).padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                     }
-                    Text(reason, style = NbType.body.copy(fontSize = 13.5.sp), color = c.text, modifier = Modifier.padding(top = 8.dp))
-                    dev.efah.nextbox.ui.NbTextButton(T("想换个走法？加一条规则"), {
-                        adding = if (pkg.isNotEmpty() && input.isBlank()) RuleDraft(tab = 1, apps = setOf(pkg), target = "direct")
-                        else RuleDraft(tab = 0, text = hostOf(input), target = if (exitTarget == "direct") "proxy" else "direct")
-                    }, bold = true)
+                    Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.line.copy(alpha = if (c.dark) 0.5f else 0.7f)).padding(horizontal = 12.dp)) {
+                        @Composable
+                        fun Line(k: String, v: String, bold: Boolean = false, first: Boolean = false) {
+                            if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                            Row(Modifier.heightIn(min = 38.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(k, fontSize = 13.sp, color = c.muted, modifier = Modifier.width(76.dp))
+                                Text(v, fontSize = 13.sp, color = c.text, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        Line(T("从哪里出去"), if (exitTarget == "block") T("不出去，直接拦下") else exit, bold = true, first = true)
+                        Line(T("命中的是"), what)
+                        Line(T("解析到"), r.resolved.ifEmpty { T("没有解析（按域名匹配）") })
+                    }
+                    if (note.isNotEmpty()) Text(note, style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 10.dp))
+                    Row(
+                        Modifier.padding(top = 12.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(c.accentSoft).clickable {
+                            adding = if (pkg.isNotEmpty() && input.isBlank()) RuleDraft(tab = 1, apps = setOf(pkg), target = "direct")
+                            else RuleDraft(tab = 0, text = hostOf(input), target = if (exitTarget == "direct") "proxy" else "direct")
+                        },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(NbIcons.Plus, null, tint = c.accentInk, modifier = Modifier.size(16.dp))
+                        Text(T("为它单独加规则"), color = c.accentInk, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+                    }
                 }
             } }
+
+            // the path it went along: one card, the step that took it marked
+            Text(T("经过的路径"), style = NbType.small.copy(fontWeight = FontWeight.Bold), color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
+            NbCard(padding = PaddingValues(0.dp)) {
+                steps.forEachIndexed { i, st ->
+                    val isHit = landed && i == hit
+                    val passed = r != null && i < hit && i <= lit
+                    val after = r != null && i > hit
+                    val rowBg by animateColorAsState(if (isHit) c.accentSoft else Color.Transparent, label = "bg")
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                    Row(Modifier.fillMaxWidth().height(44.dp).background(rowBg).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(22.dp).clip(CircleShape).background(if (isHit) c.accent else c.line),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isHit) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            else Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.muted)
+                        }
+                        Text(
+                            st.title, fontSize = 14.sp, fontWeight = if (isHit) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isHit) c.accentInk else if (after || (!st.on && r != null)) c.muted else c.text,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                        )
+                        Text(
+                            when {
+                                r == null -> if (st.on) "" else T("没开")
+                                isHit -> T("在这一步接住")
+                                !st.on && passed -> T("没开，跳过")
+                                passed -> T("没有命中")
+                                after -> T("不再经过")
+                                else -> ""
+                            },
+                            fontSize = 12.sp, color = if (isHit) c.accentInk else c.muted, fontWeight = if (isHit) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 

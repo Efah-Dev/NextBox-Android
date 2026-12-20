@@ -68,7 +68,9 @@ fun SelfUsage(pad: PaddingValues) {
     var cpuHistory by remember { mutableStateOf(listOf<Float>()) }
     var memHistory by remember { mutableStateOf(listOf<Float>()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    val pageActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(pageActive) {
+        if (!pageActive) return@LaunchedEffect
         var lastCpu = Process.getElapsedCpuTime()
         var lastAt = SystemClock.elapsedRealtime()
         while (true) {
@@ -118,7 +120,7 @@ fun SelfUsage(pad: PaddingValues) {
             Row3(T("已连接"), if (running && startedAt > 0) dev.efah.nextbox.ui.fmtDuration((now - startedAt) / 1000) else "—")
         }
         Text(
-            T("NextBox 的界面、VPN 和 sing-box 内核在同一个进程里，这里就是它的全部占用。只在打开这一页时采样，不额外耗电。"),
+            T("NextBox 的界面、VPN 和 NextBox-core 内核在同一个进程里，这里就是它的全部占用。只在打开这一页时采样，不额外耗电。"),
             style = NbType.small, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp),
         )
     }

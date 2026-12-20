@@ -100,7 +100,8 @@ class Toaster(private val post: (ToastData) -> Unit) : (String) -> Unit {
     /** A note with one action (a tap on it runs [onAction]). */
     operator fun invoke(text: String, action: String, onAction: () -> Unit) = post(ToastData(text, ToastKind.Info, action, onAction))
     fun ok(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Ok, action, onAction))
-    fun error(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Error, action, onAction))
+    // errors often carry a message of the core: its wording follows the phone's (wording in I18n.kt)
+    fun error(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(wording(text), ToastKind.Error, action, onAction))
 }
 
 val LocalToast = staticCompositionLocalOf { Toaster {} }
@@ -312,14 +313,19 @@ fun NbAlertDialog(
 
 /** A pop-up menu: rounded, with icons; [NbMenuItem]s and [NbMenuDivider]s inside. */
 @Composable
-fun NbMenu(expanded: Boolean, onDismiss: () -> Unit, offset: DpOffset = DpOffset(0.dp, 0.dp), content: @Composable ColumnScope.() -> Unit) {
+fun NbMenu(
+    expanded: Boolean, onDismiss: () -> Unit, offset: DpOffset = DpOffset(0.dp, 0.dp),
+    /** the least width; 0 for a menu that is as wide as its rows (the sort menu of the nodes page) */
+    minWidth: androidx.compose.ui.unit.Dp = 196.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val c = Nb.c
     DropdownMenu(
         expanded = expanded, onDismissRequest = onDismiss, offset = offset,
         shape = RoundedCornerShape(18.dp), containerColor = c.card, tonalElevation = 0.dp, shadowElevation = 4.dp,
         border = BorderStroke(1.dp, c.cardBorder),
     ) {
-        Column(Modifier.padding(horizontal = 6.dp).widthIn(min = 196.dp), content = content)
+        Column(Modifier.padding(horizontal = 6.dp).widthIn(min = minWidth), content = content)
     }
 }
 

@@ -61,13 +61,17 @@ func Open(dir string) error {
 			set.Scenes[i].Enabled = false
 		}
 		set.TunEnabled = true
+		set.ThemeStyle = "" // the phone keeps its one-colour start (the two colours are the desktop's new default)
 		set.SystemProxy = false
 		set.CloseToTray = false
 		set.MixedPort = 2080
 		if err := s.SaveSettings(set); err != nil {
 			return err
 		}
-	} else if set := s.Settings(); foldScenes(&set) {
+	} else if set := s.Settings(); foldScenes(&set) || !set.TunEnabled {
+		// 3.0: the phone always runs as a VPN (the "proxy only" mode is gone):
+		// an installation that had chosen it is a VPN from now on
+		set.TunEnabled = true
 		if err := s.SaveSettings(set); err != nil {
 			return err
 		}
@@ -121,9 +125,11 @@ func SaveSettings(js string) error {
 	if err := json.Unmarshal([]byte(js), &set); err != nil {
 		return err
 	}
+	set.TunEnabled = true // the phone always runs as a VPN (3.0)
 	if err := s.SaveSettings(set); err != nil {
 		return err
 	}
+	stallConfigure()
 	return nil
 }
 
@@ -274,14 +280,38 @@ func AddSubscriptionAuto(rawURL, name, proxy string) (string, error) {
 	return marshal(subscriptionAdd{Message: msg})
 }
 
+// DefaultSubUserAgent is the User-Agent subscriptions are downloaded with
+// when the settings give none, for the app to show.
+func DefaultSubUserAgent() string { return store.DefaultSubUserAgent }
+
 // fetchSubscription downloads a subscription, through proxy when given and
-// once more without it when that fails (the node may be the problem).
+// once more directly when that fails (the node may be the problem, or the
+// site may refuse the node's address).
 func fetchSubscription(rawURL, ua, proxy string) (*sub.Result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	return fetchWithFallback(ctx, rawURL, ua, proxy)
+}
+
+// fetchWithFallback is the download of fetchSubscription. With the VPN up a
+// request of NextBox itself is inside the VPN like any other app's and goes
+// where the rules send it, usually to the node: no proxy is given then, and
+// "directly" has to mean the running core's direct account (directProxy),
+// which leaves by the phone's own network.
+func fetchWithFallback(ctx context.Context, rawURL, ua, proxy string) (*sub.Result, error) {
+	if ua = strings.TrimSpace(ua); ua == "" {
+		// never without one: some sites answer 403, others choose the format by it
+		ua = store.DefaultSubUserAgent
+	}
 	res, err := sub.Fetch(ctx, rawURL, ua, proxy)
-	if err != nil && proxy != "" {
-		res, err = sub.Fetch(ctx, rawURL, ua, "")
+	if err == nil {
+		return res, nil
+	}
+	if direct := directProxy(); direct != "" {
+		return sub.Fetch(ctx, rawURL, ua, direct)
+	}
+	if proxy != "" {
+		return sub.Fetch(ctx, rawURL, ua, "")
 	}
 	return res, err
 }

@@ -81,6 +81,7 @@ object Prefs {
         if (h.isEmpty()) return
         sp.edit().putString("route_tests", (listOf(h) + recentTests().filter { it != h }).take(5).joinToString("\n")).apply()
     }
+    fun clearRecentTests() = sp.edit().remove("route_tests").apply()
 
     var nodesOnPolicies: Boolean
         get() = sp.getBoolean("nodes_on_policies", false)
@@ -223,7 +224,9 @@ object Prefs {
     fun setRuleTextMode(v: Boolean) = put(textModePref, v)
 
     /** The rules page shows each step in full (title, two lines, target, switch) instead of one line. */
-    private val ruleCardsDetailedPref = Pref("rule_cards_detailed", false)
+    // 3.0 drew the path as one list of rows; a new key, so that everyone starts on it
+    // (the cards of 2.5 are still there, from the page's menu)
+    private val ruleCardsDetailedPref = Pref("rule_cards_detailed_3", false)
     val ruleCardsDetailed: StateFlow<Boolean> = ruleCardsDetailedPref.flow.asStateFlow()
     fun setRuleCardsDetailed(v: Boolean) = put(ruleCardsDetailedPref, v)
 

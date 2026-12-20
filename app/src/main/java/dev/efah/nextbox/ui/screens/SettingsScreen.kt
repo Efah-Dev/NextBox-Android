@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,135 +65,108 @@ object SettingsPages {
     const val AUTO_SELECT = "autoselect"
     const val TEST = "test"
     const val NOTIFY = "notify"
+    const val NOTIFY_STYLE = "notifystyle"
+    const val LOOK = "look"
     const val ADVANCED = "advanced"
+    const val SELF = "self"
     const val ABOUT = "about"
+    const val CREDITS = "credits"
     const val BACKUP = "backup"
+    /** The stall monitor: its switches and the records kept; one record is the page stallPage(id) (StallUi.kt). */
+    const val STALL = "stall"
 }
 
 /**
  * The settings, grouped by task: connection, nodes, notification and
- * appearance, data and the rest. Rarely changed things live on sub-pages.
+ * appearance, data and the rest. Everything else is on the pages behind
+ * (SettingsPagesScreen.kt); this tab and those pages are built from the same
+ * rows (SettingsKit.kt).
  */
 @Composable
-fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val toast = LocalToast.current
+fun SettingsScreen(onPerApp: () -> Unit, onOpen: (String) -> Unit) {
     val state by Repo.state.collectAsState()
     val s = state.settings
+    val scope = rememberCoroutineScope()
+    // subscriptions are downloaded with it unless one has its own (节点 → 编辑订阅)
+    val defaultUa = remember { dev.efah.nextbox.nbcore.Nbcore.defaultSubUserAgent() }
     val routeScope by Prefs.routeScope.collectAsState()
     val perApp by Prefs.perAppList.collectAsState()
     val appMode by Prefs.perAppMode.collectAsState()
     val autoConnect by Prefs.autoConnect.collectAsState()
     val autoSelect by Prefs.autoSelect.collectAsState()
     val subAuto by Prefs.subAutoHours.collectAsState()
-    val notifySpeed by Prefs.notifySpeed.collectAsState()
-    val notifyStats by Prefs.notifyStats.collectAsState()
-    val glass by Prefs.glass.collectAsState()
+    val notifyStyle by Prefs.notifyStyle.collectAsState()
     val hideRecents by Prefs.hideRecents.collectAsState()
     val language by Prefs.language.collectAsState()
     var dialog by remember { mutableStateOf<String?>(null) }
-
-    fun patch(reload: Boolean = true, block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
-        scope.launch { Repo.updateSettings(buildJsonObject(block), reload).onFailure { toast.error(it.message ?: T("保存失败")) } }
-    }
 
     GlassScreen(header = { TopBar(T("设置")) }) { pad ->
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(SettingsScroll.state)
-                .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // the four changed most, as tiles with what they are set to
-            val ruleCount = RuleUi.count(s.rules) { true }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingTile(NbIcons.Shield, T("连接方式"), if (s.tunEnabled) T("VPN 模式") else T("仅代理"), Tints.blue, Modifier.weight(1f)) { dialog = "mode" }
-                    SettingTile(
-                        NbIcons.Route, T("分流规则"),
-                        listOfNotNull(
-                            when (s.routeMode) { "rule" -> T("规则分流"); "direct" -> T("全部直连"); else -> T("全局代理") },
-                            if (s.routeMode == "rule" && ruleCount > 0) T("%d 条", ruleCount) else null,
-                        ).joinToString(" · "),
-                        Tints.green, Modifier.weight(1f), onRules,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingTile(NbIcons.Swap, T("自动选择节点"), if (autoSelect) T("已开启") else T("关闭"), Tints.orange, Modifier.weight(1f)) { onOpen(SettingsPages.AUTO_SELECT) }
-                    SettingTile(NbIcons.Palette, T("主题"), themeLabel(s.theme), Tints.pink, Modifier.weight(1f)) { dialog = "theme" }
-                }
-            }
-
-            IconGroup(T("连接"), Tints.teal) {
-                IconSwitch(NbIcons.Power, T("打开 App 时自动连接"), T("只在你自己打开 App 时"), autoConnect, { Prefs.setAutoConnect(it) }, tint = Tints.teal)
-                IconSep()
-                IconNav(
-                    NbIcons.Apps, T("代理范围"), T("哪些应用使用 VPN"),
+            // 3.0: Android always runs as a VPN; the choice of 连接方式 (VPN / proxy only) is gone
+            SetGroup(T("连接")) {
+                SetNav(
+                    T("代理范围"),
                     when {
                         routeScope != Prefs.SCOPE_APPS -> T("所有应用")
                         appMode == Prefs.APPS_EXCLUDE -> T("排除 %d 个", perApp.size)
                         else -> T("代理 %d 个", perApp.size)
                     },
-                    tint = Tints.indigo,
-                    onClick = onPerApp,
+                    icon = NbIcons.Apps, onClick = onPerApp,
                 )
+                SetLine()
+                SetSwitch(T("打开 App 时自动连接"), autoConnect, icon = NbIcons.Power) { Prefs.setAutoConnect(it) }
+                SetLine()
+                SetNav(T("自动选择节点"), if (autoSelect) T("已开启") else T("关闭"), icon = NbIcons.Swap) { onOpen(SettingsPages.AUTO_SELECT) }
             }
-
-            IconGroup(T("节点与订阅"), Tints.purple) {
-                IconNav(NbIcons.Refresh, T("自动更新订阅"), null, autoLabel(subAuto), tint = Tints.purple) { dialog = "subAuto" }
-                IconSep()
-                IconNav(
-                    NbIcons.Bolt, T("测速"), T("方式、测试、超时、并发"),
-                    (if (s.testMode == "url") "URL" else "TCP") + " · " + T("%d 秒", s.testTimeout / 1000),
-                    tint = Tints.amber,
-                ) { onOpen(SettingsPages.TEST) }
+            SetGroup(T("节点与订阅")) {
+                SetNav(T("自动更新订阅"), autoLabel(subAuto), icon = NbIcons.Refresh) { dialog = "subAuto" }
+                SetLine()
+                SetNav(
+                    T("订阅 User-Agent"),
+                    if (s.subUserAgent.isBlank() || s.subUserAgent == defaultUa) T("默认") else s.subUserAgent.let { if (it.length > 18) it.take(17) + "…" else it },
+                    icon = NbIcons.Globe,
+                ) { dialog = "subUa" }
+                SetLine()
+                SetNav(T("测速"), (if (s.testMode == "url") "URL" else "TCP") + " · " + T("%d 秒", s.testTimeout / 1000), icon = NbIcons.Bolt) { onOpen(SettingsPages.TEST) }
             }
-
-            IconGroup(T("通知与外观"), Tints.pink) {
-                IconNav(
-                    NbIcons.Bell, T("通知栏"), T("实时网速、流量统计、结算日"),
-                    if (notifySpeed || notifyStats) T("已开启") else T("关闭"),
-                    tint = Tints.red,
-                ) { onOpen(SettingsPages.NOTIFY) }
-                IconSep()
-                val bgImage by Prefs.bgImage.collectAsState()
-                IconNav(NbIcons.Sparkle, T("背景图片"), T("卡片变为半透明，透出图片"), if (bgImage.isNotEmpty()) T("已设置") else T("未设置"), tint = Tints.rose) { dialog = "background" }
-                IconSep()
-                IconSwitch(
-                    NbIcons.Sparkle, T("玻璃效果"), T("省电模式下自动关闭"), glass, { Prefs.setGlass(it) },
-                    enabled = android.os.Build.VERSION.SDK_INT >= 31, tint = Tints.sky,
-                )
-                IconSep()
-                IconSwitch(NbIcons.EyeOff, T("在最近任务中隐藏"), T("多任务界面不显示 NextBox"), hideRecents, { Prefs.setHideRecents(it) }, tint = Tints.slate)
-                IconSep()
-                IconNav(NbIcons.Globe, T("语言"), null, languages.firstOrNull { it.first == language }?.second?.let { if (language == "auto") T(it) else it }.orEmpty(), tint = Tints.teal) { dialog = "language" }
+            SetGroup(T("通知与外观")) {
+                SetNav(T("通知栏"), if (notifyStyle == Prefs.NOTIFY_CARD) T("双行卡片") else T("标准"), icon = NbIcons.Bell) { onOpen(SettingsPages.NOTIFY) }
+                SetLine()
+                SetNav(T("主题与背景"), themeLabel(s.theme), icon = NbIcons.Sun) { onOpen(SettingsPages.LOOK) }
+                SetLine()
+                SetNav(T("语言"), languages.firstOrNull { it.first == language }?.second?.let { if (language == "auto") T(it) else it }.orEmpty(), icon = NbIcons.Globe) { dialog = "language" }
+                SetLine()
+                SetSwitch(T("在最近任务中隐藏"), hideRecents, icon = NbIcons.Lock) { Prefs.setHideRecents(it) }
             }
-
-            IconGroup(T("数据与其他"), Tints.green) {
-                IconNav(NbIcons.Archive, T("备份与恢复"), T("可以和 Windows 版互相导入"), tint = Tints.green) { onOpen(SettingsPages.BACKUP) }
-                IconSep()
-                IconNav(NbIcons.Settings, T("高级"), T("DNS、端口、局域网、IPv6、FakeIP"), tint = Tints.slate) { onOpen(SettingsPages.ADVANCED) }
-                IconSep()
+            SetGroup(T("数据与其他")) {
+                SetNav(T("备份与恢复"), icon = NbIcons.Archive) { onOpen(SettingsPages.BACKUP) }
+                SetLine()
+                SetNav(T("高级"), T("DNS、端口、IPv6"), icon = NbIcons.Settings) { onOpen(SettingsPages.ADVANCED) }
+                SetLine()
+                SetNav(T("断流监控"), if (s.stallMonitorOff) T("关闭") else T("已开启"), icon = NbIcons.Activity) { onOpen(SettingsPages.STALL) }
+                SetLine()
                 val newer by dev.efah.nextbox.data.Updater.latest.collectAsState()
                 val pending = dev.efah.nextbox.data.Updater.pending(newer)
-                IconNav(
-                    NbIcons.Info, T("关于 NextBox"), T("更新、官网、GitHub"),
-                    if (pending) T("有新版本 %s", newer!!.version.removePrefix("v")) else dev.efah.nextbox.BuildConfig.VERSION_NAME, dot = pending,
-                    tint = Tints.blue,
+                SetNav(
+                    T("关于 NextBox"),
+                    if (pending) T("有新版本 %s", newer!!.version.removePrefix("v")) else dev.efah.nextbox.BuildConfig.VERSION_NAME,
+                    icon = NbIcons.Info, dot = pending,
                 ) { onOpen(SettingsPages.ABOUT) }
             }
         }
     }
 
     when (dialog) {
-        "mode" -> ChoiceDialog(
-            T("连接方式"), listOf(true to T("VPN 模式"), false to T("仅代理")), s.tunEnabled, { dialog = null },
-            descs = listOf(T("所有应用经过 NextBox，按规则分流"), T("只开本地代理端口，由应用自己设置")),
-        ) { v ->
+        // left empty it goes back to the default (the store fills it in)
+        "subUa" -> TextDialog(T("订阅 User-Agent"), if (s.subUserAgent == defaultUa) "" else s.subUserAgent, defaultUa, { dialog = null }) { v ->
             dialog = null
-            patch { put("tunEnabled", v) }
-            if (!v) toast(T("只开启本地代理端口 %d，需要应用自己设置代理", s.mixedPort))
+            scope.launch { Repo.updateSettings(buildJsonObject { put("subUserAgent", v) }, reload = false) }
         }
         "subAuto" -> ChoiceDialog(T("自动更新订阅"), autoChoices.map { it to autoLabel(it) }, subAuto, { dialog = null }) { v ->
             dialog = null
@@ -203,24 +177,8 @@ fun SettingsScreen(onPerApp: () -> Unit, onRules: () -> Unit, onOpen: (String) -
             Prefs.setLanguage(v)
             Lang.apply(v)
         }
-        "background" -> BackgroundSheet { dialog = null }
-        "theme" -> ThemeSheet(ThemePick(s.theme, s.accentColor, s.themeStyle, s.accentColor2, s.recentColors), { dialog = null }) { p ->
-            patch(reload = false) {
-                put("theme", p.theme)
-                put("accentColor", p.accent)
-                put("themeStyle", p.style)
-                put("accentColor2", p.accent2)
-                put("recentColors", kotlinx.serialization.json.JsonArray(p.recent.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-            }
-        }
     }
 }
-
-// ---------------------------------------------------------------- rows
-
-@Composable
-fun IconGroup(title: String, tint: Color = Nb.c.accent, content: @Composable ColumnScope.() -> Unit) =
-    dev.efah.nextbox.ui.Panel(title, tint, content)
 
 /**
  * Where the settings page was scrolled to: it leaves the screen while one of
@@ -230,46 +188,9 @@ object SettingsScroll {
     val state = androidx.compose.foundation.ScrollState(0)
 }
 
-/** The colours of the settings icons: one per entry, the same in both themes. */
-private object Tints {
-    val blue = Color(0xFF2F6FD6)
-    val green = Color(0xFF2FA36B)
-    val orange = Color(0xFFE0773A)
-    val pink = Color(0xFFE0559A)
-    val rose = Color(0xFFD9467A)
-    val teal = Color(0xFF1C9AA0)
-    val indigo = Color(0xFF5468D4)
-    val purple = Color(0xFF8A5CF0)
-    val amber = Color(0xFFD39A16)
-    val red = Color(0xFFD9534F)
-    val sky = Color(0xFF2E9BD8)
-    val slate = Color(0xFF5B6B82)
-}
-
-/** An entry's icon: on a soft accent, or white on its own colour (tint). */
+/** 主题与背景, the picture part: choose, change or remove it; how solid the cards are, how blurred it is; the glass. */
 @Composable
-private fun RowIcon(icon: ImageVector, tint: Color? = null) {
-    val c = Nb.c
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(tint ?: c.accentSoft), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = if (tint != null) Color.White else c.accentInk, modifier = Modifier.size(19.dp))
-    }
-}
-
-/** One of the four tiles at the top: the icon, what it is, what it is set to. */
-@Composable
-private fun SettingTile(icon: ImageVector, label: String, value: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = Nb.c
-    NbCard(modifier, onClick = onClick, padding = PaddingValues(14.dp), radius = 18.dp) {
-        RowIcon(icon, tint)
-        androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
-        Text(label, style = NbType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** 背景图片: choose, change or remove the picture; how solid the cards are, how blurred it is. */
-@Composable
-private fun BackgroundSheet(onDismiss: () -> Unit) {
+internal fun BackgroundGroup() {
     val c = Nb.c
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -277,87 +198,38 @@ private fun BackgroundSheet(onDismiss: () -> Unit) {
     val path by Prefs.bgImage.collectAsState()
     val opacity by Prefs.bgOpacity.collectAsState()
     val blur by Prefs.bgBlur.collectAsState()
+    val glass by Prefs.glass.collectAsState()
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { dev.efah.nextbox.ui.Wallpaper.import(ctx, uri).onFailure { toast.error(it.message ?: T("导入失败")) } }
     }
+    val pick = { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val bmp = dev.efah.nextbox.ui.rememberWallpaper()
-    NbSheet(onDismiss) {
-        Text(T("背景图片"), style = NbType.big, color = c.text)
-        Text(T("卡片变为半透明，透出图片。建议竖图，会按屏幕居中裁剪。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+    SetGroup(T("背景"), foot = T("有背景图片时卡片变为半透明，透出图片。建议竖图，会按屏幕居中裁剪。")) {
         if (bmp != null) {
             androidx.compose.foundation.Image(
                 bmp, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp).size(160.dp).clip(RoundedCornerShape(14.dp)),
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp).fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp)),
             )
-            androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NbButton(
-                if (path.isEmpty()) T("选择图片") else T("更换"),
-                { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                Modifier.weight(1f),
-            )
-            if (path.isNotEmpty()) NbButton(T("移除"), { dev.efah.nextbox.ui.Wallpaper.clear(ctx) }, kind = BtnKind.Secondary)
-        }
+        SetNav(T("背景图片"), if (path.isEmpty()) T("未设置") else T("更换"), onClick = pick)
         if (path.isNotEmpty()) {
-            Text(T("卡片不透明度 %d%%", opacity), style = NbType.body, color = c.text, modifier = Modifier.padding(top = 18.dp))
-            androidx.compose.material3.Slider(
-                value = opacity.toFloat(), onValueChange = { Prefs.setBgOpacity(it.toInt()) }, valueRange = 40f..100f,
-            )
-            Text(T("背景模糊"), style = NbType.body, color = c.text, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+            SetLine()
+            SetAction(T("移除背景图片")) { dev.efah.nextbox.ui.Wallpaper.clear(ctx) }
+            SetLine()
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp)) {
+                Row {
+                    Text(T("卡片不透明度"), style = NbType.body, color = c.text, modifier = Modifier.weight(1f))
+                    Text("$opacity%", fontSize = 13.sp, color = c.muted)
+                }
+                androidx.compose.material3.Slider(value = opacity.toFloat(), onValueChange = { Prefs.setBgOpacity(it.toInt()) }, valueRange = 40f..100f)
+            }
+            SetLine()
             val blurs = listOf("none", "light", "strong")
-            dev.efah.nextbox.ui.Segmented(listOf(T("不模糊"), T("轻微"), T("较强")), blurs.indexOf(blur).takeIf { it >= 0 } ?: 1, onSelect = { Prefs.setBgBlur(blurs[it]) })
+            SetSeg(T("背景模糊"), listOf(T("不模糊"), T("轻微"), T("较强")), blurs.indexOf(blur).takeIf { it >= 0 } ?: 1) { Prefs.setBgBlur(blurs[it]) }
         }
+        SetLine()
+        SetSwitch(T("玻璃效果"), glass, sub = if (android.os.Build.VERSION.SDK_INT >= 31) T("省电模式下自动关闭") else T("需要 Android 12 或更高"), enabled = android.os.Build.VERSION.SDK_INT >= 31) { Prefs.setGlass(it) }
     }
-}
-
-@Composable
-fun IconNav(icon: ImageVector, label: String, sub: String? = null, value: String = "", dot: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
-    val c = Nb.c
-    Column {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(13.dp)).background(c.text.copy(alpha = 0.045f)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RowIcon(icon, tint)
-            Column(Modifier.weight(1f)) {
-                Text(label, style = NbType.body, color = c.text)
-                if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)
-            }
-            if (value.isNotEmpty()) {
-                Text(value, style = NbType.small.copy(fontSize = 13.sp), color = if (dot) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
-            }
-            // something new behind it (a newer version under 关于 NextBox)
-            if (dot) androidx.compose.foundation.layout.Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.bad))
-            Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-@Composable
-fun IconSwitch(icon: ImageVector, label: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true, tint: Color? = null) {
-    val c = Nb.c
-    Column {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(13.dp)).background(c.text.copy(alpha = 0.045f)).clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RowIcon(icon, tint)
-            Column(Modifier.weight(1f)) {
-                Text(label, style = NbType.body, color = if (enabled) c.text else c.muted)
-                if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small, color = c.muted)
-            }
-            dev.efah.nextbox.ui.NbSwitch(checked, onChange, enabled = enabled)
-        }
-    }
-}
-
-/** The gap between two entries of an IconGroup (tiles, no hairline). */
-@Composable
-fun IconSep() {
-    androidx.compose.foundation.layout.Spacer(Modifier.size(5.dp))
 }
 
 // ---------------------------------------------------------------- dialogs

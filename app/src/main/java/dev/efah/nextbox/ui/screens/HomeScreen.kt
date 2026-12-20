@@ -174,7 +174,10 @@ private fun RouteSection(onPickApps: () -> Unit) {
 }
 
 @Composable
-fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> Unit, onPickApps: () -> Unit, onTestSettings: () -> Unit) {
+fun HomeScreen(
+    onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> Unit, onPickApps: () -> Unit, onTestSettings: () -> Unit,
+    onOpenPage: (String) -> Unit = {},
+) {
     val c = Nb.c
     val state by Repo.state.collectAsState()
     val status by Box.status.collectAsState()
@@ -208,8 +211,9 @@ fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> U
     val exitNode = runningNode
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(status) {
-        while (status == Status.Started) {
+    val pageActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(status, pageActive) {
+        while (pageActive && status == Status.Started) {
             now = System.currentTimeMillis()
             delay(1000)
         }
@@ -260,10 +264,16 @@ fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> U
                         NodeCard(selected) { selected?.let { NodesReveal.request.value = NodesReveal.Target(node = it.id) }; onOpenNodes() }
                     }
 
-                    if (h >= 380.dp) RouteSection(onPickApps)
+                    // A stall going on, or the one that just ended (StallUi.kt), stands where the
+                    // traffic is: the page is full as it is (one more card pressed the connect
+                    // button flat), and the speed says nothing while nothing gets through.
+                    val stall by dev.efah.nextbox.bg.StallWatch.state.collectAsState()
+                    val stalled = stall.now != null || stall.last != null
+                    if (h >= 380.dp && !(stalled && h < 500.dp)) RouteSection(onPickApps)
 
                     val on = status == Status.Started
                     when {
+                        stalled -> StallHomeCard(onOpen = onOpenPage, onNodes = onOpenNodes)
                         h >= 560.dp -> TrafficCard(speed, session, history, on, sparkHeight = 48.dp)
                         h >= 500.dp -> TrafficCard(speed, session, history, on, sparkHeight = 32.dp)
                         h >= 416.dp -> TrafficLine(speed, session)
@@ -276,9 +286,12 @@ fun HomeScreen(onConnect: () -> Unit, onOpenNodes: () -> Unit, onImport: () -> U
 
 /**
  * The connect button: a glass disc over colored lights. The lights drift
- * quickly while the core starts or stops, slowly while connected, and rest
- * otherwise, so the glass always has something to bend.
+ * quickly while the core starts or stops, slowly for a few seconds once
+ * connected, and rest otherwise, so the glass always has something to bend.
  */
+/** How long the lights of the connect button drift once connected, or once the page is shown again. */
+private const val DRIFT_SECONDS = 8f
+
 @Composable
 private fun ConnectButton(status: Status, diameter: Dp, onClick: () -> Unit) {
     val c = Nb.c
@@ -304,13 +317,35 @@ private fun ConnectButton(status: Status, diameter: Dp, onClick: () -> Unit) {
     )
 
     var angle by remember { mutableFloatStateOf(0.6f) }
-    LaunchedEffect(status) {
+    val glowActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(status, glowActive) {
+        if (!glowActive) return@LaunchedEffect
         val speed = when (status) {
             Status.Starting, Status.Stopping -> 2.4f
             Status.Started -> 0.3f
             Status.Stopped -> 0f
         }
         if (speed == 0f) return@LaunchedEffect
+        if (status == Status.Started) {
+            // Connected, the lights drift for a few seconds, slow down and come to rest. Every
+            // step of theirs is a redraw of the whole page and of the glass over it (the button's
+            // and the tab bar's): drifting for as long as the page was open kept a third to a
+            // half of a processor core busy (measured on a phone, 2026-12-20). They drift again
+            // each time the page is come back to.
+            val began = System.nanoTime()
+            var last = began
+            while (true) {
+                kotlinx.coroutines.delay(33)
+                val now = System.nanoTime()
+                val since = (now - began) / 1e9f
+                if (since >= DRIFT_SECONDS) break
+                // full speed, then easing out over the last two seconds
+                val ease = ((DRIFT_SECONDS - since) / 2f).coerceIn(0f, 1f)
+                angle += (now - last) / 1e9f * speed * ease
+                last = now
+            }
+            return@LaunchedEffect
+        }
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -475,7 +510,8 @@ fun LatencyText(latency: Int, modifier: Modifier = Modifier, error: String = "")
         latency < 300 -> "$latency ms" to c.mid
         else -> "$latency ms" to c.slow
     }
-    if (text.isNotEmpty()) Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = modifier)
+    // one line with its unit, in a line of its own height (not the theme's 24 sp)
+    if (text.isNotEmpty()) Text(text, color = color, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = modifier)
 }
 
 @Composable
@@ -483,8 +519,9 @@ private fun TrafficCard(speed: Speed, session: Speed, history: List<Speed>, on: 
     val c = Nb.c
     var today by remember { mutableLongStateOf(0L) }
     var period by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(on) {
-        while (true) {
+    val usageActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(on, usageActive) {
+        while (usageActive) {
             val u = Repo.usage()
             today = u.today.total
             period = u.period.total
@@ -634,7 +671,9 @@ private fun ExitLine(nodeId: Long, session: Long, via: String?, onTestSettings: 
     val all by Repo.exit.collectAsState()
     val state = all?.takeIf { it.nodeId == nodeId && it.session == session }
     var reveal by remember { mutableStateOf(false) }
-    LaunchedEffect(nodeId, session) {
+    val exitActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(nodeId, session, exitActive) {
+        if (!exitActive) return@LaunchedEffect
         // a new connection or node: the core has started; give its first
         // connections a moment
         if (Repo.exitDueIn(nodeId, session) == 0L && state?.info == null) delay(1000)

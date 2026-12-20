@@ -53,6 +53,7 @@ func TrackProxy(server *libbox.CommandServer) {
 		return
 	}
 	instance.Box().Router().AppendTracker(&tracker)
+	running.Store(server)
 }
 
 // ProxyUplink returns the bytes sent through the proxy outbound since the

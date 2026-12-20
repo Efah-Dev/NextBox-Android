@@ -30,9 +30,6 @@ func (n *Node) Type() string {
 // unsupported is translated when returned, so it follows the current language.
 func unsupported() error { return errors.New(i18n.T("不支持的链接格式")) }
 
-// errNoMieru: mieru is a protocol of the mihomo core; sing-box has none.
-func errNoMieru() error { return errors.New(i18n.T("mieru 协议（sing-box 内核不支持）")) }
-
 // Parse parses a single share link.
 func Parse(raw string) (*Node, error) {
 	raw = cleanHost(strings.TrimSpace(raw))
@@ -45,8 +42,14 @@ func Parse(raw string) (*Node, error) {
 		err error
 	)
 	switch strings.ToLower(scheme) {
-	case "mieru", "mierus":
-		return nil, errNoMieru()
+	case "mierus":
+		n, err = parseMieruSimple(raw)
+	case "mieru":
+		n, err = parseMieruStandard(raw)
+	case "juicity":
+		n, err = parseJuicity(raw)
+	case "tt":
+		n, err = parseTrustTunnel(raw)
 	case "ss":
 		n, err = parseShadowsocks(raw)
 	case "vmess":
@@ -306,7 +309,13 @@ func buildTransport(network, host, path, serviceName, headerType string) (map[st
 	case "quic":
 		return map[string]any{"type": "quic"}, nil
 	case "xhttp", "splithttp":
-		return nil, errors.New(i18n.T("XHTTP 是 Xray 专有的传输方式，sing-box 内核不支持，请在服务端改用 TCP / WS / gRPC / HTTPUpgrade"))
+		// a VMess link has the mode where other transports have the header
+		// type; anything that is no mode there means none was chosen
+		mode, err := xhttpMode(headerType)
+		if err != nil {
+			mode = ""
+		}
+		return buildXHTTP(host, path, mode, "")
 	case "kcp", "mkcp":
 		return nil, errors.New(i18n.T("mKCP 是 Xray 专有的传输方式，sing-box 内核不支持"))
 	default:
@@ -472,6 +481,9 @@ func parseVMess(raw string) (*Node, error) {
 			q.Set("insecure", "1")
 		}
 		ob["tls"] = buildTLS(q, server)
+		if xhttpOverQUIC(ob) {
+			delete(obj(ob, "tls"), "utls")
+		}
 	}
 	return &Node{Name: str("ps"), Outbound: ob}, nil
 }
@@ -508,7 +520,16 @@ func parseVMessURL(raw string) (*Node, error) {
 
 func applyStreamQuery(ob map[string]any, q url.Values, server string, defaultTLS bool) error {
 	network := query(q, "type", "network", "net")
-	tr, err := buildTransport(network, q.Get("host"), q.Get("path"), query(q, "serviceName", "service_name", "service-name"), q.Get("headerType"))
+	var (
+		tr  map[string]any
+		err error
+	)
+	switch strings.ToLower(network) {
+	case "xhttp", "splithttp":
+		tr, err = buildXHTTP(q.Get("host"), q.Get("path"), q.Get("mode"), q.Get("extra"))
+	default:
+		tr, err = buildTransport(network, q.Get("host"), q.Get("path"), query(q, "serviceName", "service_name", "service-name"), q.Get("headerType"))
+	}
 	if err != nil {
 		return err
 	}
@@ -530,6 +551,9 @@ func applyStreamQuery(ob map[string]any, q url.Values, server string, defaultTLS
 			}
 		}
 		ob["tls"] = buildTLS(q, server)
+		if xhttpOverQUIC(ob) {
+			delete(obj(ob, "tls"), "utls")
+		}
 	}
 	return nil
 }
@@ -539,7 +563,7 @@ func applyStreamQuery(ob map[string]any, q url.Values, server string, defaultTLS
 // HTTP header obfuscation.
 func hostNamesSite(network string) bool {
 	switch strings.ToLower(network) {
-	case "ws", "websocket", "httpupgrade", "http", "h2":
+	case "ws", "websocket", "httpupgrade", "http", "h2", "xhttp", "splithttp":
 		return true
 	}
 	return false
@@ -553,6 +577,48 @@ func cloneValues(q url.Values) url.Values {
 	return out
 }
 
+// vlessEncryption checks the "encryption" of a VLESS node: Xray-core's VLESS
+// encryption, which NextBox-core has. It returns "" for none, the value as it
+// is when its form is right
+// (mlkem768x25519plus.<native|xorpub|random>.<0rtt|1rtt>[.padding…].<key>…),
+// and an error for anything else: the node would never get an answer.
+func vlessEncryption(enc string) (string, error) {
+	enc = strings.TrimSpace(enc)
+	if enc == "" || enc == "none" {
+		return "", nil
+	}
+	bad := errors.New(i18n.T("VLESS 加密参数无法识别：") + enc)
+	parts := strings.Split(enc, ".")
+	if len(parts) < 4 || parts[0] != "mlkem768x25519plus" {
+		return "", bad
+	}
+	if parts[1] != "native" && parts[1] != "xorpub" && parts[1] != "random" {
+		return "", bad
+	}
+	if parts[2] != "0rtt" && parts[2] != "1rtt" {
+		return "", bad
+	}
+	keys := 0
+	for _, part := range parts[3:] {
+		if len(part) < 20 {
+			if keys > 0 {
+				return "", bad
+			}
+			continue // a padding rule
+		}
+		// an X25519 public key or an ML-KEM-768 encapsulation key
+		key, err := base64.RawURLEncoding.DecodeString(part)
+		if err != nil || (len(key) != 32 && len(key) != 1184) {
+			return "", bad
+		}
+		keys++
+	}
+	if keys == 0 {
+		return "", bad
+	}
+	return enc, nil
+}
+
 func parseVLESS(raw string) (*Node, error) {
 	u, name, err := parseURL(raw)
 	if err != nil {
@@ -563,8 +629,9 @@ func parseVLESS(raw string) (*Node, error) {
 		return nil, err
 	}
 	q := u.Query()
-	if enc := q.Get("encryption"); enc != "" && enc != "none" {
-		return nil, errors.New(i18n.T("VLESS 加密（encryption=") + enc + i18n.T("）是 Xray 专有功能，sing-box 内核不支持"))
+	encryption, err := vlessEncryption(q.Get("encryption"))
+	if err != nil {
+		return nil, err
 	}
 	// a REALITY short id is up to 16 hexadecimal digits, an even number of
 	// them: anything else stops the core (and Xray) when the node is used
@@ -588,6 +655,9 @@ func parseVLESS(raw string) (*Node, error) {
 	}
 	if flow := q.Get("flow"); flow != "" {
 		ob["flow"] = strings.TrimSuffix(flow, "-udp443")
+	}
+	if encryption != "" {
+		ob["encryption"] = encryption
 	}
 	if pe, ok := packetEncoding(query(q, "packetEncoding", "packet_encoding")); ok {
 		ob["packet_encoding"] = pe

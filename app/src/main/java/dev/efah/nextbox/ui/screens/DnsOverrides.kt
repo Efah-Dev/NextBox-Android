@@ -60,7 +60,7 @@ import kotlinx.serialization.json.buildJsonObject
 @Composable
 fun DnsOverridesRow(list: List<DnsOverride>) {
     var open by remember { mutableStateOf(false) }
-    NavRow(T("DNS 复写"), T("指定域名改用别的 DNS 或固定 IP"), if (list.isEmpty()) T("未设置") else T("%d 条", list.size)) { open = true }
+    SetNav(T("DNS 复写"), if (list.isEmpty()) T("未设置") else T("%d 条", list.size), sub = T("指定域名改用别的 DNS 或固定 IP")) { open = true }
     if (open) DnsOverridesSheet(list) { open = false }
 }
 
@@ -253,7 +253,7 @@ fun SubscriptionDnsRow(groups: List<Group>) {
     var open by remember { mutableStateOf(false) }
     val subs = groups.filter { it.isSubscription }
     val inUse = subs.count { it.dns?.isSet == true || it.autoResolver.isNotEmpty() }
-    NavRow(T("订阅专属 DNS"), T("按订阅里的配置，只用于它的节点"), if (inUse > 0) T("%d 个在用", inUse) else T("未使用")) { open = true }
+    SetNav(T("订阅专属 DNS"), if (inUse > 0) T("%d 个在用", inUse) else T("未使用"), sub = T("按订阅里的配置，只用于它的节点")) { open = true }
     if (open) SubscriptionDnsSheet(subs) { open = false }
 }
 

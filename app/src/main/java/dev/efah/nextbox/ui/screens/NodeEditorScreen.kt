@@ -65,10 +65,10 @@ import kotlinx.serialization.json.put
 
 private val pretty = Json { prettyPrint = true; prettyPrintIndent = "  " }
 
-private val types = listOf("vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "anytls", "naive", "socks", "http")
+private val types = listOf("vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "anytls", "naive", "mieru", "juicity", "trusttunnel", "socks", "http")
 
 /** Protocols that always run over TLS. */
-private val tlsAlways = setOf("hysteria2", "tuic", "anytls", "naive")
+private val tlsAlways = setOf("hysteria2", "tuic", "anytls", "naive", "juicity", "trusttunnel")
 private val tlsOptional = setOf("vless", "vmess", "trojan", "http")
 private val withTransport = setOf("vless", "vmess", "trojan")
 
@@ -301,6 +301,31 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
                     set(ob.with("quic", if (it == "quic") JsonPrimitive(true) else null))
                 }
             }
+            // 3.0, protocols of NextBox-core
+            "mieru" -> {
+                Field(T("用户名"), "username")
+                Field(T("密码"), "password", mono = true)
+                Choice(T("传输协议"), ob.text("transport").ifEmpty { "tcp" }, listOf("tcp" to "TCP", "udp" to "UDP")) {
+                    set(ob.with("transport", if (it == "udp") JsonPrimitive("udp") else null))
+                }
+                Choice(T("多路复用"), ob.text("multiplexing"), listOf("" to T("默认"), "off" to "off", "low" to "low", "middle" to "middle", "high" to "high")) {
+                    set(ob.with("multiplexing", if (it.isEmpty()) null else JsonPrimitive(it)))
+                }
+            }
+            "juicity" -> {
+                Field("UUID", "uuid", mono = true)
+                Field(T("密码"), "password", mono = true)
+                Choice(T("拥塞控制"), ob.text("congestion_control").ifEmpty { "bbr" }, listOf("bbr", "cubic", "new_reno").map { it to it }) {
+                    set(ob.with("congestion_control", if (it == "bbr") null else JsonPrimitive(it)))
+                }
+            }
+            "trusttunnel" -> {
+                Field(T("用户名"), "username")
+                Field(T("密码"), "password", mono = true)
+                Choice(T("连接方式"), ob.text("upstream_protocol").ifEmpty { "http2" }, listOf("http2" to "HTTP/2", "http3" to "HTTP/3（QUIC）", "auto" to T("自动选择"))) {
+                    set(ob.with("upstream_protocol", if (it == "http2") null else JsonPrimitive(it)))
+                }
+            }
             "socks", "http" -> {
                 Field(T("用户名（可选）"), "username")
                 Field(T("密码（可选）"), "password", mono = true)
@@ -359,7 +384,7 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
     if (type in withTransport) {
         Section(T("传输")) {
             val t = ob.text("transport.type")
-            Choice(T("传输方式"), t, listOf("" to "TCP", "ws" to "WebSocket", "grpc" to "gRPC", "httpupgrade" to "HTTPUpgrade")) { v ->
+            Choice(T("传输方式"), t, listOf("" to "TCP", "ws" to "WebSocket", "grpc" to "gRPC", "httpupgrade" to "HTTPUpgrade", "xhttp" to "XHTTP")) { v ->
                 set(if (v.isEmpty()) ob.with("transport", null) else ob.with("transport", buildJsonObject { put("type", v) }))
             }
             when (t) {
@@ -372,6 +397,14 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
                     Field(T("Host（可选）"), "transport.host")
                 }
                 "grpc" -> Field(T("服务名称"), "transport.service_name")
+                // 3.0, NextBox-core's XHTTP: the other settings stay in the JSON
+                "xhttp" -> {
+                    Field(T("路径"), "transport.path", hint = "/")
+                    Field(T("Host（可选）"), "transport.host")
+                    Choice(T("XHTTP 模式"), ob.text("transport.mode"), listOf("" to T("自动"), "packet-up" to "packet-up", "stream-up" to "stream-up", "stream-one" to "stream-one")) {
+                        set(ob.with("transport.mode", if (it.isEmpty()) null else JsonPrimitive(it)))
+                    }
+                }
             }
         }
     }

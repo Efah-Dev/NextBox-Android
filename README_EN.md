@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/sing--box-1.14.9-5B6678" alt="sing-box">
+  <img src="https://img.shields.io/badge/NextBox--core-sing--box%201.15-5B6678" alt="NextBox-core">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -121,7 +121,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-sing-box is the official module `github.com/sagernet/sing-box v1.14.9`, unchanged, built with the tags `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`.
+The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core): sing-box 1.15.0-beta.1 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard`.
 
 <details>
 <summary>Layout</summary>

@@ -1,6 +1,11 @@
 package dev.efah.nextbox.ui.screens
 
 import dev.efah.nextbox.ui.NbTextButton
+import androidx.compose.material3.Icon
+import dev.efah.nextbox.ui.NbIcons
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -145,10 +150,12 @@ fun ActivityScreen(onShowPath: (host: String, pkg: String) -> Unit) {
     // the 应用 tab picks an app: the connections of that app only
     var only by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(status, tab) {
+    val pageActive = dev.efah.nextbox.ui.LocalPageActive.current
+    DisposableEffect(status, tab, pageActive) {
         // 应用 reads what the service counts (AppTraffic) and 占用 samples the
-        // process (SelfUsage): no stream of their own
-        if (status != Status.Started || tab == 1 || tab == 3) return@DisposableEffect onDispose {}
+        // process (SelfUsage): no stream of their own. Nor while the page is kept but not shown
+        // (the tabs keep their neighbours built since 3.0)
+        if (status != Status.Started || tab == 1 || tab == 3 || !pageActive) return@DisposableEffect onDispose {}
         val handler = object : CommandClientHandler {
             override fun connected() {}
             override fun disconnected(message: String?) {}
@@ -221,11 +228,10 @@ fun ActivityScreen(onShowPath: (host: String, pkg: String) -> Unit) {
         }
     }
 
+    // 3.0: the four views stand in a row under the title, one tap each (they were behind a
+    // menu). 占用 (the app's own memory and CPU) is a page of 设置 → 高级 now.
     GlassScreen(gradient = true, header = {
         TopBar(T("活动")) {
-            if (tab == 0 && conns.isNotEmpty()) {
-                NbTextButton(T("全部断开"), { runCatching { client?.closeConnections() } }, color = c.bad)
-            }
             if (tab == 2 && logs.isNotEmpty()) {
                 NbTextButton(T("复制全部"), {
                     dev.efah.nextbox.App.clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NextBox", logs.joinToString("\n") { it.plain() }))
@@ -236,18 +242,19 @@ fun ActivityScreen(onShowPath: (host: String, pkg: String) -> Unit) {
             }
         }
         Segmented(
-            listOf(if (conns.isEmpty()) T("连接") else T("连接 %d", conns.size), T("应用"), T("日志"), T("占用")), tab, { tab = it },
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), height = 40.dp,
+            listOf(T("连接"), T("应用"), T("日志"), T("用量")), tab, onSelect = { tab = it },
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), height = 38.dp,
         )
     }) { pad ->
         AnimatedContent(tab, modifier = Modifier.fillMaxSize(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "act") { t ->
             when {
                 t == 1 -> AppList(pad) { pkg -> only = pkg; tab = 0 }
-                t == 3 -> SelfUsage(pad)
+                t == 3 -> UsageScreen(pad)
                 status != Status.Started -> EmptyHint(modifier = Modifier.padding(pad), title = T("未连接"), sub = T("连接后可以在这里查看实时连接和日志"))
                 t == 0 -> ConnectionList(
                     conns.values.filter { only == null || it.pkg == only }.sortedByDescending { it.createdAt }, pad, onShowPath,
                     only = only, onClearOnly = { only = null },
+                    onCloseAll = { runCatching { client?.closeConnections() } },
                 ) { id -> runCatching { client?.closeConnection(id) } }
                 else -> LogList(logs, pad)
             }
@@ -257,28 +264,64 @@ fun ActivityScreen(onShowPath: (host: String, pkg: String) -> Unit) {
 
 @Composable
 private fun ConnectionList(
-    list: List<Conn>, pad: PaddingValues, onShowPath: (String, String) -> Unit,
-    only: String? = null, onClearOnly: () -> Unit = {}, onClose: (String) -> Unit,
+    all: List<Conn>, pad: PaddingValues, onShowPath: (String, String) -> Unit,
+    only: String? = null, onClearOnly: () -> Unit = {}, onCloseAll: () -> Unit = {}, onClose: (String) -> Unit,
 ) {
-    if (list.isEmpty() && only == null) {
-        EmptyHint(T("暂无连接"), T("有应用联网时会显示在这里"), Modifier.padding(pad))
-        return
+    val c = Nb.c
+    // which way a connection went: 0 everything, 1 through a node, 2 direct, 3 blocked
+    var kind by remember { mutableIntStateOf(0) }
+    fun kindOf(x: Conn) = when (x.outbound) {
+        "direct" -> 2
+        "block", "reject" -> 3
+        else -> 1
     }
-    val showApps by dev.efah.nextbox.data.Prefs.showApps.collectAsState()
+    val list = if (kind == 0) all else all.filter { kindOf(it) == kind }
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxSize(),
     ) {
         if (only != null) item(key = "only") {
-            Box(Modifier.padding(bottom = 6.dp)) { dev.efah.nextbox.ui.Chip(T("只看 %s", rememberAppLabel(only)) + "  ✕", true, onClick = onClearOnly) }
+            Box(Modifier.padding(bottom = 10.dp)) { dev.efah.nextbox.ui.Chip(T("只看 %s", rememberAppLabel(only)) + "  ✕", true, onClick = onClearOnly) }
         }
-        item(key = "hint") {
-            Text(
-                T("点一条连接，可以把它的网站或应用加进分流规则。") + if (showApps) "" else "\n" + T("要看连接来自哪个应用：设置 → 高级 →「显示连接所属应用」。"),
-                style = NbType.small, color = Nb.c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-            )
+        item(key = "filters") {
+            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf(T("全部"), T("代理"), T("直连"), T("拦截")).forEachIndexed { i, name ->
+                    val n = if (i == 0) all.size else all.count { kindOf(it) == i }
+                    val on = kind == i
+                    Row(
+                        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) c.accent else c.card)
+                            .clickable { kind = i }.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(name, fontSize = 13.sp, color = if (on) Color.White else c.muted, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                        Text("  $n", fontSize = 12.sp, color = if (on) Color.White else c.muted)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                // close every connection (asked for once more: it cuts what is running)
+                if (all.isNotEmpty()) {
+                    var ask by remember { mutableStateOf(false) }
+                    Box(
+                        Modifier.size(width = 44.dp, height = 36.dp).clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = T("全部断开")) { ask = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(NbIcons.Close, T("全部断开"), tint = c.bad, modifier = Modifier.size(20.dp)) }
+                    if (ask) dev.efah.nextbox.ui.NbAlertDialog(
+                        onDismissRequest = { ask = false },
+                        title = { Text(T("全部断开")) },
+                        text = { Text(T("断开现在的 %d 个连接吗？应用会自己重新连接。", all.size)) },
+                        confirmButton = { dev.efah.nextbox.ui.NbButton(T("全部断开"), { ask = false; onCloseAll() }) },
+                        dismissButton = { NbTextButton(T("取消"), { ask = false }) },
+                    )
+                }
+            }
         }
-        items(list, key = { it.id }) { x -> ConnRow(x, Modifier.animateItem(), onShowPath, onClose) }
+        if (list.isEmpty()) {
+            item(key = "none") { EmptyHint(T("暂无连接"), T("有应用联网时会显示在这里")) }
+        }
+        // one card: the first row has the card's upper corners, the last its lower ones
+        items(list.size, key = { list[it].id }) { i ->
+            ConnRow(list[i], Modifier.animateItem(), first = i == 0, last = i == list.lastIndex, onShowPath, onClose)
+        }
     }
 }
 
@@ -304,37 +347,42 @@ private fun stepLabel(x: Conn): String {
 }
 
 @Composable
-private fun ConnRow(x: Conn, modifier: Modifier, onShowPath: (String, String) -> Unit, onClose: (String) -> Unit) {
+private fun ConnRow(x: Conn, modifier: Modifier, first: Boolean, last: Boolean, onShowPath: (String, String) -> Unit, onClose: (String) -> Unit) {
     val c = Nb.c
     var menu by remember { mutableStateOf(false) }
     val label = rememberAppLabel(x.pkg)
     val proxied = x.outbound != "direct"
-    Box(modifier) {
-        NbCard(padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), radius = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.combinedClickable(onClick = { menu = true }, onLongClick = { menu = true })) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+    val shape = RoundedCornerShape(
+        topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
+        bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
+    )
+    Box(modifier.fillMaxWidth().clip(shape).background(c.card)) {
+        Column {
+            if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 58.dp).combinedClickable(onClick = { menu = true }, onLongClick = { menu = true }).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // whose connection it is: the app's icon, else the first letter of its name
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
                     if (x.pkg.isNotEmpty()) {
-                        AppIcon(x.pkg, emptyList(), 32.dp)
+                        AppIcon(x.pkg, emptyList(), 28.dp)
                     } else {
                         Text(label.take(1), color = c.accentInk, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, style = NbType.bodyBold.copy(fontSize = 14.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        Text("  ${x.network}", fontSize = 11.sp, color = c.muted)
-                    }
-                    Text(x.destination, fontSize = 13.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(x.destination, fontSize = 14.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         stepLabel(x) + " → " + if (proxied) x.outbound else T("直连"),
-                        fontSize = 11.sp, color = if (proxied) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = 12.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("↓ " + fmtSpeed(x.down), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    Text("↑ " + fmtSpeed(x.up), fontSize = 11.sp, color = c.muted)
-                }
+                Text(
+                    fmtSpeed(x.down), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    color = if (x.down > 0) c.text else c.muted, modifier = Modifier.padding(start = 8.dp),
+                )
             }
         }
         if (menu) {
@@ -346,6 +394,7 @@ private fun ConnRow(x: Conn, modifier: Modifier, onShowPath: (String, String) ->
         }
     }
 }
+
 
 /** The traffic of each app (A10): this connection or today, the most first; a tap shows its connections. */
 @Composable

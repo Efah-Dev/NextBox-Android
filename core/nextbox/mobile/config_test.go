@@ -48,11 +48,18 @@ func TestProbeInbound(t *testing.T) {
 			continue
 		}
 		users, _ := m["users"].([]any)
-		if m["listen"] != "127.0.0.1" || m["listen_port"] == 0 || len(users) != 1 || users[0].(map[string]any)["password"] == "" {
+		if m["listen"] != "127.0.0.1" || m["listen_port"] == 0 || len(users) != 2 || users[0].(map[string]any)["password"] == "" || users[1].(map[string]any)["password"] == "" {
 			t.Fatalf("probe inbound %v", m)
 		}
 		// straight to the node in use, ahead of every rule but the node servers'
 		for _, r := range cfg["route"].(map[string]any)["rules"].([]any) {
+			// (its direct account, for downloads that must not go through the VPN, comes first and leaves directly)
+			if r.(map[string]any)["auth_user"] != nil {
+				if r.(map[string]any)["inbound"] != config.TagProbe || r.(map[string]any)["outbound"] != config.TagDirect {
+					t.Fatalf("direct account rule %v", r)
+				}
+				continue
+			}
 			if r.(map[string]any)["inbound"] == config.TagProbe {
 				if r.(map[string]any)["outbound"] != config.TagProxy {
 					t.Fatalf("probe rule %v", r)
@@ -75,7 +82,7 @@ func TestAndroidVPNMode(t *testing.T) {
 		t.Fatalf("VPN mode must not open the local proxy port, inbounds = %s", got)
 	}
 	tun := cfg["inbounds"].([]any)[0].(map[string]any)
-	if tun["stack"] != "gvisor" || tun["interface_name"] != nil || tun["strict_route"] != nil {
+	if tun["stack"] != nil || tun["endpoint_independent_nat"] != nil || tun["interface_name"] != nil || tun["strict_route"] != nil {
 		t.Fatalf("tun inbound not adapted: %v", tun)
 	}
 	if _, ok := cfg["experimental"].(map[string]any)["clash_api"]; ok {

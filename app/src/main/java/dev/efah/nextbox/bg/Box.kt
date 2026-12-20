@@ -106,9 +106,8 @@ object Box {
     fun start(context: Context = App.app) {
         if (_status.value != Status.Stopped) return
         _error.value = null
-        val vpn = Repo.state.value.settings.tunEnabled
-        val cls = if (vpn) VpnBoxService::class.java else ProxyBoxService::class.java
-        ContextCompat.startForegroundService(context, Intent(context, cls))
+        // 3.0: always the VPN (the "proxy only" mode and its service are no longer offered)
+        ContextCompat.startForegroundService(context, Intent(context, VpnBoxService::class.java))
     }
 
     fun stop() {
@@ -119,10 +118,9 @@ object Box {
     fun reloadIfRunning() {
         val r = runner ?: return
         if (_status.value != Status.Started) return
-        val wantVpn = Repo.state.value.settings.tunEnabled
-        if (wantVpn != r.isVpn || r.scopeChanged()) {
-            // switching between VPN and proxy-only needs the other service;
-            // other apps in the VPN need it set up again
+        if (!r.isVpn || r.scopeChanged()) {
+            // other apps in the VPN need it set up again (and a core still
+            // running as "proxy only" from before an update becomes a VPN)
             r.stop {
                 start()
             }

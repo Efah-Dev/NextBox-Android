@@ -1,5 +1,5 @@
 # Builds app/libs/libbox.aar with gomobile from
-#   github.com/sagernet/sing-box v1.14.7  experimental/libbox (the proxy core, unmodified)
+#   NextBox-core (github.com/Efah-Dev/NextBox-core, sing-box 1.15 with NextBox's additions; the replace line in go.mod)  experimental/libbox
 #   ./nextbox/mobile                      nbcore: data store, share links, subscriptions, config builder
 #   ./nbtest                              in-process URL latency test
 #
@@ -45,13 +45,17 @@ if (-not $plain) {
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr" }
 $env:Path = (Join-Path $env:JAVA_HOME "bin") + ";" + $env:Path
 
-# Only what NextBox uses: gvisor (TUN stack), QUIC (Hysteria2 / TUIC),
+# Only what NextBox uses: QUIC (Hysteria2 / TUIC / Juicity),
 # uTLS (fingerprints, Reality), NaiveProxy (cronet) and WireGuard (WARP
 # nodes). Leaving out tailscale, openvpn, openconnect, usbip and the clash
 # API keeps the library small.
-$tags = "with_gvisor,with_quic,with_utls,with_naive_outbound,with_wireguard,badlinkname,tfogo_checklinkname0"
-$version = "1.14.9"
-$ldflags = "-X github.com/sagernet/sing-box/constant.Version=$version -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
+# The core is NextBox-core (github.com/Efah-Dev/NextBox-core, sing-box 1.15 with NextBox's
+# additions), taken through the replace line in go.mod. No with_gvisor: since 1.15 the TUN
+# uses sing-tun's own TCP/IP stack.
+$tags = "with_quic,with_utls,with_naive_outbound,with_wireguard,badlinkname,tfogo_checklinkname0"
+$version = "1.15.0-beta.1"
+$own = "1.0.0"
+$ldflags = "-X github.com/sagernet/sing-box/constant.Version=$version -X github.com/sagernet/sing-box/constant.NextBoxVersion=$own -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
 if (-not $DebugBuild) { $ldflags += " -s -w -buildid=" }
 
 $libs = Join-Path $here "..\app\libs"

@@ -49,6 +49,28 @@ func newProbe() *config.Probe {
 	return &config.Probe{Port: port, User: probeUser, Password: secret}
 }
 
+// directProxy is the way a request of NextBox itself leaves directly while a
+// core runs: the direct account of the exit check's inbound
+// (config.ProbeDirectUser), "http://user:password@127.0.0.1:port". "" when no
+// core is running (nothing answers at the port), and then a request without
+// a proxy is direct already.
+func directProxy() string {
+	probe.Lock()
+	port, secret := probe.port, probe.secret
+	probe.Unlock()
+	if port == 0 {
+		return ""
+	}
+	addr := "127.0.0.1:" + strconv.Itoa(port)
+	c, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
+	if err != nil {
+		return ""
+	}
+	c.Close()
+	u := url.URL{Scheme: "http", User: url.UserPassword(config.ProbeDirectUser, secret), Host: addr}
+	return u.String()
+}
+
 type exitInfo struct {
 	IP      string `json:"ip"`
 	Country string `json:"country"`

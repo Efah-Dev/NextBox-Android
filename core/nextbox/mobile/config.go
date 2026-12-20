@@ -203,14 +203,13 @@ func adaptForAndroid(cfg map[string]any, s store.Settings, opt androidOptions) {
 			}
 			delete(m, "interface_name")
 			delete(m, "strict_route")
-			// The "system" TCP stack (also used by "mixed") never completes a
-			// handshake on recent Android builds; the user space gVisor stack
-			// works everywhere.
-			m["stack"] = "gvisor"
-			// UDP answers from another address than the one asked (voice calls:
-			// WeChat and QQ answer from other relays) are taken, not dropped:
-			// without it the other side of a call could not be heard
-			m["endpoint_independent_nat"] = true
+			// No "stack": since sing-box 1.15 the TUN has one TCP/IP stack of its own
+			// (sing-tun's) and the option is deprecated; up to 2.5 the gVisor
+			// stack was asked for here. UDP answers from another address than the
+			// one asked (voice calls: WeChat and QQ answer from other relays) are
+			// taken by default (udp_mapping and udp_filtering are
+			// endpoint_independent unless set), so nothing is written for that.
+			delete(m, "stack")
 			excludeLAN(m, s.EnableIPv6)
 		}
 		cfg["inbounds"] = kept

@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/sing--box-1.14.9-5B6678" alt="sing-box">
+  <img src="https://img.shields.io/badge/NextBox--core-sing--box%201.15-5B6678" alt="NextBox-core">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -121,7 +121,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-sing-box 直接使用官方模块 `github.com/sagernet/sing-box v1.14.9`，没有修改，编译标签为 `with_gvisor, with_quic, with_utls, with_naive_outbound, with_wireguard`。
+内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core)：以 sing-box 1.15.0-beta.1 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard`。
 
 <details>
 <summary>目录结构</summary>

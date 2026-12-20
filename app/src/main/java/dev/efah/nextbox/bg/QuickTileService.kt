@@ -63,7 +63,7 @@ class QuickTileService : TileService() {
             Status.Started, Status.Starting -> Box.stop()
             Status.Stopping -> {}
             Status.Stopped -> {
-                val needsVpnPermission = Repo.state.value.settings.tunEnabled && VpnService.prepare(this) != null
+                val needsVpnPermission = VpnService.prepare(this) != null
                 if (needsVpnPermission || Repo.state.value.selectedId == 0L) {
                     // the permission dialog (or picking a node) needs the app
                     openApp()

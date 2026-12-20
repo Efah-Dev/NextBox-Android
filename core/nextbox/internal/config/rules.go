@@ -140,6 +140,14 @@ func (m matcher) empty() bool {
 		len(m.port)+len(m.network)+len(m.srcip) == 0
 }
 
+// addCIDR adds a range once: a rule may list one that the telegram site
+// list brings as well.
+func (m *matcher) addCIDR(c string) {
+	if !slices.Contains(m.cidr, c) {
+		m.cidr = append(m.cidr, c)
+	}
+}
+
 func (m *matcher) add(kind string, values []string) {
 	for _, v := range values {
 		switch kind {
@@ -155,12 +163,14 @@ func (m *matcher) add(kind string, values []string) {
 			m.sets = append(m.sets, "geosite-"+v)
 			// Telegram's apps reach its servers by address, without a name
 			if v == "telegram" {
-				m.cidr = append(m.cidr, TelegramCIDRs...)
+				for _, c := range TelegramCIDRs {
+					m.addCIDR(c)
+				}
 			}
 		case "geoip":
 			m.sets = append(m.sets, "geoip-"+v)
 		case "cidr":
-			m.cidr = append(m.cidr, v)
+			m.addCIDR(v)
 		case "process":
 			m.process = append(m.process, v)
 		case "port":
@@ -430,9 +440,17 @@ func RequiredRuleSets(s store.Settings) []string {
 	entries := Entries(s)
 	names := RuleSets(entries)
 	if needsResolve(entries) {
-		names = append(names, ForeignSites)
+		names = withRuleSet(names, ForeignSites)
 	}
 	return names
+}
+
+// withRuleSet adds a rule-set to the list unless a rule already asked for it.
+func withRuleSet(names []string, name string) []string {
+	if slices.Contains(names, name) {
+		return names
+	}
+	return append(names, name)
 }
 
 // ForeignSites is the rule-set of known sites outside mainland China. Their

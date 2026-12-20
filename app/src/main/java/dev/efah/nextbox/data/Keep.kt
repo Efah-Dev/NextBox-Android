@@ -50,12 +50,6 @@ object Keep {
 
     private fun android() = Prefs.exportJson(true, true)
 
-    suspend fun locals(): List<Local> = withContext(Dispatchers.IO) {
-        runCatching { NbJson.decodeFromString<List<Local>>(Nbcore.localBackups()) }.getOrDefault(emptyList())
-    }
-
-    suspend fun readLocal(name: String): Result<String> = withContext(Dispatchers.IO) { runCatching { Nbcore.readLocalBackup(name) } }
-
     suspend fun webdav(): WebDAV = withContext(Dispatchers.IO) {
         runCatching { NbJson.decodeFromString<WebDAV>(Nbcore.getWebDAV()) }.getOrDefault(WebDAV())
     }
@@ -107,8 +101,6 @@ object Keep {
     /** What a computer sent, once the status is "done". */
     fun takeReceived(): String = runCatching { Nbcore.takeReceived() }.getOrDefault("")
 
-    suspend fun deleteLocal(name: String): Result<Unit> = withContext(Dispatchers.IO) { runCatching { Nbcore.deleteLocalBackup(name) } }
-
     fun shareStatus(): ShareStatus = runCatching { NbJson.decodeFromString<ShareStatus>(Nbcore.shareStatus()) }.getOrDefault(ShareStatus())
 
     fun stopShare() = runCatching { Nbcore.stopShare() }
@@ -119,14 +111,19 @@ object Keep {
     suspend fun receive(text: String): Result<String> = withContext(Dispatchers.IO) { runCatching { Nbcore.receiveShare(text, "") } }
 
     /**
-     * While the app runs: today's backup on the phone once there is none, and
-     * the automatic WebDAV backup when one is due (every 5 minutes a look).
+     * While the app runs: the automatic WebDAV backup when one is due (every
+     * 5 minutes a look). 3.0 no longer keeps a daily backup on the phone; the
+     * ones earlier versions left (auto-<date>.json, plain JSON with the
+     * subscription addresses in it) are deleted once, as nothing shows them
+     * any more.
      */
     fun startLoop() {
         Repo.scope.launch(Dispatchers.IO) {
+            runCatching {
+                java.io.File(App.app.filesDir, "data/backups").listFiles { f -> f.isFile && f.name.startsWith("auto-") && f.name.endsWith(".json") }?.forEach { it.delete() }
+            }
             delay(20_000)
             while (true) {
-                runCatching { Nbcore.localBackupDaily(android()) }
                 runCatching { Nbcore.webDAVBackup(android(), device, false) }
                 delay(5 * 60_000L)
             }

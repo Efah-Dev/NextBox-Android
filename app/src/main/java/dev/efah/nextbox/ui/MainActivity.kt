@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,7 +114,7 @@ internal object PageSwipe {
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("首页", NbIcons.Home), // i18n:skip (translated where shown)
     Nodes("节点", NbIcons.Globe), // i18n:skip (translated where shown)
-    Usage("用量", NbIcons.Chart), // i18n:skip (translated where shown)
+    Rules("分流", NbIcons.Route), // i18n:skip (translated where shown)
     Activity("活动", NbIcons.Activity), // i18n:skip (translated where shown)
     Settings("设置", NbIcons.Settings), // i18n:skip (translated where shown)
 }
@@ -229,7 +230,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     val glassOn = glassPref && !powerSave && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == android.app.Activity.RESULT_OK) Core.start(activity) else toast(T("需要允许 VPN 连接才能开启 VPN 模式"))
+        if (r.resultCode == android.app.Activity.RESULT_OK) Core.start(activity) else toast(T("需要允许 VPN 连接才能连接"))
     }
 
     fun connectNow() {
@@ -239,12 +240,10 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             tab = Tab.Nodes
             return
         }
-        if (st.settings.tunEnabled) {
-            val prepare = VpnService.prepare(activity)
-            if (prepare != null) {
-                vpnLauncher.launch(prepare)
-                return
-            }
+        val prepare = VpnService.prepare(activity)
+        if (prepare != null) {
+            vpnLauncher.launch(prepare)
+            return
         }
         Core.start(activity)
     }
@@ -411,7 +410,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                     Overlay.PerApp -> PerAppScreen { close() }
                                     Overlay.Rules -> RulesScreen(
                                         onClose = { close() },
-                                        onTest = { open(Overlay.RouteTest("", "")) },
+                                        onTest = { host -> open(Overlay.RouteTest(host, "")) },
                                         onPerApp = { open(Overlay.PerApp) },
                                         onEditSet = { open(Overlay.RuleSet(it)) },
                                         onEditPolicy = { open(Overlay.Policy(it)) },
@@ -420,7 +419,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                     is Overlay.RouteTest -> RouteTestScreen(ov.host, ov.pkg) { close() }
                                     is Overlay.Policy -> PolicyEditorScreen(ov.id) { close() }
                                     is Overlay.Chain -> ChainEditorScreen(ov.id, ov.exit) { close() }
-                                    is Overlay.Page -> SettingsPageScreen(ov.key, onScan = { open(Overlay.Scan(share = true)) }) { close() }
+                                    is Overlay.Page -> SettingsPageScreen(ov.key, onScan = { open(Overlay.Scan(share = true)) }, onOpen = { open(Overlay.Page(it)) }) { close() }
                                     is Overlay.Scan -> ScanScreen(
                                         onResult = { text ->
                                             close()
@@ -437,6 +436,21 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                             }
                         }
                     } else {
+                        // How many pages on each side of the one shown are kept built. With one, a
+                        // tap on a tab further away built two or three pages in the first frame of
+                        // the slide (35 ms on a phone that has 8 ms a frame): the hitch of switching
+                        // quickly. So all five are kept, built one after the other a moment after
+                        // the tabs come on screen (at the start, and back from a page opened over
+                        // them), when nothing moves. What a page does while it is not shown is up
+                        // to LocalPageActive.
+                        var kept by remember { mutableIntStateOf(1) }
+                        LaunchedEffect(Unit) {
+                            kotlinx.coroutines.delay(900)
+                            while (kept < Tab.entries.size - 1) {
+                                kept++
+                                kotlinx.coroutines.delay(300)
+                            }
+                        }
                         val backdrop = rememberBackdrop()
                         Box(Modifier.fillMaxSize()) {
                             Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
@@ -447,13 +461,22 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                     HorizontalPager(
                                         state = pager,
                                         userScrollEnabled = !PageSwipe.blocked,
+                                        // 3.0: a page was built in the first frame of the slide to it, and thrown
+                                        // away when it left: every switch began with a long frame. The neighbours
+                                        // are now built ahead and kept (what they do while unseen: LocalPageActive)
+                                        beyondViewportPageCount = kept,
                                         key = { it },
                                     ) { page ->
-                                        when (Tab.entries[page]) {
+                                        // A pager lays the roots of one page out side by side, like the items of a row:
+                                        // a page a tab shows over itself (the list of subscriptions, the WARP page)
+                                        // was put beside the tab, off the screen, and a tap seemed to do nothing.
+                                        // In a Box they lie over the tab.
+                                        CompositionLocalProvider(LocalPageActive provides (pager.currentPage == page || pager.targetPage == page)) { Box(Modifier.fillMaxSize()) { when (Tab.entries[page]) {
                                             Tab.Home -> HomeScreen(
                                                 onConnect = ::connect, onOpenNodes = { tab = Tab.Nodes },
                                                 onImport = ::importClipboard, onPickApps = { open(Overlay.PerApp) },
                                                 onTestSettings = { open(Overlay.Page(SettingsPages.TEST)) },
+                                                onOpenPage = { open(Overlay.Page(it)) },
                                             )
                                             Tab.Nodes -> NodesScreen(
                                                 onEdit = { id ->
@@ -462,18 +485,24 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                                 },
                                                 onNew = { type -> open(Overlay.Editor(0, type)) },
                                                 onImportClipboard = ::importClipboard,
+                                                onImportText = ::import,
                                                 onScan = { open(Overlay.Scan()) },
                                                 onNewChain = { exit -> open(Overlay.Chain(0, exit)) },
                                                 onEditPolicy = { open(Overlay.Policy(it)) },
                                             )
-                                            Tab.Usage -> UsageScreen()
+                                            Tab.Rules -> RulesScreen(
+                                                onClose = null,
+                                                onTest = { host -> open(Overlay.RouteTest(host, "")) },
+                                                onPerApp = { open(Overlay.PerApp) },
+                                                onEditSet = { open(Overlay.RuleSet(it)) },
+                                                onEditPolicy = { open(Overlay.Policy(it)) },
+                                            )
                                             Tab.Activity -> ActivityScreen(onShowPath = { host, pkg -> open(Overlay.RouteTest(host, pkg)) })
                                             Tab.Settings -> SettingsScreen(
                                                 onPerApp = { open(Overlay.PerApp) },
-                                                onRules = { open(Overlay.Rules) },
                                                 onOpen = { open(Overlay.Page(it)) },
                                             )
-                                        }
+                                        } } }
                                     }
                                 }
                             }
@@ -544,21 +573,9 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             )
         }
 
+        // a serious error last time (the app, or its core): shown once, over everything
         crash?.let { report ->
-            NbAlertDialog(
-                onDismissRequest = { dev.efah.nextbox.CrashLog.clear(); crash = null },
-                title = { Text(T("NextBox 上次异常退出了")) },
-                text = { Text(T("可以复制错误信息，反馈到 GitHub Issues，帮助我们修复。")) },
-                confirmButton = {
-                    NbButton(T("复制"), {
-                        dev.efah.nextbox.ui.screens.copyToClipboard(report)
-                        dev.efah.nextbox.CrashLog.clear()
-                        crash = null
-                        toast.ok(T("已复制错误信息"))
-                    })
-                },
-                dismissButton = { NbButton(T("忽略"), { dev.efah.nextbox.CrashLog.clear(); crash = null }, kind = BtnKind.Secondary) },
-            )
+            dev.efah.nextbox.ui.screens.CrashScreen(report) { dev.efah.nextbox.CrashLog.clear(); crash = null }
         }
 
         if (notifyGuide) {

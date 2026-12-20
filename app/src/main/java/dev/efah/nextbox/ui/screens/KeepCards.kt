@@ -1,6 +1,7 @@
 package dev.efah.nextbox.ui.screens
 
 import androidx.compose.foundation.background
+import dev.efah.nextbox.ui.NbIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,18 +56,18 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
 /**
- * The backups kept for the user (2.5.0), on the backup page: the daily one on
- * the phone, WebDAV, and 局域网分享. A backup restored, downloaded or
+ * The backups kept for the user (2.5.0), on the backup page: WebDAV and 局域网分享
+ * (3.0: the daily backup on the phone itself is gone — it sat in the app's own
+ * folder, which an uninstall deletes with everything else). A backup restored, downloaded or
  * received is handed to [open] (its document and a password to try), which
  * shows the usual import sheet.
  */
 @Composable
-fun ColumnScope.KeepCards(onScan: () -> Unit, open: (content: String, password: String) -> Unit) {
+fun ColumnScope.KeepGroups(onScan: () -> Unit, open: (content: String, password: String) -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
-    val state by Repo.state.collectAsState()
-    var dialog by remember { mutableStateOf<String?>(null) } // local | remote | webdav | share | receive
+    var dialog by remember { mutableStateOf<String?>(null) } // remote | webdav | share | receive
     var dav by remember { mutableStateOf(Keep.WebDAV()) }
     var davState by remember { mutableStateOf(Keep.WebDAVState()) }
     var busy by remember { mutableStateOf(false) }
@@ -92,68 +93,54 @@ fun ColumnScope.KeepCards(onScan: () -> Unit, open: (content: String, password: 
         receive(text)
     }
 
-    // ---- this phone ----
-    NbCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(T("本机自动备份"), style = NbType.bodyBold, color = c.text)
-                Text(T("每天第一次运行时保存一份，保留最近 7 份"), style = NbType.small, color = c.muted)
-            }
-            NbSwitch(!state.settings.noLocalBackup, { on ->
-                scope.launch { Repo.updateSettings(buildJsonObject { put("noLocalBackup", JsonPrimitive(!on)) }, reload = false) }
-            })
-        }
-        NbButton(T("从本机备份恢复…"), { dialog = "local" }, Modifier.fillMaxWidth().padding(top = 10.dp).height(44.dp), kind = BtnKind.Secondary)
-    }
-
     // ---- WebDAV ----
-    NbCard {
-        Text("WebDAV", style = NbType.bodyBold, color = c.text)
-        val note = when {
-            dav.url.isBlank() -> T("坚果云、Nextcloud、群晖等，手机和电脑可以互相恢复")
-            davState.error.isNotEmpty() -> T("上次备份失败：%s", davState.error)
-            else -> {
-                val auto = when (dav.auto) {
-                    "change" -> T("改动后自动备份")
-                    "daily" -> T("每天自动备份")
-                    else -> T("手动备份")
-                }
-                if (davState.last > 0) auto + " · " + T("上次备份 %s", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(davState.last * 1000))) else auto
-            }
+    val set = dav.url.isNotBlank()
+    SetGroup(T("WebDAV 云备份"), foot = if (set) null else T("坚果云、Nextcloud、群晖等，手机和电脑可以互相恢复")) {
+        val auto = when (dav.auto) {
+            "change" -> T("改动后自动备份")
+            "daily" -> T("每天自动备份")
+            else -> T("手动备份")
         }
-        Text(note, style = NbType.small, color = if (davState.error.isNotEmpty() && dav.url.isNotBlank()) c.bad else c.muted)
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (dav.url.isNotBlank()) {
-                NbButton(T("恢复…"), { dialog = "remote" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
-                NbButton(if (busy) T("正在备份…") else T("立即备份"), {
-                    busy = true
-                    scope.launch {
-                        Keep.backupNow().onSuccess { toast.ok(T("已备份到 WebDAV")) }.onFailure { toast.error(it.message ?: T("备份失败")) }
-                        reload()
-                        busy = false
-                    }
-                }, Modifier.weight(1f).height(44.dp), enabled = !busy)
+        SetNav(
+            if (set) dav.url.substringAfter("://").substringBefore('/') else T("设置 WebDAV"),
+            when {
+                !set -> T("未设置")
+                davState.error.isNotEmpty() -> T("备份失败")
+                else -> T("已连接")
+            },
+            icon = NbIcons.Cloud,
+            sub = when {
+                !set -> null
+                davState.error.isNotEmpty() -> T("上次备份失败：%s", davState.error)
+                davState.last > 0 -> auto + " · " + T("上次备份 %s", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(davState.last * 1000)))
+                else -> auto
+            },
+        ) { dialog = "webdav" }
+        if (set) {
+            SetLine()
+            SetAction(if (busy) T("正在备份…") else T("立即备份"), enabled = !busy) {
+                busy = true
+                scope.launch {
+                    Keep.backupNow().onSuccess { toast.ok(T("已备份到 WebDAV")) }.onFailure { toast.error(it.message ?: T("备份失败")) }
+                    reload()
+                    busy = false
+                }
             }
-            NbButton(T("设置"), { dialog = "webdav" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
+            SetLine()
+            SetNav(T("从云端恢复")) { dialog = "remote" }
         }
     }
 
     // ---- 局域网分享 ----
-    NbCard {
-        Text(T("局域网分享"), style = NbType.bodyBold, color = c.text)
-        Text(T("同一个局域网里，手机和电脑直接互传配置"), style = NbType.small, color = c.muted)
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NbButton(T("分享到电脑"), { dialog = "share" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
-            NbButton(T("从电脑接收"), { dialog = "receive" }, Modifier.weight(1f).height(44.dp), kind = BtnKind.Secondary)
-        }
-        NbButton(if (receiving) T("正在接收…") else T("扫码接收（另一台手机）"), onScan, Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), kind = BtnKind.Text, enabled = !receiving)
+    SetGroup(T("和电脑之间传送"), foot = T("两台设备连同一个 Wi-Fi，不经过服务器。")) {
+        SetNav(T("分享到电脑"), icon = NbIcons.Send) { dialog = "share" }
+        SetLine()
+        SetNav(T("从电脑接收"), icon = NbIcons.Download) { dialog = "receive" }
+        SetLine()
+        SetNav(if (receiving) T("正在接收…") else T("扫码接收"), icon = NbIcons.Qr, sub = T("另一台手机上的分享二维码"), enabled = !receiving, onClick = onScan)
     }
 
     when (dialog) {
-        "local" -> LocalList({ dialog = null }) { name ->
-            dialog = null
-            scope.launch { Keep.readLocal(name).onSuccess { open(it, "") }.onFailure { toast.error(it.message ?: T("读取失败")) } }
-        }
         "remote" -> RemoteList({ dialog = null }) { name ->
             dialog = null
             scope.launch { Keep.download(name).onSuccess { open(it, dav.backupPassword) }.onFailure { toast.error(it.message ?: T("下载失败")) } }
@@ -168,55 +155,6 @@ fun ColumnScope.KeepCards(onScan: () -> Unit, open: (content: String, password: 
             dialog = null
             open(content, "")
         }
-    }
-}
-
-/** The daily backups on the phone, newest first; a tap restores one. */
-@Composable
-private fun LocalList(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val c = Nb.c
-    val scope = rememberCoroutineScope()
-    var list by remember { mutableStateOf<List<Keep.Local>?>(null) }
-    // a backup (or "" for all of them) about to be deleted, asked first
-    var drop by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { list = Keep.locals() }
-    NbAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(T("从本机备份恢复")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(T("每天第一次运行时自动保存一份，保留最近 7 份。选一份后可以挑要恢复的内容。"), style = NbType.small, color = c.muted)
-                val l = list
-                when {
-                    l == null -> Text(T("正在读取…"), style = NbType.small, color = c.muted)
-                    l.isEmpty() -> Text(T("还没有本机备份"), style = NbType.small, color = c.muted, modifier = Modifier.padding(vertical = 12.dp))
-                    else -> {
-                        l.forEach { b ->
-                            PickRow(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(b.time * 1000)), fmtSize(b.size), onDelete = { drop = b.name }) { onPick(b.name) }
-                        }
-                        NbButton(T("全部删除"), { drop = "" }, Modifier.fillMaxWidth(), kind = BtnKind.Danger)
-                    }
-                }
-            }
-        },
-        confirmButton = { NbButton(T("关闭"), onDismiss, kind = BtnKind.Text) },
-    )
-    drop?.let { name ->
-        NbAlertDialog(
-            onDismissRequest = { drop = null },
-            title = { Text(if (name.isEmpty()) T("删除全部本机备份") else T("删除这份备份")) },
-            text = { Text(if (name.isEmpty()) T("删除全部 %d 份本机备份？删除后无法恢复。", list.orEmpty().size) else T("删除后无法恢复。")) },
-            dismissButton = { NbButton(T("取消"), { drop = null }, kind = BtnKind.Text) },
-            confirmButton = {
-                NbButton(T("删除"), {
-                    drop = null
-                    scope.launch {
-                        Keep.deleteLocal(name)
-                        list = Keep.locals()
-                    }
-                }, kind = BtnKind.Danger)
-            },
-        )
     }
 }
 
@@ -382,7 +320,7 @@ private fun ShareDialog(onDismiss: () -> Unit) {
  * out, its firewall never stands in the way).
  */
 @Composable
-private fun ReceiveDialog(onDismiss: () -> Unit, onReceived: (String) -> Unit) {
+internal fun ReceiveDialog(onDismiss: () -> Unit, onReceived: (String) -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
     var share by remember { mutableStateOf<Keep.Share?>(null) }

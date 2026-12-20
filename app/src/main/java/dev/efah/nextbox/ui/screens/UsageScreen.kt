@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun UsageScreen() {
+fun UsageScreen(inside: PaddingValues? = null) {
     val c = Nb.c
     val status by Core.status.collectAsState()
     val billingDay by Prefs.billingDay.collectAsState()
@@ -69,22 +69,16 @@ fun UsageScreen() {
     var confirmReset by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(status, billingDay, reload) {
-        while (true) {
+    val pageActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(status, billingDay, reload, pageActive) {
+        while (pageActive) {
             report = Repo.usage()
             delay(if (status == Status.Started) 5000 else 60000)
         }
     }
-    GlassScreen(gradient = true, header = {
-        TopBar(T("用量")) {
-            Box {
-                BarIcon(NbIcons.More, T("更多"), { menu = true })
-                dev.efah.nextbox.ui.NbMenu(menu, { menu = false }) {
-                    dev.efah.nextbox.ui.NbMenuItem(T("清空用量统计"), NbIcons.Trash, { menu = false; confirmReset = true }, danger = true)
-                }
-            }
-        }
-    }) { pad ->
+    // 3.0: shown inside 活动 (inside = that page's padding), where the page has its own bar;
+    // clearing the figures is then a line at the end of the list
+    val body: @Composable (PaddingValues) -> Unit = { pad ->
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -137,7 +131,26 @@ fun UsageScreen() {
                     style = NbType.small, color = c.muted, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                 )
             }
+            if (inside != null) {
+                item(key = "reset") {
+                    dev.efah.nextbox.ui.NbTextButton(T("清空用量统计"), { confirmReset = true }, color = c.bad)
+                }
+            }
         }
+    }
+    if (inside != null) {
+        body(inside)
+    } else {
+        GlassScreen(gradient = true, header = {
+            TopBar(T("用量")) {
+                Box {
+                    BarIcon(NbIcons.More, T("更多"), { menu = true })
+                    dev.efah.nextbox.ui.NbMenu(menu, { menu = false }) {
+                        dev.efah.nextbox.ui.NbMenuItem(T("清空用量统计"), NbIcons.Trash, { menu = false; confirmReset = true }, danger = true)
+                    }
+                }
+            }
+        }, content = body)
     }
 
     if (confirmReset) {
@@ -153,6 +166,38 @@ fun UsageScreen() {
             },
             dismissButton = { NbButton(T("取消"), { confirmReset = false }, kind = BtnKind.Secondary) },
         )
+    }
+}
+
+/**
+ * 3.0, at the top of 活动: today's and this period's traffic and the last fourteen days,
+ * in one card. A tap opens the whole of it (the 用量 part of that page).
+ */
+@Composable
+fun UsageSummary(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Nb.c
+    val status by Core.status.collectAsState()
+    val billingDay by Prefs.billingDay.collectAsState()
+    var report by remember { mutableStateOf(UsageReport()) }
+    val pageActive = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(status, billingDay, pageActive) {
+        while (pageActive) {
+            report = Repo.usage()
+            kotlinx.coroutines.delay(5000)
+        }
+    }
+    NbCard(modifier, onClick = onOpen, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(T("今日"), style = NbType.small, color = c.muted, maxLines = 1)
+                Text(fmtBytes(report.today.total), style = NbType.bodyBold.copy(fontSize = 17.sp), color = c.text, maxLines = 1)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(if (billingDay == 1) T("本月") else T("本期（%s 起）", report.periodFrom.drop(5)), style = NbType.small, color = c.muted, maxLines = 1)
+                Text(fmtBytes(report.period.total), style = NbType.bodyBold.copy(fontSize = 17.sp), color = c.text, maxLines = 1)
+            }
+            DayBars(report.copy(days = report.days.takeLast(14)), Modifier.weight(1.3f).height(40.dp))
+        }
     }
 }
 

@@ -7,7 +7,13 @@ It includes the following third-party software.
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| sing-box (proxy core, `experimental/libbox`) | 1.14.9 | GPL-3.0-or-later, with an additional naming clause (see below) | https://github.com/SagerNet/sing-box/tree/v1.14.9 |
+| NextBox-core (proxy core, `experimental/libbox`), a modified sing-box | 1.0.0, based on sing-box 1.15.0-beta.1 | GPL-3.0-or-later, with sing-box's additional naming clause (see below) | https://github.com/Efah-Dev/NextBox-core |
+| sing-box, which NextBox-core is a modified version of | 1.15.0-beta.1 | GPL-3.0-or-later, with an additional naming clause (see below) | https://github.com/SagerNet/sing-box/tree/v1.15.0-beta.1 |
+| VLESS encryption in NextBox-core (`common/vlessenc`), taken from Xray-core | 26.11.9 | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| mieru protocol in NextBox-core (the `mieru` outbound uses mieru's own code through its API for other programs) | 3.41.0 | GPL-3.0 | https://github.com/enfein/mieru |
+| Juicity and TrustTunnel outbounds in NextBox-core (`protocol/juicity`, `protocol/trusttunnel`): NextBox-core's own code for the protocols of Juicity and of TrustTunnel, which it follows as of the versions named | Juicity 0.5.0, TrustTunnel 1.3.1 | GPL-3.0-or-later (as NextBox-core) | https://github.com/juicity/juicity, https://github.com/TrustTunnel/TrustTunnel |
+| XHTTP transport in NextBox-core (`transport/v2rayxhttp`): NextBox-core's own code for the protocol of Xray-core, which it follows as of the version named | 26.11.9 | GPL-3.0-or-later (as NextBox-core) | https://github.com/XTLS/Xray-core |
+| WARP over MASQUE in NextBox-core (`protocol/masque/cloudflare.go`) and its registration (`internal/warp/masque.go`): own code for how Cloudflare WARP speaks MASQUE, as known from the open client usque, which it follows as of the version named | usque, December 2026 | GPL-3.0-or-later (as NextBox-core) | https://github.com/Diniboy1123/usque |
 | gomobile bindings (`github.com/sagernet/gomobile`) | 0.1.12 | BSD-3-Clause | https://github.com/SagerNet/gomobile |
 | cronet-go (NaiveProxy outbound, `with_naive_outbound`) | 0.0.0-20261126083600 | GPL-3.0-or-later | https://github.com/SagerNet/cronet-go |
 | Cronet (Chromium network stack, statically linked by cronet-go) | as built by cronet-go | BSD-3-Clause (Chromium) | https://chromium.googlesource.com/chromium/src/+/main/components/cronet/ |
@@ -16,8 +22,9 @@ It includes the following third-party software.
 | Simple Icons (brand icons of the services, `ui/ServiceIcons.kt`) | 16.40.0 | CC0-1.0; the brands belong to their owners | https://simpleicons.org |
 | Other Go modules (see `core/go.mod` / `core/go.sum`) | — | MIT / BSD / Apache-2.0 / MPL-2.0 | — |
 
-sing-box is used **without modification** from the official module `github.com/sagernet/sing-box v1.14.9`;
-its complete corresponding source code is available at the link above. The sing-box license adds:
+The core is NextBox-core, a **modified version** of sing-box v1.15.0-beta.1 (what is changed is listed in
+NextBox-core's README), taken through the `replace` line in `core/go.mod`, which names the exact commit; its
+complete corresponding source code is at the links above. The sing-box license adds:
 *"no derivative work may use the name or imply association with this application without prior consent."*
 NextBox is an independent project and is **not affiliated with or endorsed by** SagerNet or the sing-box project.
 

@@ -17,9 +17,13 @@ android {
         minSdk = 29
         targetSdk = 37
         // major.minor.patch -> major * 10000 + minor * 100 + patch
-        versionCode = 20501
-        versionName = "2.5.1"
+        versionCode = 30001
+        versionName = "3.0.1"
         base.archivesName.set("NextBox-$versionName")
+        // NextBox-core's own version, as core/build-core.ps1 links it into the library
+        // (the About page names the core by it)
+        val coreOwn = Regex("""\${'$'}own\s*=\s*"([^"]+)"""").find(rootProject.file("core/build-core.ps1").readText())?.groupValues?.get(1) ?: ""
+        buildConfigField("String", "CORE_VERSION", "\"$coreOwn\"")
     }
 
     // Release signing: keystore.properties (not in git) next to settings.gradle.kts:

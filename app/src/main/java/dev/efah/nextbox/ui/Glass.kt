@@ -64,6 +64,14 @@ val LocalGlass = staticCompositionLocalOf { false }
 /** Space that floating bars at the bottom cover; scrolling content pads by it. */
 val LocalBottomInset = staticCompositionLocalOf { 0.dp }
 
+/**
+ * Whether the page is the one on screen (or the one being slid to). The tabs keep their
+ * neighbours built, so that a switch does not start by building a page; a page that is kept but
+ * not shown must not go on working (timers, per-frame animation, the core's connection stream),
+ * and reads this to know.
+ */
+val LocalPageActive = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun rememberBackdrop(): Backdrop {
     val layer = rememberGraphicsLayer()

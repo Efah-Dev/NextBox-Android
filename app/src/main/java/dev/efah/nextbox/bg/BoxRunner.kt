@@ -78,10 +78,17 @@ class BoxRunner(
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_ON -> scope.launch { connectStatus() }
+                Intent.ACTION_SCREEN_ON -> {
+                    runCatching { Nbcore.stallPause(false) }
+                    scope.launch { connectStatus() }
+                }
                 // nobody looks at the speed with the screen off: stop the stream
-                // (the totals catch up when it reconnects)
-                Intent.ACTION_SCREEN_OFF -> disconnectStatus()
+                // (the totals catch up when it reconnects). The stall monitor rests too:
+                // with the screen off Android lets the network sleep, and that is no stall
+                Intent.ACTION_SCREEN_OFF -> {
+                    runCatching { Nbcore.stallPause(true) }
+                    disconnectStatus()
+                }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                     val pm = service.getSystemService(PowerManager::class.java)
                     scope.launch { if (pm.isDeviceIdleMode) server?.pause() else server?.wake() }
@@ -192,6 +199,11 @@ class BoxRunner(
 
     private suspend fun onStarted() {
         applyNodeInfo()
+        StallWatch.start(service)
+        runCatching {
+            Nbcore.stallPause(!service.getSystemService(PowerManager::class.java).isInteractive)
+            Nbcore.stallConnected(true)
+        }
         Box._startedAt.value = System.currentTimeMillis()
         Box._session.value = Speed()
         Box._speed.value = Speed()
@@ -232,6 +244,7 @@ class BoxRunner(
                     Box.coreStartedAt = System.currentTimeMillis()
                     s.startOrReloadService(config, overrideOptions())
                     Nbtest.trackProxy(s)
+                    runCatching { Nbcore.stallReloaded() }
                     // B3: connections opened before keep their old way (chat
                     // apps, downloads): closed, they reconnect under the new rules
                     closeConnections()
@@ -265,6 +278,7 @@ class BoxRunner(
      */
     private suspend fun shutdown(error: String?, then: (() -> Unit)? = null) {
         Box._status.value = Status.Stopping
+        runCatching { Nbcore.stallConnected(false) }
         statsJob?.cancel()
         disconnectStatus()
         runCatching { server?.closeService() }
@@ -360,6 +374,7 @@ class BoxRunner(
     private fun onNetworkChange() {
         Log.i(TAG, "network changed: retesting")
         runCatching { Nbcore.networkChanged() }
+        runCatching { Nbcore.stallNetworkChanged() }
         if (!Prefs.autoSelect.value || !Prefs.autoSelectWatch.value) return
         networkJob?.cancel()
         networkJob = scope.launch {
@@ -542,6 +557,8 @@ class BoxRunner(
             val it = messageList ?: return
             while (it.hasNext()) {
                 val msg = it.next().message.orEmpty()
+                // the lines around a stall go into its record
+                runCatching { Nbcore.stallLog(msg) }
                 if ("lookup " !in msg) continue
                 val hit = runCatching { Nbcore.nodeLookupFailed(msg) }.getOrDefault("")
                 if (hit.isEmpty()) continue

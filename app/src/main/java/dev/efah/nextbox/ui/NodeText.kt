@@ -4,10 +4,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
-private val transportNames = mapOf("ws" to "WS", "grpc" to "gRPC", "http" to "HTTP", "httpupgrade" to "HTTPUpgrade", "quic" to "QUIC")
+private val transportNames = mapOf("ws" to "WS", "grpc" to "gRPC", "http" to "HTTP", "httpupgrade" to "HTTPUpgrade", "quic" to "QUIC", "xhttp" to "XHTTP")
 
 // protocols whose own design encrypts (TLS or QUIC): their TLS is not written
-private val ownTls = setOf("hysteria", "hysteria2", "tuic", "anytls", "naive", "shadowtls")
+private val ownTls = setOf("hysteria", "hysteria2", "tuic", "anytls", "naive", "shadowtls", "juicity", "trusttunnel", "masque-client")
 
 private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 private fun JsonObject.on(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull == true

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -161,29 +166,32 @@ private fun CardPage(
             .combinedClickable(onClick = {}, onLongClick = { if (g != null && !g.default) onLongPress(g) }),
         padding = PaddingValues(0.dp),
     ) {
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // 1: the group
-            Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
                 val icon: ImageVector = when {
                     g == null -> NbIcons.Layers
                     g.isSubscription -> NbIcons.Rss
                     else -> NbIcons.Folder
                 }
-                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(19.dp))
-                }
-                Column(
-                    Modifier.weight(1f).padding(start = 10.dp).clip(RoundedCornerShape(10.dp))
+                // 3.0: the whole title (tile, name, arrow, the line under it) opens the list of
+                // groups; only the name's own column did, and a tap beside it did nothing
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(11.dp))
                         // A14: a long press on the name opens the group's menu too
-                        .combinedClickable(onClick = onOpenList, onLongClick = { if (g != null && !g.default) onLongPress(g) })
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .combinedClickable(onClickLabel = T("切换分组"), onClick = onOpenList, onLongClick = { if (g != null && !g.default) onLongPress(g) }),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(18.dp))
+                }
+                Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             g?.displayName ?: T("分组代理"), style = NbType.bodyBold, color = c.text,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
-                        Icon(NbIcons.ChevronDown, T("切换分组"), tint = c.accentInk, modifier = Modifier.padding(start = 3.dp).size(17.dp))
+                        Icon(NbIcons.ChevronDown, null, tint = c.accentInk, modifier = Modifier.padding(start = 3.dp).size(17.dp))
                     }
                     val sub = when {
                         g == null -> T("%d 个分组代理", policies.size)
@@ -192,6 +200,7 @@ private fun CardPage(
                         else -> T("%d 个节点", nodes.size) + " · " + T("自建")
                     }
                     Text(sub, style = NbType.small, color = if (busy) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 }
                 // the last update left nodes out: a mark that opens the reasons
                 val left = g?.skipped
@@ -204,16 +213,41 @@ private fun CardPage(
                 }
                 // latency and speed sorts show on their own tiles below, so the
                 // chip is only for the other orders (name, region …)
-                if (g != null && g.sortBy.isNotEmpty() && g.sortBy != "latency" && g.sortBy != "speed") {
-                    dev.efah.nextbox.ui.SortChip(
-                        g.sortDir, dev.efah.nextbox.ui.Sorting.keyLabel(g.sortBy),
-                        dev.efah.nextbox.ui.Sorting.keyLabel(g.sortBy) + " · " + dev.efah.nextbox.ui.Sorting.dirLabel(g.sortDir),
-                        { onSort(g) }, Modifier.padding(end = 6.dp),
-                    )
+                if (g != null) {
+                    var sortMenu by remember { mutableStateOf(false) }
+                    // filled while the order is one the tiles below do not show
+                    val other = g.sortBy.isNotEmpty() && g.sortBy != "latency" && g.sortBy != "speed"
+                    Box(Modifier.padding(end = 8.dp)) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(if (other) c.accent else c.accentSoft)
+                                .clickable(onClickLabel = T("排列方式")) { sortMenu = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(NbIcons.Sort, T("排列方式"), tint = if (other) Color.White else c.accentInk, modifier = Modifier.size(17.dp))
+                        }
+                        dev.efah.nextbox.ui.NbMenu(sortMenu, { sortMenu = false }, minWidth = 0.dp) {
+                            for (key in listOf("latency", "speed", "name", "region", "type", "")) {
+                                val on = g.sortBy == key && (key.isEmpty() || g.sortDir.isNotEmpty())
+                                Row(
+                                    Modifier.width(132.dp).height(38.dp).clip(RoundedCornerShape(10.dp))
+                                        .clickable { if (key.isNotEmpty() || g.sortBy.isNotEmpty()) onSortBy(g, key); if (key.isEmpty()) sortMenu = false }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        dev.efah.nextbox.ui.Sorting.keyLabel(key), fontSize = 13.sp, maxLines = 1,
+                                        color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (on && key.isNotEmpty()) Text(if (g.sortDir == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
                 if (g != null && g.isSubscription) {
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(c.accentSoft).clickable(enabled = !busy) { onRefresh(g) },
+                        Modifier.size(34.dp).clip(CircleShape).background(c.accentSoft).clickable(enabled = !busy) { onRefresh(g) },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (busy) {
@@ -233,14 +267,15 @@ private fun CardPage(
                     g == null -> CentreNote(policies.firstOrNull { it.id == usedPolicy }?.let { T("正在使用“%s”", it.name) } ?: T("未使用分组代理"))
                     u != null && u.total > 0 -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         UsageBar((u.upload + u.download).toFloat() / u.total, color = if (c.duo) c.accent2 else c.accent)
-                        Spacer(Modifier.height(6.dp))
-                        // one centred line: the usage, then how old it is or when it ends
+                        Spacer(Modifier.height(5.dp))
+                        // one line: the usage, then how old it is or when it ends
                         // (the last update brought no usage: these figures are older)
                         val stale = g.usageAt > 0 && g.updatedAt - g.usageAt > 3600
                         val after = if (stale) T("流量信息来自 %s", fmtAgo(g.usageAt)) else if (u.expire > 0) T("到期 %s", fmtDate(u.expire)) else ""
                         Text(
-                            T("已用 %s / %s", fmtBytes(u.upload + u.download), fmtBytes(u.total)) + if (after.isEmpty()) "" else " · $after",
-                            style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            T("已用 %s / %s", fmtBytes(u.upload + u.download), fmtBytes(u.total)) + if (after.isNotEmpty()) " · $after" else "",
+                            style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     g.isSubscription -> CentreNote(T("订阅没有提供流量信息"))
@@ -251,18 +286,18 @@ private fun CardPage(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (g == null) {
                     val members = policies.flatMap { it.nodes }
-                    Stat(T("组数"), policies.size.toString(), c.text, Modifier.weight(1f))
-                    Stat(T("可用"), members.distinctBy { it.id }.count { it.latency > 0 }.toString(), c.good, Modifier.weight(1f))
+                    Stat(T("组数"), policies.size.toString(), c.text, Modifier.weight(1f), inline = true)
+                    Stat(T("可用"), members.distinctBy { it.id }.count { it.latency > 0 }.toString(), c.good, Modifier.weight(1f), inline = true)
                     val best = members.filter { it.latency > 0 }.minOfOrNull { it.latency }
-                    Stat(T("最快延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(1f))
+                    Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(1.4f), inline = true)
                 } else {
                     val best = nodes.filter { it.latency > 0 }.minOfOrNull { it.latency }
                     val fastest = nodes.filter { it.speed > 0 }.maxOfOrNull { it.speed }
-                    Stat(T("可用"), if (nodes.any { it.latency != 0 }) nodes.count { it.latency > 0 }.toString() else "—", c.good, Modifier.weight(1f))
+                    Stat(T("可用"), if (nodes.any { it.latency != 0 }) nodes.count { it.latency > 0 }.toString() else "—", c.good, Modifier.weight(0.8f), inline = true)
                     // tap to sort by it: latency low → high → high → low → normal, speed high first
                     val dirOf = { key: String -> if (g.sortBy == key) g.sortDir else "" }
-                    Stat(T("最快延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(1f), dirOf("latency")) { onSortBy(g, "latency") }
-                    Stat(T("最快下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(1f), dirOf("speed")) { onSortBy(g, "speed") }
+                    Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(if (dirOf("latency").isNotEmpty()) 1.45f else 1.2f), dirOf("latency"), inline = true) { onSortBy(g, "latency") }
+                    Stat(T("下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(if (dirOf("speed").isNotEmpty()) 1.7f else 1.3f), dirOf("speed"), inline = true) { onSortBy(g, "speed") }
                 }
             }
         }
@@ -298,6 +333,8 @@ private fun CentreNote(text: String) {
 internal fun Stat(
     label: String, value: String, color: Color, modifier: Modifier, sortDir: String? = null,
     action: ImageVector? = null, actionLabel: String = "", actionBusy: Boolean = false, actionEnabled: Boolean = true, onAction: (() -> Unit)? = null,
+    /** 3.0, the group card: label and figure on one line */
+    inline: Boolean = false,
     // last, so that a trailing lambda is the tap that sorts (with onAction
     // last, the group card's tiles had their sort taken for a test button)
     onClick: (() -> Unit)? = null,
@@ -310,15 +347,29 @@ internal fun Stat(
         modifier.clip(RoundedCornerShape(12.dp)).background(bg)
             .then(if (on) Modifier.border(1.5.dp, c.accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 6.dp),
+            .padding(vertical = if (inline) 8.dp else 6.dp),
     ) {
+        if (inline) {
+            // the figure and its unit never wrap or shrink ("201 ms" lost its unit at the space);
+            // when a tile is narrow it is the label that gives way. The arrow of the sort stands
+            // in the row after the figure, not over it.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label, fontSize = 10.5.sp, lineHeight = 14.sp, color = c.muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(value, color = if (value == "—") c.muted else color, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                if (on) Text(if (sortDir == "desc") " ↓" else " ↑", color = c.accentInk, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+        } else
         // with a button at the end, the figure keeps the same room on both sides (still centred)
         Column(Modifier.fillMaxWidth().padding(horizontal = if (action != null) 30.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, color = if (value == "—") c.muted else color, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
             Text(label, style = NbType.small.copy(fontSize = 10.5.sp), color = c.muted, maxLines = 1)
         }
         androidx.compose.animation.AnimatedVisibility(
-            on, Modifier.align(if (action != null) Alignment.TopStart else Alignment.TopEnd).padding(horizontal = 6.dp),
+            on && !inline, Modifier.align(if (action != null) Alignment.TopStart else Alignment.TopEnd).padding(horizontal = 6.dp),
             enter = Motion.popIn(), exit = Motion.popOut(),
         ) {
             Text(if (sortDir == "desc") "↓" else "↑", color = c.accentInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -337,6 +388,76 @@ internal fun Stat(
                         tint = if (busy) c.accentInk else if (enabled) c.accentInk else c.muted.copy(alpha = 0.5f), modifier = Modifier.size(16.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 3.0, the card of 全部节点: the nodes of every group together. The same rows as a group's
+ * card, without a usage (each subscription has its own) and without pages.
+ */
+@Composable
+fun AllNodesCard(
+    nodes: List<Profile>, groups: Int, sort: Pair<String, String>,
+    onOpenList: () -> Unit, onSortBy: (String) -> Unit, modifier: Modifier = Modifier,
+) {
+    val c = Nb.c
+    NbCard(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)), padding = PaddingValues(0.dp)) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(11.dp)).clickable(onClickLabel = T("切换分组"), onClick = onOpenList),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(NbIcons.Globe, null, tint = c.accentInk, modifier = Modifier.size(18.dp))
+                    }
+                    Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(T("全部节点"), style = NbType.bodyBold, color = c.text, maxLines = 1)
+                            Icon(NbIcons.ChevronDown, null, tint = c.accentInk, modifier = Modifier.padding(start = 3.dp).size(17.dp))
+                        }
+                        Text(T("%d 个订阅和分组 · %d 个节点", groups, nodes.size), style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                var sortMenu by remember { mutableStateOf(false) }
+                val other = sort.first.isNotEmpty() && sort.first != "latency" && sort.first != "speed"
+                Box {
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(if (other) c.accent else c.accentSoft)
+                            .clickable(onClickLabel = T("排列方式")) { sortMenu = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(NbIcons.Sort, T("排列方式"), tint = if (other) Color.White else c.accentInk, modifier = Modifier.size(17.dp))
+                    }
+                    dev.efah.nextbox.ui.NbMenu(sortMenu, { sortMenu = false }, minWidth = 0.dp) {
+                        for (key in listOf("latency", "speed", "name", "region", "type", "")) {
+                            val on = sort.first == key && (key.isEmpty() || sort.second.isNotEmpty())
+                            Row(
+                                Modifier.width(132.dp).height(38.dp).clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSortBy(key); if (key.isEmpty()) sortMenu = false }
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (key.isEmpty()) T("按订阅") else dev.efah.nextbox.ui.Sorting.keyLabel(key), fontSize = 13.sp, maxLines = 1,
+                                    color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (on && key.isNotEmpty()) Text(if (sort.second == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val best = nodes.filter { it.latency > 0 }.minOfOrNull { it.latency }
+                val fastest = nodes.filter { it.speed > 0 }.maxOfOrNull { it.speed }
+                val dirOf = { key: String -> if (sort.first == key) sort.second else "" }
+                Stat(T("可用"), if (nodes.any { it.latency != 0 }) nodes.count { it.latency > 0 }.toString() else "—", c.good, Modifier.weight(0.8f), inline = true)
+                Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(if (dirOf("latency").isNotEmpty()) 1.45f else 1.2f), dirOf("latency"), inline = true) { onSortBy("latency") }
+                Stat(T("下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(if (dirOf("speed").isNotEmpty()) 1.7f else 1.3f), dirOf("speed"), inline = true) { onSortBy("speed") }
             }
         }
     }

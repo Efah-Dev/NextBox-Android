@@ -8,6 +8,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -122,6 +124,8 @@ fun NodesScreen(
     onEdit: (Long) -> Unit,
     onNew: (type: String) -> Unit,
     onImportClipboard: () -> Unit,
+    /** takes what a chosen file holds, when it is not a backup: nodes, a subscription's content, a share */
+    onImportText: (String) -> Unit = {},
     onScan: () -> Unit,
     onNewChain: (exit: Long) -> Unit,
     onEditPolicy: (Long) -> Unit = {},
@@ -141,6 +145,31 @@ fun NodesScreen(
     val group = state.groups.firstOrNull { it.id == state.currentGroupId }
 
     var sheet by remember { mutableStateOf(false) }
+    // 3.0, from the 添加 panel: the page that makes a WARP node, the wait for a computer's share, a chosen file
+    var warpPage by remember { mutableStateOf(false) }
+    var receiving by remember { mutableStateOf(false) }
+    var fileDoc by remember { mutableStateOf<BackupDoc?>(null) }
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        // a backup, a list of links, a Clash or sing-box file: all text, never large
+        val text = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                while (buf.size() <= 16 * 1024 * 1024) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    buf.write(chunk, 0, n)
+                }
+                if (buf.size() > 16 * 1024 * 1024) null else buf.toByteArray().decodeToString()
+            }
+        }.getOrNull()
+        when {
+            text == null -> toast.error(T("读取文件失败，或者文件太大"))
+            text.isBlank() -> toast.error(T("文件是空的"))
+            else -> fileDoc = BackupDoc(text)
+        }
+    }
     var dialog by remember { mutableStateOf<String?>(null) } // sub | group | edit-group | delete-group | delete-nodes | duplicates | order
     // the group the group dialogs are about (a long press on another group's chip selects it first)
     var dialogGroup by remember { mutableStateOf<Group?>(null) }
@@ -162,7 +191,6 @@ fun NodesScreen(
     if (!showPolicies && policySel.active) policySel.stop()
     LaunchedEffect(Unit) { Repo.loadPolicies() }
     LaunchedEffect(state.selectedPolicy, runningNode) { if (showPolicies) Repo.loadPolicies() }
-    if (policies.isEmpty()) showPolicies = false
     var qr by remember { mutableStateOf<QrShow?>(null) } // a node's or subscription's share link
     // the nodes a speed test confirmation is about when not the page's (a node's menu)
     var speedIds by remember { mutableStateOf<List<Long>?>(null) }
@@ -189,11 +217,14 @@ fun NodesScreen(
     var flash by remember { mutableStateOf<Any?>(null) }
     // the group list, opened from the group card's pill (GroupSheet.kt)
     var groupSheet by remember { mutableStateOf(false) }
-    // the group card (GroupCard.kt): 分组代理 first when there are policy groups, then the groups
-    val cardPages = remember(policies.isNotEmpty(), state.groups) {
-        (if (policies.isNotEmpty()) listOf(GroupPage(null)) else emptyList()) + state.groups.map { GroupPage(it) }
-    }
-    val cardAt = if (showPolicies) 0 else cardPages.indexOfFirst { it.group?.id == state.currentGroupId }.coerceAtLeast(0)
+    // 3.0 全部节点 (chosen at the top of the group list): the nodes of every group in one list,
+    // with its own order (key, direction) that is not stored
+    var allMode by remember { mutableStateOf(false) }
+    var allSort by remember { mutableStateOf("" to "") }
+    // the group card (GroupCard.kt): one page for each group. Up to 2.5 the policy groups were its
+    // first page; since 3.0 they are the 代理组 tab of this screen (the switch above the card)
+    val cardPages = remember(state.groups) { state.groups.map { GroupPage(it) } }
+    val cardAt = cardPages.indexOfFirst { it.group?.id == state.currentGroupId }.coerceAtLeast(0)
     val cardN = cardPages.size.coerceAtLeast(1)
     val allNodes by Repo.allNodes.collectAsState()
     val cardPager = androidx.compose.foundation.pager.rememberPagerState(initialPage = groupStartPage(cardN, cardAt)) { GROUP_LOOPS * cardN }
@@ -234,11 +265,30 @@ fun NodesScreen(
     // the card scrolled out of sight: the title offers the group list instead
     val cardOut by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
     // picking several nodes: sideways moves are ours, not a swipe to the next page
-    val busy = picked != null || drag.key != null || policySel.active
+    val busy = picked != null || drag.key != null || policySel.active || groupSheet || warpPage
     LaunchedEffect(busy) { dev.efah.nextbox.ui.PageSwipe.blocked = busy }
+    // the list of subscriptions stands inside this tab: left for another tab, it is closed
+    val tabShown = dev.efah.nextbox.ui.LocalPageActive.current
+    LaunchedEffect(tabShown) { if (!tabShown) groupSheet = false }
     DisposableEffect(Unit) { onDispose { dev.efah.nextbox.ui.PageSwipe.blocked = false } }
 
-    val base = arranged ?: profiles
+    val groupOrder = remember(state.groups) { state.groups.withIndex().associate { (i, g) -> g.id to i } }
+    val allSorted = remember(allNodes, allSort, groupOrder, allMode) {
+        // only when it is what the page shows: sorting every node each time the page was built
+        // cost time on every switch to this tab
+        if (!allMode) return@remember emptyList()
+        val (key, dir) = allSort
+        val nodes = allNodes.filter { !it.info }
+        when (key) {
+            "latency" -> dev.efah.nextbox.ui.Sorting.byLatency(nodes, dir) { it.latency }
+            "speed" -> dev.efah.nextbox.ui.Sorting.bySpeed(nodes, dir) { it.speed }
+            "name" -> if (dir == "desc") nodes.sortedByDescending { it.name.lowercase() } else nodes.sortedBy { it.name.lowercase() }
+            "region" -> if (dir == "desc") nodes.sortedByDescending { it.region } else nodes.sortedBy { it.region.ifEmpty { "~" } }
+            "type" -> if (dir == "desc") nodes.sortedByDescending { it.type } else nodes.sortedBy { it.type }
+            else -> nodes.sortedBy { groupOrder[it.groupId] ?: Int.MAX_VALUE }
+        }
+    }
+    val base = if (allMode) allSorted else arranged ?: profiles
     // searching (NodeSearch.kt): text, quick filters, this group or all groups
     var search by remember { mutableStateOf(SearchFilter()) }
     val searchFrom = if (query != null && search.allGroups) allNodes else base
@@ -254,7 +304,7 @@ fun NodesScreen(
     }
     val groupNames = remember(state.groups) { state.groups.associate { it.id to it.displayName } }
     // dragging works on the whole list only, not on search results or while picking
-    val canDrag = query.isNullOrBlank() && picked == null
+    val canDrag = query.isNullOrBlank() && picked == null && !allMode
 
     // the home page asked to show a node or a policy group (NodesReveal):
     // its group (or the 分组代理 tab), scrolled to it, lit up for a moment
@@ -272,6 +322,7 @@ fun NodesScreen(
             flash = "p" + r.policy
         } else {
             showPolicies = false
+            allMode = false
             val node = Repo.allProfiles().firstOrNull { it.id == r.node } ?: return@collect
             if (node.groupId != Repo.state.value.currentGroupId) Repo.selectGroup(node.groupId)
             // the group's nodes come a moment later
@@ -387,7 +438,7 @@ fun NodesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                if (showPolicies) T("分组代理") else group?.displayName.orEmpty(), color = c.accentInk, fontSize = 13.sp,
+                                if (showPolicies) T("分组代理") else if (allMode) T("全部节点") else group?.displayName.orEmpty(), color = c.accentInk, fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp),
                             )
                             Icon(NbIcons.ChevronDown, T("切换分组"), tint = c.accentInk, modifier = Modifier.size(16.dp))
@@ -399,6 +450,11 @@ fun NodesScreen(
                         if (on) BarIcon(NbIcons.Close, T("停止测延迟"), { Repo.cancelTest() })
                         else BarIcon(NbIcons.Bolt, T("测延迟"), {
                             if (speedActive) return@BarIcon
+                            // every node of every subscription at once would take long and use data
+                            if (allMode && !showPolicies && shown.size > 300) {
+                                toast(T("这里有 %d 个节点，一起测太久。请先搜索缩小范围，或到单个订阅里测", shown.size))
+                                return@BarIcon
+                            }
                             if (showPolicies) Repo.testLatency(pageNodes.map { it.id }) else testGroup(shown.map { it.id })
                         })
                     }
@@ -521,7 +577,7 @@ fun NodesScreen(
         // another group (or 分组代理): the list comes in from the side of the
         // group's place in the group list, as on Windows
         val swap = remember { androidx.compose.animation.core.Animatable(0f) }
-        val sideKey: Any = if (showPolicies) "policies" else state.currentGroupId
+        val sideKey: Any = if (showPolicies) "policies" else if (allMode) "all" else state.currentGroupId
         var lastKey by remember { mutableStateOf(sideKey) }
         LaunchedEffect(sideKey) {
             if (sideKey == lastKey) return@LaunchedEffect
@@ -530,7 +586,7 @@ fun NodesScreen(
                 lastKey = sideKey
                 return@LaunchedEffect
             }
-            val keys: List<Any> = listOf<Any>("policies") + state.groups.map { it.id }
+            val keys: List<Any> = listOf<Any>("policies", "all") + state.groups.map { it.id }
             val dir = if (keys.indexOf(sideKey) >= keys.indexOf(lastKey)) 1f else -1f
             lastKey = sideKey
             swap.snapTo(dir)
@@ -542,7 +598,6 @@ fun NodesScreen(
                 start = 16.dp, end = 16.dp + pad.calculateEndPadding(LayoutDirection.Ltr),
                 top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 72.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
                 .dragSelect(
                 dragPick, list, shown.map { it.id }, picked.orEmpty(), enabled = picked != null,
@@ -555,11 +610,46 @@ fun NodesScreen(
                 translationX = swap.value * 40.dp.toPx() - f * size.width * 0.55f
                 alpha = ((1f - kotlin.math.abs(swap.value)) * (1f - kotlin.math.abs(f) * 1.6f)).coerceIn(0f, 1f)
             }
-            if (query == null && picked == null && !policySel.active && cardPages.isNotEmpty()) {
+            if (query == null && picked == null && !policySel.active) {
+                item(key = "mode-switch") {
+                    Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        dev.efah.nextbox.ui.Segmented(
+                            listOf(T("节点 %d", allNodes.size), T("代理组 %d", policies.size)), if (showPolicies) 1 else 0,
+                            { at ->
+                                picked = null
+                                showPolicies = at == 1
+                                if (at == 1) scope.launch { Repo.loadPolicies() }
+                            },
+                            height = 42.dp,
+                        )
+                        if (showPolicies) {
+                            Text(
+                                T("代理组：从一批节点里自动挑一个来用。可以当出口，也可以让某条规则走它。"),
+                                style = NbType.small, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (query == null && picked == null && !policySel.active && !showPolicies && allMode) {
+                item(key = "all-card") {
+                    AllNodesCard(
+                        allSorted, state.groups.size, allSort,
+                        onOpenList = { groupSheet = true },
+                        onSortBy = { key ->
+                            val cur = if (allSort.first == key) allSort.second else ""
+                            val dir = if (key.isEmpty()) "" else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
+                            allSort = (if (dir.isEmpty()) "" else key) to dir
+                        },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+            }
+            if (query == null && picked == null && !policySel.active && !showPolicies && !allMode && cardPages.isNotEmpty()) {
                 item(key = "group-card") {
                     // the card's menu opens where the finger is (NbContextMenu)
                     var cardAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                    Box(Modifier.padding(bottom = 4.dp).pressPosition { cardAt = it }) {
+                    Box(Modifier.padding(bottom = 10.dp).pressPosition { cardAt = it }) {
                         GroupCard(
                             cardPager, cardPages, allNodes, policies, state.selectedPolicy, updating,
                             onOpenList = { groupSheet = true },
@@ -573,7 +663,7 @@ fun NodesScreen(
                             onSortBy = { g, key ->
                                 // A3: the tiles sort; latency starts low → high, speed high → low
                                 val cur = if (g.sortBy == key) g.sortDir else ""
-                                val dir = if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
+                                val dir = if (key.isEmpty()) "" else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
                                 scope.launch {
                                     Repo.sortGroup(if (dir.isEmpty()) "" else key, dir).onFailure { toast.error(it.message ?: T("保存失败")) }
                                 }
@@ -589,7 +679,7 @@ fun NodesScreen(
                 items(policies, key = { "p" + it.id }) { p ->
                     val used = state.selectedPolicy == p.id
                     val lit by animateColorAsState(if (flash == "p" + p.id) c.accent else Color.Transparent, dev.efah.nextbox.ui.Motion.slow(), label = "plit")
-                    Box(Modifier.animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast()).then(follow).border(2.dp, lit, RoundedCornerShape(20.dp))) {
+                    Box(Modifier.padding(bottom = 8.dp).animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast()).then(follow).border(2.dp, lit, RoundedCornerShape(20.dp))) {
                     PolicyUseCard(
                         p, used, if (used) runningNode else 0L,
                         picking = policySel.active, picked = policySel.has(p.id),
@@ -651,17 +741,32 @@ fun NodesScreen(
                     )
                     }
                 }
-                item(key = "policy-hint") {
-                    Text(
-                        T("在任意分组里选择一个节点，即可改回单个节点。"), style = NbType.small, color = c.muted,
-                        modifier = follow.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
+                if (policies.isEmpty()) {
+                    item(key = "policy-empty") { EmptyHint(T("还没有代理组"), T("把几个节点编成一个代理组，让它自己挑最快的")) }
+                }
+                item(key = "policy-new") {
+                    Box(
+                        follow.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+                            .border(1.5.dp, c.muted.copy(alpha = 0.45f), RoundedCornerShape(23.dp))
+                            .clickable { onEditPolicy(0) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(T("＋ 新建代理组"), style = NbType.bodyBold, color = c.muted)
+                    }
+                }
+                if (policies.isNotEmpty()) {
+                    item(key = "policy-hint") {
+                        Text(
+                            T("在“节点”里选择一个节点，即可改回单个节点。"), style = NbType.small, color = c.muted,
+                            modifier = follow.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                 }
                 return@LazyColumn
             }
             if (Repo.ADDING in updating) {
                 item(key = "adding") {
-                    NbCard(follow.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                    NbCard(follow.fillMaxWidth().padding(bottom = 8.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
                             Spacer(Modifier.width(12.dp))
@@ -674,14 +779,14 @@ fun NodesScreen(
                 item(key = "empty") {
                     Box(follow) {
                     if (profiles.isEmpty()) {
-                        EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、剪贴板或手动添加"))
+                        EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、剪贴板、文件或手动填写"))
                     } else {
                         EmptyHint(T("没有找到"), if (search.any) T("试试清除筛选，或换个关键词") else T("换个关键词试试"))
                     }
                     }
                 }
             }
-            items(shown, key = { it.id }) { p ->
+            itemsIndexed(shown, key = { _, it -> it.id }) { at, p ->
                 val sel = picked
                 var rowMenu by remember { mutableStateOf(false) }
                 // the menu opens where the finger is (NbContextMenu)
@@ -692,7 +797,7 @@ fun NodesScreen(
                         .then(follow)
                         .dragRow(drag, p.id)
                         .longPressDrag(
-                            drag, list, p.id, shown.map { it.id }, gap = 6.dp, enabled = canDrag,
+                            drag, list, p.id, shown.map { it.id }, gap = 0.dp, enabled = canDrag,
                             onMove = { from, to -> arranged = shown.toMutableList().also { it.add(to, it.removeAt(from)) } },
                             onDrop = {
                                 val ids = arranged?.map { it.id }
@@ -714,9 +819,10 @@ fun NodesScreen(
                         testing = p.id in testing,
                         picked = sel?.contains(p.id),
                         highlight = query.orEmpty().trim(),
-                        groupName = if (query != null && search.allGroups) groupNames[p.groupId] else null,
+                        groupName = if (allMode || (query != null && search.allGroups)) groupNames[p.groupId] else null,
                         lifted = drag.key == p.id,
                         flash = flash == p.id,
+                        first = at == 0, last = at == shown.lastIndex,
                         onClick = {
                             if (sel != null) {
                                 picked = if (p.id in sel) sel - p.id else sel + p.id
@@ -754,10 +860,19 @@ fun NodesScreen(
     if (groupSheet) {
         GroupSheet(
             state.groups, state.currentGroupId, showPolicies, policies, state.selectedPolicy,
+            allSelected = allMode && !showPolicies,
+            allCount = allNodes.count { !it.info },
+            onAll = {
+                groupSheet = false
+                picked = null
+                showPolicies = false
+                allMode = true
+            },
             onPick = { g ->
                 groupSheet = false
                 picked = null
                 showPolicies = false
+                allMode = false
                 Repo.selectGroupNow(g.id)
             },
             onPolicies = {
@@ -781,45 +896,47 @@ fun NodesScreen(
         )
     }
 
+    // 3.0: the ways to add, as two rows of four (bring in / make new) and one more row.
+    // A fixed panel: nothing in it scrolls.
     if (sheet) {
-        NbSheet({ sheet = false }) {
-            Text(T("添加"), style = NbType.big, color = c.text, modifier = Modifier.padding(bottom = 12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ImportTile(NbIcons.Rss, T("添加订阅"), Modifier.weight(1f)) { sheet = false; dialog = "sub" }
-                ImportTile(NbIcons.Scan, T("扫描二维码"), Modifier.weight(1f)) { sheet = false; onScan() }
-                ImportTile(NbIcons.Clipboard, T("剪贴板导入"), Modifier.weight(1f)) { sheet = false; onImportClipboard() }
+        NbSheet({ sheet = false }, scroll = false) {
+            Text(T("添加节点"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(start = 4.dp))
+            AddCaption(T("导入"))
+            Row {
+                AddTile(NbIcons.Rss, T("订阅链接"), Modifier.weight(1f)) { sheet = false; dialog = "sub" }
+                AddTile(NbIcons.Scan, T("扫二维码"), Modifier.weight(1f)) { sheet = false; onScan() }
+                AddTile(NbIcons.Clipboard, T("剪贴板"), Modifier.weight(1f)) { sheet = false; onImportClipboard() }
+                AddTile(NbIcons.File, T("文件"), Modifier.weight(1f)) { sheet = false; filePicker.launch(arrayOf("*/*")) }
             }
-            Spacer(Modifier.height(12.dp))
+            AddCaption(T("新建"))
+            Row {
+                AddTile(NbIcons.Edit, T("手动填写"), Modifier.weight(1f)) { sheet = false; onNew("vless") }
+                AddTile(NbIcons.Link, T("链式代理"), Modifier.weight(1f)) { sheet = false; onNewChain(0) }
+                AddTile(NbIcons.Cloud, T("WARP 节点"), Modifier.weight(1f)) { sheet = false; warpPage = true }
+                AddTile(NbIcons.Folder, T("新建分组"), Modifier.weight(1f)) { sheet = false; dialog = "group" }
+            }
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.accentSoft.copy(alpha = 0.5f))
-                    .border(1.dp, c.accent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                    .clickable { sheet = false; onNewChain(0) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp)).background(c.line.copy(alpha = if (c.dark) 0.5f else 0.7f))
+                    .clickable { sheet = false; receiving = true }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(c.accentStrong), contentAlignment = Alignment.Center) {
-                    Icon(NbIcons.Link, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                    Icon(NbIcons.Computer, null, tint = c.accentInk, modifier = Modifier.size(22.dp))
                 }
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(T("新建链式代理"), style = NbType.bodyBold, color = c.text)
-                    Text(T("流量依次经过几个节点，网站看到最后一个节点的 IP"), style = NbType.small, color = c.muted)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(T("从电脑接收"), fontWeight = FontWeight.Bold, color = c.text)
+                    Text(T("同一个 Wi-Fi 下，把电脑上的节点和规则拿过来"), style = NbType.small, color = c.muted)
                 }
                 Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            // B7: a Cloudflare WARP device as a WireGuard node
-            SheetItem(NbIcons.Globe, T("生成 WARP 节点")) {
-                sheet = false
-                scope.launch {
-                    toast(T("正在向 Cloudflare 注册…"))
-                    Repo.addWarp().onSuccess { p ->
-                        toast.ok(T("已生成 WARP 节点：%s", p.name))
-                        Repo.selectGroupNow(p.groupId)
-                    }.onFailure { toast.error(it.message ?: T("生成失败")) }
-                }
-            }
-            SheetItem(NbIcons.Folder, T("新建分组")) { sheet = false; dialog = "group" }
         }
     }
+    // 从电脑接收: the phone shows its digits and waits; what arrives is a backup document
+    if (receiving) ReceiveDialog({ receiving = false }) { content -> receiving = false; fileDoc = BackupDoc(content) }
+    // a file: a NextBox backup opens the usual import (its password, what to take); anything else
+    // is read as nodes or a subscription's content
+    BackupImportFlow(fileDoc, onDone = { fileDoc = null }, onNotBackup = onImportText)
+    if (warpPage) WarpPage(state.groups, onDismiss = { warpPage = false })
 
     qr?.let { q -> QrDialog(q.name, q.link, q.details, q.subscription) { qr = null } }
 
@@ -901,6 +1018,7 @@ fun NodesScreen(
             scope.launch { Repo.addGroup(name).onFailure { toast.error(it.message ?: T("创建失败")) } }
         }
         "edit-group" -> if (dg != null) {
+            var editedUa by remember(dg.id) { mutableStateOf(dg.userAgent) }
             TwoFieldDialog(
                 title = if (dg.isSubscription) T("编辑订阅") else T("编辑分组"), first = T("名称"), second = if (dg.isSubscription) T("订阅地址") else null,
                 initialFirst = dg.name, initialSecond = dg.url, confirm = T("保存"), onDismiss = { dialog = null },
@@ -915,9 +1033,14 @@ fun NodesScreen(
                         scope.launch { Repo.setGroupDns(dg.id, dg.dns?.remote.orEmpty(), r).onFailure { toast.error(it.message ?: T("保存失败")) } }
                     }
                 },
+                fourth = if (dg.isSubscription) T("User-Agent（可选）") else null,
+                initialFourth = dg.userAgent,
+                fourthPlaceholder = T("留空用设置里的"),
+                fourthHint = T("只用于下载这个订阅。部分订阅按它决定返回的格式。"),
+                onFourth = { editedUa = it },
             ) { name, url ->
                 dialog = null
-                scope.launch { Repo.editGroup(dg, name, url).onFailure { toast.error(it.message ?: T("保存失败")) } }
+                scope.launch { Repo.editGroup(dg, name, url, if (dg.isSubscription) editedUa else dg.userAgent).onFailure { toast.error(it.message ?: T("保存失败")) } }
             }
         }
         "order" -> ChoiceSheet(
@@ -1000,6 +1123,7 @@ private fun protocolTag(type: String): String = when (type) {
     "hysteria" -> "HY"
     "naive" -> "Naive"
     "wireguard" -> "WG"
+    "trusttunnel" -> "TT"
     "chain" -> T("链式")
     else -> protocolName(type)
 }
@@ -1026,30 +1150,43 @@ private fun NodeRow(
     onLongClick: (() -> Unit)?,
     /** Lit up for a moment (the home page asked to show this node). */
     flash: Boolean = false,
+    /** 3.0: the first and the last row of the list have the card's corners. */
+    first: Boolean = false,
+    last: Boolean = false,
 ) {
     val c = Nb.c
-    val lit = picked ?: selected
     val fade = tween<Color>(if (flash) 250 else 700)
+    // the node in use is told by its name (bold, in the theme colour); a tint is for what is
+    // ticked while picking several, and for the row the home page points at
     val bg by animateColorAsState(
         when {
             lifted -> c.card
             flash -> c.accentSoft.copy(alpha = 0.95f)
-            lit -> c.accentSoft.copy(alpha = if (c.dark) 0.6f else 0.55f)
+            picked == true -> c.accentSoft.copy(alpha = if (c.dark) 0.6f else 0.55f)
             else -> c.card
         },
         fade, label = "rowbg",
     )
-    val border by animateColorAsState(if (flash) c.accent else if (lifted || lit) c.accent.copy(alpha = 0.6f) else c.cardBorder, fade, label = "rowb")
+    // while it is dragged a row is a card of its own
+    val shape = if (lifted) RoundedCornerShape(16.dp) else RoundedCornerShape(
+        topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
+        bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
+    )
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(bg)
+            .then(if (lifted || flash) Modifier.border(1.5.dp, c.accent.copy(alpha = if (flash) 1f else 0.6f), shape) else Modifier),
+    ) {
+    if (!first && !lifted) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
-            .border(if (lit || lifted || flash) 1.5.dp else 1.dp, border, RoundedCornerShape(16.dp))
+            // 3.0: every row is 60 high, whatever its second line holds (a row with "WS · TLS"
+            // was 8 dp taller than one without: that text had Material's 24 sp line). Only a
+            // search across groups, which adds the group's name as a third line, is taller.
+            .then(if (groupName == null) Modifier.height(60.dp) else Modifier.heightIn(min = 60.dp))
             // with dragging on, the long press belongs to longPressDrag: an empty one here keeps it from being a tap
             .combinedClickable(onClick = onClick, onLongClick = onLongClick ?: {}, hapticFeedbackEnabled = onLongClick != null)
-            .padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp)
+            .padding(start = 14.dp, end = 14.dp, top = if (groupName == null) 0.dp else 8.dp, bottom = if (groupName == null) 0.dp else 8.dp)
             // an information entry of the subscription ("剩余流量…") is shown, not used
             .graphicsLayer { alpha = if (p.info) 0.5f else 1f },
         verticalAlignment = Alignment.CenterVertically,
@@ -1059,31 +1196,33 @@ private fun NodeRow(
         // the flag in a column of its own: the name and the line below it start
         // at the same place, whatever the width of the flag
         val (flag, bare) = dev.efah.nextbox.ui.splitFlag(p.label)
-        Box(Modifier.width(26.dp).align(Alignment.Top).padding(top = 1.dp), contentAlignment = Alignment.CenterStart) {
-            if (flag.isNotEmpty()) dev.efah.nextbox.ui.FlagText(flag, fontSize = 15.sp)
+        // one line height for every text of the row: none of them takes the theme's
+        val line = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+        Box(Modifier.width(26.dp), contentAlignment = Alignment.CenterStart) {
+            if (flag.isNotEmpty()) dev.efah.nextbox.ui.FlagText(flag, fontSize = 15.sp, style = line.copy(lineHeight = 20.sp))
         }
         Column(Modifier.weight(1f)) {
             dev.efah.nextbox.ui.FlagText(
-                bare, color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight,
+                bare, color = if (selected) c.accentInk else c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight, style = line.copy(lineHeight = 20.sp),
             )
-            if (groupName != null) Text(groupName, style = NbType.small.copy(fontSize = 11.sp), color = c.accentInk, maxLines = 1)
-            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (groupName != null) Text(groupName, style = line.copy(fontSize = 11.sp, lineHeight = 15.sp), color = c.accentInk, maxLines = 1)
+            Row(Modifier.padding(top = 3.dp).height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 // a tight line height: the default one made the tag, and the row, taller than the text
                 Text(
                     if (p.info) T("信息") else protocolTag(p.type), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c.muted, maxLines = 1,
                     style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
-                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(c.line).padding(horizontal = 5.dp, vertical = 2.dp),
+                    modifier = Modifier.border(1.dp, c.muted.copy(alpha = 0.45f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
                 // transport and encryption beyond the protocol's defaults ("WS · TLS")
                 val transport = if (p.isChain || p.info) "" else dev.efah.nextbox.ui.transportLabel(p.type, p.outbound)
                 if (transport.isNotEmpty()) {
-                    Text(transport, fontSize = 11.sp, color = c.accentInk, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                    Text(transport, style = line.copy(fontSize = 11.sp, lineHeight = 16.sp), color = c.accentInk, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
                 }
                 val detail = if (p.isChain) p.members.joinToString(" → ") { it.name.ifEmpty { T("已删除") } } else serverOf(p)
                 if (detail.isNotEmpty()) {
                     Text(
-                        detail, style = NbType.small.copy(fontSize = 12.sp, fontFamily = if (p.isChain) FontFamily.Default else FontFamily.Monospace),
+                        detail, style = NbType.small.copy(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = if (p.isChain) FontFamily.Default else FontFamily.Monospace),
                         color = c.muted, maxLines = 1, overflow = if (p.isChain) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
                         modifier = Modifier.padding(start = 6.dp),
                     )
@@ -1093,37 +1232,106 @@ private fun NodeRow(
         // the node in use shows by its colours (no mark taking room on the right)
         if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 64.dp))
     }
-}
-
-@Composable
-private fun ImportTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    val c = Nb.c
-    Column(
-        modifier.height(86.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, c.line, RoundedCornerShape(18.dp)).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(label, style = NbType.small.copy(fontSize = 13.sp), color = c.text, maxLines = 1)
     }
 }
 
+/** A caption over a row of the 添加 panel. */
 @Composable
-private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun AddCaption(text: String) {
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.c.muted, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+}
+
+/** One way to add, in the 添加 panel: an icon on a tile, its name under it. */
+@Composable
+private fun AddTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     val c = Nb.c
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = label, onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(label, style = NbType.body, color = c.text)
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(c.line.copy(alpha = if (c.dark) 0.5f else 0.7f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(24.dp))
+        }
+        Text(label, fontSize = 12.sp, lineHeight = 15.sp, color = c.text, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/**
+ * 生成 WARP 节点 (3.0): one page for what were two bare lines of the 添加 sheet — the way the
+ * node connects (WireGuard, or MASQUE over HTTPS) and the group it goes to. Registering makes a
+ * new device at Cloudflare, so the page says so before the button.
+ */
+@Composable
+private fun WarpPage(groups: List<Group>, onDismiss: () -> Unit) {
+    val c = Nb.c
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    var masque by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    // 0 = the "WARP" group (made when it is not there); else a group of the user's own
+    var groupId by remember { mutableStateOf(0L) }
+    var pickGroup by remember { mutableStateOf(false) }
+    val own = groups.filter { !it.isSubscription }
+    androidx.activity.compose.BackHandler(enabled = !busy, onBack = onDismiss)
+    Box(
+        Modifier.fillMaxSize().background(c.bg)
+            // what is under this page gets no touches
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+    ) {
+        dev.efah.nextbox.ui.GlowBackground(strength = 0.6f)
+        GlassScreen(header = {
+            TopBar(T("生成 WARP 节点"), leading = { BarIcon(NbIcons.Back, T("返回")) { if (!busy) onDismiss() } })
+        }) { pad ->
+            Column(
+                // the page stands inside the nodes tab: its last button stays above the tab bar
+                Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    T("用 Cloudflare WARP 注册一台新设备，生成一个可以直接使用的节点。注册即表示同意 Cloudflare 的服务条款。"),
+                    fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                @Composable
+                fun Way(on: Boolean, title: String, sub: String, onClick: () -> Unit) {
+                    NbCard(onClick = onClick, padding = PaddingValues(14.dp), border = if (on) c.accent else c.cardBorder) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(20.dp).clip(CircleShape).border(if (on) 6.dp else 2.dp, if (on) c.accent else c.line, CircleShape))
+                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                                Text(title, fontWeight = FontWeight.Bold, color = c.text)
+                                Text(sub, style = NbType.small, color = c.muted)
+                            }
+                        }
+                    }
+                }
+                Way(!masque, "WireGuard", T("传统方式，速度快，兼容性最好")) { if (!busy) masque = false }
+                Way(masque, "MASQUE", T("走 HTTPS，WireGuard 被封锁的网络里也能用；生成 HTTP/3 和 HTTP/2 两个节点")) { if (!busy) masque = true }
+                SetGroup(T("放到哪个分组")) {
+                    SetNav(T("分组"), own.firstOrNull { it.id == groupId }?.displayName ?: "WARP", icon = NbIcons.Folder, enabled = !busy) { pickGroup = true }
+                }
+                Spacer(Modifier.weight(1f))
+                dev.efah.nextbox.ui.NbButton(
+                    if (busy) T("正在向 Cloudflare 注册…") else T("注册并生成"),
+                    {
+                        busy = true
+                        scope.launch {
+                            (if (masque) Repo.addWarpMasque(groupId) else Repo.addWarp(groupId)).onSuccess { p ->
+                                toast.ok(if (masque) T("已生成 WARP MASQUE 节点：%s 及其 HTTP/2 版本", p.name) else T("已生成 WARP 节点：%s", p.name))
+                                Repo.selectGroupNow(p.groupId)
+                                onDismiss()
+                            }.onFailure { toast.error(it.message ?: T("生成失败")) }
+                            busy = false
+                        }
+                    },
+                    Modifier.fillMaxWidth().height(48.dp), enabled = !busy, icon = NbIcons.Cloud,
+                )
+            }
+        }
+    }
+    if (pickGroup) {
+        ChoiceDialog(
+            T("放到哪个分组"), listOf(0L to T("WARP（没有时新建）")) + own.filter { it.name != "WARP" }.map { it.id to it.displayName },
+            groupId, { pickGroup = false },
+        ) { pickGroup = false; groupId = it }
     }
 }
 
@@ -1143,16 +1351,24 @@ fun TwoFieldDialog(
     thirdPlaceholder: String = "",
     thirdHint: String = "",
     onThird: (String) -> Unit = {},
+    /** an optional fourth field (a subscription's own User-Agent), given to [onFourth] before [onConfirm] */
+    fourth: String? = null,
+    initialFourth: String = "",
+    fourthPlaceholder: String = "",
+    fourthHint: String = "",
+    onFourth: (String) -> Unit = {},
     onConfirm: (String, String) -> Unit,
 ) {
     var a by remember { mutableStateOf(initialFirst) }
     var b by remember { mutableStateOf(initialSecond) }
     var c3 by remember { mutableStateOf(initialThird) }
+    var d4 by remember { mutableStateOf(initialFourth) }
     NbAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // four fields and the keyboard do not fit a small screen: the fields scroll
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (note != null) Text(note, style = NbType.small, color = Nb.c.muted)
                 NbField(a, { a = it }, label = { Text(first) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (second != null) {
@@ -1161,11 +1377,15 @@ fun TwoFieldDialog(
                 if (third != null) {
                     dev.efah.nextbox.ui.NbLabeledField(third, c3, { c3 = it }, placeholder = thirdPlaceholder, hint = thirdHint, mono = true)
                 }
+                if (fourth != null) {
+                    dev.efah.nextbox.ui.NbLabeledField(fourth, d4, { d4 = it }, placeholder = fourthPlaceholder, hint = fourthHint, mono = true)
+                }
             }
         },
         confirmButton = {
             NbButton(confirm, {
                 if (third != null) onThird(c3.trim())
+                if (fourth != null) onFourth(d4.trim())
                 onConfirm(a.trim(), b.trim())
             })
         },

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -53,9 +54,9 @@ import dev.efah.nextbox.ui.theme.NbType
 import kotlinx.coroutines.launch
 
 /**
- * The groups of the nodes page, opened from its title: 分组代理 first (when
- * there are policy groups), then every group with its node count, usage and
- * last update. A tap opens one; held still a moment, a group's menu opens;
+ * The groups of the nodes page, opened from the group card's name: every group
+ * with its node count, usage and last update (the policy groups were listed
+ * first up to 2.5; since 3.0 they are the 代理组 tab of the nodes page). A tap opens one; held still a moment, a group's menu opens;
  * held and moved, it is dragged to another place.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -67,6 +68,10 @@ fun GroupSheet(
     policies: List<PolicyView>,
     usedPolicy: Long,
     onPick: (Group) -> Unit,
+    /** 3.0 全部节点: whether it is what the nodes page shows, how many nodes there are, and the tap on it */
+    allSelected: Boolean = false,
+    allCount: Int = 0,
+    onAll: (() -> Unit)? = null,
     onPolicies: () -> Unit,
     onNewGroup: () -> Unit,
     onAction: (Group, String) -> Unit,
@@ -82,68 +87,93 @@ fun GroupSheet(
     val shown = arranged ?: groups
     var menuFor by remember { mutableStateOf<Long?>(null) }
 
-    NbSheet(onDismiss, scroll = false) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(T("切换分组"), style = NbType.title.copy(fontSize = 19.sp), color = c.text, modifier = Modifier.weight(1f))
-            Text(
-                T("新建分组"), style = NbType.small, color = c.accentInk,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onNewGroup).padding(horizontal = 10.dp, vertical = 8.dp),
-            )
-        }
-        if (policies.isNotEmpty()) {
-            val used = policies.firstOrNull { it.id == usedPolicy }
-            GroupRow(
-                NbIcons.Layers, T("分组代理"),
-                if (used != null) T("%d 个 · 正在用「%s」", policies.size, used.name) else T("%d 个分组代理", policies.size),
-                selected = showingPolicies, draggable = false, onClick = onPolicies,
-            )
-            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(c.line))
-        }
-        LazyColumn(
-            state = list,
-            modifier = Modifier.fillMaxWidth().height(sheetListHeight(0.5f, 480.dp)).staysInSheet(),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items(shown, key = { it.id }) { g ->
-                Box(
-                    Modifier.animateItem(placementSpec = if (drag.key != null) null else androidx.compose.animation.core.spring())
-                        .dragRow(drag, g.id, shape = RoundedCornerShape(14.dp))
-                        .longPressDrag(
-                            drag, list, g.id, shown.map { it.id }, gap = 2.dp, enabled = shown.size > 1,
-                            onMove = { from, to -> arranged = shown.toMutableList().also { it.add(to, it.removeAt(from)) } },
-                            onDrop = {
-                                val ids = arranged?.map { it.id }
-                                if (ids != null && ids != groups.map { it.id }) {
-                                    scope.launch {
-                                        Repo.reorderGroups(ids).onFailure { toast.error(it.message ?: T("保存失败")) }
+    // 3.0: a page that fills the screen, not a bottom sheet. A sheet whose list can grow as tall as
+    // the screen fights with the list over the same finger (see sheetListHeight in RuleSheets.kt),
+    // which is why the list here used to be half a screen at most; a page scrolls like any list.
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    var q by remember { mutableStateOf("") }
+    val filtered = if (q.isBlank()) shown else shown.filter { it.displayName.contains(q.trim(), ignoreCase = true) }
+    val canDrag = q.isBlank() && shown.size > 1
+    Box(
+        Modifier.fillMaxSize().background(c.bg)
+            // what is under this page gets no touches
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+    ) {
+        dev.efah.nextbox.ui.GlowBackground(strength = 0.6f)
+        dev.efah.nextbox.ui.GlassScreen(header = {
+            dev.efah.nextbox.ui.TopBar(T("切换订阅"), leading = { dev.efah.nextbox.ui.BarIcon(NbIcons.Back, T("返回"), onDismiss) }) {
+                dev.efah.nextbox.ui.NbTextButton(T("新建分组"), onNewGroup)
+            }
+            if (groups.size > 6) {
+                dev.efah.nextbox.ui.NbField(
+                    q, { q = it }, singleLine = true,
+                    placeholder = { Text(T("搜索订阅")) },
+                    leadingIcon = { Icon(NbIcons.Search, null, tint = c.muted, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                )
+            }
+        }) { pad ->
+            LazyColumn(
+                state = list,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp,
+                ),
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                item(key = "hint") {
+                    Text(
+                        T("共 %d 个 · 长按打开菜单，按住拖动可以排序", groups.size), style = NbType.small, color = c.muted,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                    )
+                }
+                if (onAll != null && q.isBlank() && groups.size > 1) {
+                    item(key = "all") {
+                        GroupRow(
+                            NbIcons.Globe, T("全部节点"), T("%d 个订阅和分组 · %d 个节点，放在一起排序和搜索", groups.size, allCount),
+                            selected = allSelected, draggable = false, onClick = onAll,
+                        )
+                    }
+                }
+                items(filtered, key = { it.id }) { g ->
+                    Box(
+                        Modifier.animateItem(placementSpec = if (drag.key != null) null else androidx.compose.animation.core.spring())
+                            .dragRow(drag, g.id, shape = RoundedCornerShape(14.dp))
+                            .longPressDrag(
+                                drag, list, g.id, shown.map { it.id }, gap = 2.dp, enabled = canDrag,
+                                onMove = { from, to -> arranged = shown.toMutableList().also { it.add(to, it.removeAt(from)) } },
+                                onDrop = {
+                                    val ids = arranged?.map { it.id }
+                                    if (ids != null && ids != groups.map { it.id }) {
+                                        scope.launch {
+                                            Repo.reorderGroups(ids).onFailure { toast.error(it.message ?: T("保存失败")) }
+                                            arranged = null
+                                        }
+                                    } else {
                                         arranged = null
                                     }
-                                } else {
-                                    arranged = null
-                                }
-                            },
-                            onHold = { menuFor = g.id },
-                        ),
-                ) {
-                    GroupRow(
-                        if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, subtitle(g, counts[g.id]),
-                        selected = !showingPolicies && g.id == current, draggable = shown.size > 1, onClick = { onPick(g) },
-                    )
-                    NbMenu(menuFor == g.id, { menuFor = null }, offset = DpOffset(24.dp, 0.dp)) {
-                        if (g.default) {
-                            NbMenuItem(T("测速这个分组"), NbIcons.Bolt, { menuFor = null; onAction(g, "test") })
-                        } else {
-                            GroupMenuItems(g, { menuFor = null }) { onAction(g, it) }
+                                },
+                                onHold = { menuFor = g.id },
+                            ),
+                    ) {
+                        GroupRow(
+                            if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, subtitle(g, counts[g.id]),
+                            selected = !showingPolicies && !allSelected && g.id == current, draggable = canDrag, onClick = { onPick(g) },
+                        )
+                        NbMenu(menuFor == g.id, { menuFor = null }, offset = DpOffset(24.dp, 0.dp)) {
+                            if (g.default) {
+                                NbMenuItem(T("测速这个分组"), NbIcons.Bolt, { menuFor = null; onAction(g, "test") })
+                            } else {
+                                GroupMenuItems(g, { menuFor = null }) { onAction(g, it) }
+                            }
                         }
                     }
                 }
+                if (filtered.isEmpty()) {
+                    item(key = "none") { dev.efah.nextbox.ui.EmptyHint(T("没有找到"), T("换个关键词试试")) }
+                }
             }
         }
-        Text(
-            T("长按分组打开菜单，按住拖动可以排序"), style = NbType.small, color = c.muted,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
     }
 }
 

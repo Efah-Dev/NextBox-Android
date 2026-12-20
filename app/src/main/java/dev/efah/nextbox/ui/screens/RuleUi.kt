@@ -57,12 +57,6 @@ object RuleUi {
         else -> kindLabel(kind)
     }
 
-    private val telegramIPs = listOf(
-        "91.105.192.0/23", "91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22", "91.108.16.0/22", "91.108.20.0/22",
-        "91.108.56.0/22", "95.161.64.0/20", "149.154.160.0/20", "185.76.151.0/24",
-        "2001:67c:4e8::/48", "2001:b28:f23c::/47", "2001:b28:f23f::/48",
-    )
-
     private val steamStore = listOf(
         "steampowered.com", "steamcommunity.com", "steamstatic.com", "steamusercontent.com",
         "steam-chat.com", "steam-api.com", "steamgames.com", "steamserver.net", "s.team", "steam.tv",
@@ -82,7 +76,8 @@ object RuleUi {
     val services = listOf(
         Service("google", "Google", listOf("google")),
         Service("youtube", "YouTube", listOf("youtube")),
-        Service("telegram", "Telegram", listOf("telegram"), telegramIPs),
+        // no addresses here: the core adds Telegram's ranges to every rule on this site list
+        Service("telegram", "Telegram", listOf("telegram")),
         Service("openai", "ChatGPT / OpenAI", listOf("openai")),
         Service("anthropic", "Claude", listOf("anthropic")),
         Service("gemini", "Gemini", listOf("google-gemini")),

@@ -97,7 +97,7 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
         ) {
             NbField(p.name, { p = p.copy(name = it) }, label = { Text(T("名称")) }, placeholder = { Text(T("例如：日本自动")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-            Text(T("怎么选节点"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
+            Text(T("从哪些节点里选"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             val matches = listOf("manual", "country", "keyword")
             Segmented(listOf(T("手动挑选"), T("按地区"), T("按关键字")), matches.indexOf(p.match).coerceAtLeast(0), onSelect = { p = p.copy(match = matches[it]) })
             when (p.match) {
@@ -136,14 +136,14 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             }
 
             if (p.match != "manual") {
-                Text(T("从哪个分组里找"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
+                Text(T("只在这个订阅或分组里找"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(T("所有分组"), p.groupId == 0L, onClick = { p = p.copy(groupId = 0) })
                     state.groups.forEach { g -> Chip(g.displayName, p.groupId == g.id, onClick = { p = p.copy(groupId = g.id) }) }
                 }
             }
 
-            Text(T("使用方式"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
+            Text(T("怎么选"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             val modes = listOf("auto", "speed", "fallback", "select")
             Segmented(listOf(T("延迟最低"), T("下载最快"), T("按顺序"), T("手动选择")), modes.indexOf(p.mode).coerceAtLeast(0), onSelect = {
                 val m = modes[it]
@@ -222,7 +222,7 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             }
 
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(T("匹配到 %d 个节点", preview.size), style = NbType.section.copy(fontWeight = FontWeight.Bold), color = c.text)
+                Text(T("现在的节点 · %d 个", preview.size), style = NbType.section.copy(fontWeight = FontWeight.Bold), color = c.text)
                 if (p.match != "manual") Text(T("订阅更新后自动跟着变"), style = NbType.small, color = c.muted)
             }
             if (preview.isNotEmpty()) {

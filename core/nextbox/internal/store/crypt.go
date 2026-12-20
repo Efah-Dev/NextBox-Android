@@ -70,9 +70,30 @@ func (s *Store) encodeDataLocked() ([]byte, error) {
 	return plain, nil
 }
 
+// writeFileAtomic replaces path with b: the new content is written beside it
+// and flushed to disk before it takes the file's place, so a crash or a power
+// cut leaves either the old file or the new one, never an empty or a half
+// written one (without the flush, the rename can reach the disk before the
+// data does).
 func writeFileAtomic(path string, b []byte) error {
+	return writeFileAtomicMode(path, b, 0o600)
+}
+
+func writeFileAtomicMode(path string, b []byte, mode os.FileMode) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, path)

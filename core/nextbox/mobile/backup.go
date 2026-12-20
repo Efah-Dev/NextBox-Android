@@ -313,6 +313,7 @@ func ImportBackup(content, options string) (string, error) {
 		if o.Settings {
 			legacyTestMode(&next, doc)
 		}
+		next.TunEnabled = true // the phone always runs as a VPN (3.0), whatever a backup of 2.x says
 		if err := s.SaveSettings(next); err != nil {
 			return "", err
 		}

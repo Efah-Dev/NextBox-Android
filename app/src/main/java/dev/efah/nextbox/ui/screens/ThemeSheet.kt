@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
@@ -90,7 +91,7 @@ private fun whiteContrast(c: Color) = 1.05f / (c.luminance() + 0.05f)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ThemeSheet(pick: ThemePick, onDismiss: () -> Unit, onChange: (ThemePick) -> Unit) {
+fun ColumnScope.ThemeEditor(pick: ThemePick, onChange: (ThemePick) -> Unit) {
     val c = Nb.c
     val themes = listOf("auto", "light", "dark")
     val accent = pick.accent
@@ -128,17 +129,19 @@ fun ThemeSheet(pick: ThemePick, onDismiss: () -> Unit, onChange: (ThemePick) -> 
         editing = null
     }
 
-    NbSheet(onDismiss) {
-        Text(T("主题"), style = NbType.big, color = c.text, modifier = Modifier.padding(bottom = 12.dp))
-        Segmented(listOf(T("跟随系统"), T("浅色"), T("深色")), themes.indexOf(pick.theme).coerceAtLeast(0), onSelect = { onChange(pick.copy(theme = themes[it])) })
-        Text(T("配色"), style = NbType.section, color = c.muted, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
-        Segmented(listOf(T("单色"), T("双色")), if (pick.duo) 1 else 0, onSelect = {
+    // 3.0: two groups of the 主题与背景 page (this was a sheet of its own)
+    SetGroup(T("明暗")) {
+        SetSeg("", listOf(T("跟随系统"), T("浅色"), T("深色")), themes.indexOf(pick.theme).coerceAtLeast(0)) { onChange(pick.copy(theme = themes[it])) }
+    }
+    SetGroup(T("主题色")) {
+      Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp)) {
+        Segmented(listOf(T("单色"), T("双色")), if (pick.duo) 1 else 0, height = 36.dp, onSelect = {
             editing = null
             val duo = it == 1
             duoCustom = duo && !isPair(pick.accent, pick.accent2)
             onChange(pick.copy(style = if (duo) "duo" else ""))
         })
-        Text(if (pick.duo) T("主题双色") else T("主题色"), style = NbType.section, color = c.muted, modifier = Modifier.padding(top = 18.dp, bottom = 10.dp))
+        Spacer(Modifier.height(14.dp))
         if (pick.duo) {
             // the swatches in the middle of the page, whatever its width
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -245,6 +248,7 @@ fun ThemeSheet(pick: ThemePick, onDismiss: () -> Unit, onChange: (ThemePick) -> 
                 }
             }
         }
+      }
     }
 }
 

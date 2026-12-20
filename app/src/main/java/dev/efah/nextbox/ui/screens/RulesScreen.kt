@@ -94,7 +94,7 @@ private val modeOptions = listOf("global" to "全局代理", "rule" to "规则�
  * same rules are edited as text instead.
  */
 @Composable
-fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, onEditSet: (Int) -> Unit, onEditPolicy: (Long) -> Unit) {
+fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -> Unit, onEditSet: (Int) -> Unit, onEditPolicy: (Long) -> Unit) {
     // 多选 of the policy groups (分组代理 below the rules)
     val policySel = dev.efah.nextbox.ui.rememberSelection<Long>()
     var deletingPolicies by remember { mutableStateOf(false) }
@@ -127,7 +127,8 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
             local = null
         }
     }
-    var adding by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf<RuleDraft?>(null) }
+    var pickService by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(-1) }
     var sceneSheet by remember { mutableStateOf<String?>(null) }
     var finalSheet by remember { mutableStateOf(false) }
@@ -144,15 +145,24 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
     }
 
     GlassScreen(header = {
-        TopBar(T("分流规则"), leading = { BarIcon(NbIcons.Back, T("返回"), onClose) }) {
-            Row(
-                Modifier.padding(end = 8.dp).height(38.dp).clip(RoundedCornerShape(19.dp)).background(c.accentSoft)
-                    .clickable(onClick = onTest).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(NbIcons.Search, null, tint = c.accentInk, modifier = Modifier.size(17.dp))
-                Text(T("试一试"), color = c.accentInk, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        // as a tab (3.0) there is nothing to go back to
+        TopBar(if (onClose == null) T("分流") else T("分流规则"), leading = if (onClose != null) ({ BarIcon(NbIcons.Back, T("返回"), onClose) }) else null) {
+            // 3.0 (design D): the page shows the path and nothing else; its choices are in this menu
+            var barMenu by remember { mutableStateOf(false) }
+            Box {
+                BarIcon(NbIcons.More, T("更多"), { barMenu = true })
+                dev.efah.nextbox.ui.NbMenu(barMenu, { barMenu = false }) {
+                    dev.efah.nextbox.ui.NbMenuItem(T("试一试"), NbIcons.Search, { barMenu = false; onTest("") })
+                    dev.efah.nextbox.ui.NbMenuItem(if (textMode) T("卡片模式") else T("文本模式"), null, { barMenu = false; Prefs.setRuleTextMode(!textMode) })
+                    if (!textMode) {
+                        dev.efah.nextbox.ui.NbMenuItem(if (detailed) T("简约列表") else T("详细卡片"), null, { barMenu = false; Prefs.setRuleCardsDetailed(!detailed) })
+                        dev.efah.nextbox.ui.NbMenuItem(if (s.routeHideOff) T("显示未开启的步骤") else T("隐藏未开启的步骤"), null, {
+                            barMenu = false
+                            scope.launch { Repo.updateSettings(buildJsonObject { put("routeHideOff", !s.routeHideOff) }, reload = false) }
+                        })
+                    }
+                    dev.efah.nextbox.ui.NbMenuItem(T("恢复默认"), null, { barMenu = false; confirmReset = true }, danger = true)
+                }
             }
         }
         Segmented(
@@ -182,21 +192,31 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
             }
 
             if (textMode) {
-                RulesText(s, policies)
-            } else {
-                // the route's length, and how much each step shows
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        T("路由路径 · 共 %d 步", rules.count { !Route.hidden(s, it) } + 2),
-                        style = NbType.small.copy(fontSize = 13.sp), color = c.muted, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
+                        T("文本模式 · 每行一条规则"),
+                        style = NbType.small.copy(fontSize = 12.5.sp), color = c.muted, modifier = Modifier.weight(1f),
                     )
-                    Segmented(
-                        listOf(T("简约"), T("详细")), if (detailed) 1 else 0, onSelect = { Prefs.setRuleCardsDetailed(it == 1) },
-                        modifier = Modifier.width(132.dp), height = 30.dp,
+                    Text(
+                        T("返回卡片模式"), color = c.accentInk, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Prefs.setRuleTextMode(false) }.padding(horizontal = 6.dp, vertical = 4.dp),
                     )
                 }
-                // where connections come from
+                RulesText(s, policies)
+            } else {
+                // what the list is, and the way to the text form
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        T("路由路径 · 从上往下，先匹配到的生效"),
+                        style = NbType.small.copy(fontSize = 12.5.sp), color = c.muted, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        T("文本模式"), color = c.accentInk, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Prefs.setRuleTextMode(true) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+                // where connections come from (with the detailed cards; the list starts at step 1)
+                if (detailed) {
                 val start = when {
                     routeScope != Prefs.SCOPE_APPS -> T("手机上所有应用")
                     appMode == Prefs.APPS_EXCLUDE -> T("除了排除的 %d 个应用", apps.size)
@@ -212,6 +232,7 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                         Text(T("代理范围"), style = NbType.small, color = c.muted)
                         Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 2.dp).size(14.dp))
                     }
+                }
                 }
 
                 // 1: LAN, fixed
@@ -231,7 +252,7 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                     val key = keys[i]
                     val on = Route.active(s, r)
                     val target = Route.target(s, r)
-                    val handle = Modifier.longPressReorder(drag, key, shownKeys, gap = 6.dp) { from, to ->
+                    val handle = Modifier.longPressReorder(drag, key, shownKeys, gap = if (detailed) 6.dp else 0.dp) { from, to ->
                         local = Route.move(local ?: s.rules, (local ?: s.rules).indices.filter { !Route.hidden(s, (local ?: s.rules)[it]) }, from, to)
                     }
                     // only the card moves: the numbers and the line stay where they are
@@ -304,16 +325,83 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                     onClick = if (s.routeMode == "rule") ({ finalSheet = true }) else null,
                 )
 
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NbButton(T("添加规则"), { adding = true }, Modifier.weight(1f), icon = NbIcons.Plus)
-                    NbButton(T("添加规则集"), { onEditSet(-1) }, Modifier.weight(1f), kind = BtnKind.Secondary, icon = NbIcons.Archive)
+                var addMenu by remember { mutableStateOf(false) }
+                val dash = c.muted.copy(alpha = 0.55f)
+                Box(Modifier.padding(top = 12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+                            .drawBehind {
+                                drawRoundRect(
+                                    dash, cornerRadius = androidx.compose.ui.geometry.CornerRadius(23.dp.toPx()),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                                )
+                            }
+                            .clickable { addMenu = true },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(NbIcons.Plus, null, tint = c.muted, modifier = Modifier.size(18.dp))
+                        Text(T("添加规则或规则集"), color = c.muted, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+                    }
+                    // 3.0: a short panel from the bottom (three fixed rows, nothing to scroll)
+                    // instead of a menu that opened at the button's left edge
+                    if (addMenu) NbSheet(onDismiss = { addMenu = false }, scroll = false) {
+                        Text(T("添加到路由路径"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AddWay(NbIcons.Plus, T("一条规则"), T("一个域名、一个应用或一段 IP，直接指定怎么走")) { addMenu = false; adding = RuleDraft() }
+                            AddWay(NbIcons.Layers, T("规则集"), T("把很多条规则收成一步，整组一起指定去向")) { addMenu = false; onEditSet(-1) }
+                            AddWay(NbIcons.Apps, T("按服务添加"), T("从常用服务里选：YouTube、Telegram、OpenAI…")) { addMenu = false; pickService = true }
+                        }
+                    }
                 }
-                Text(
-                    T("按顺序逐步匹配，命中即按该步出站。长按卡片拖动调整顺序。"),
-                    style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 10.dp),
-                )
+                // try an address: the step that takes it is told right here, as it is typed;
+                // the line opens the page with the whole path (and the app to try it as)
+                var tryHost by remember { mutableStateOf("") }
+                var tryHit by remember { mutableStateOf<dev.efah.nextbox.data.RouteMatch?>(null) }
+                LaunchedEffect(tryHost, s) {
+                    val q = tryHost.trim()
+                    if (q.isEmpty()) {
+                        tryHit = null
+                        return@LaunchedEffect
+                    }
+                    kotlinx.coroutines.delay(300)
+                    tryHit = Repo.testRoute(q).getOrNull()
+                }
+                NbCard(Modifier.fillMaxWidth().padding(top = 12.dp), padding = PaddingValues(14.dp)) {
+                    Text(T("试一试：输入网址，看它走哪一步"), style = NbType.small, color = c.muted)
+                    dev.efah.nextbox.ui.NbField(
+                        tryHost, { tryHost = it }, singleLine = true,
+                        placeholder = { Text("www.youtube.com") },
+                        leadingIcon = { Icon(NbIcons.Search, null, tint = c.muted, modifier = Modifier.size(18.dp)) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                        ),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onTest(tryHost.trim()) }),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                    tryHit?.let { m ->
+                        fun at(i: Int) = shown.indexOf(i).takeIf { it >= 0 }
+                        val (n, title) = when (m.step) {
+                            "lan" -> 1 to T("局域网和本机地址")
+                            "ads" -> at(rules.indexOfFirst { it.kind == "ads" })?.let { it + 2 to T("屏蔽广告") }
+                            "scene" -> at(rules.indexOfFirst { it.kind == "scene" && it.values.firstOrNull() == m.scene })?.let { it + 2 to Route.sceneTitle(m.scene) }
+                            "rule" -> at(m.rule)?.let { it + 2 to Route.title(rules[m.rule], appLabel) }
+                            else -> null
+                        } ?: (shown.size + 2 to T("其余流量"))
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).clickable { onTest(tryHost.trim()) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                T("在第 %d 步被接住：%s → %s", n, title, exitLabel(m.target)),
+                                style = NbType.small.copy(fontSize = 13.sp), color = c.text, modifier = Modifier.weight(1f),
+                            )
+                            Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
 
+            if (onClose != null) {
             // 分组代理: groups of nodes a rule or a scene can send traffic to (as in the Windows settings)
             Text(T("分组代理"), style = NbType.bodyBold.copy(fontSize = 15.sp), color = c.text, modifier = Modifier.padding(start = 4.dp, top = 22.dp))
             Text(
@@ -367,6 +455,7 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
                 dev.efah.nextbox.ui.SwitchRow(T("文本模式"), T("每行一条规则，适合一次改很多条"), textMode, { Prefs.setRuleTextMode(it) })
             }
             dev.efah.nextbox.ui.NbTextButton(T("恢复默认"), { confirmReset = true }, Modifier.align(Alignment.End), color = c.muted)
+            }
         }
     }
 
@@ -388,7 +477,9 @@ fun RulesScreen(onClose: () -> Unit, onTest: () -> Unit, onPerApp: () -> Unit, o
             dismissButton = { NbButton(T("取消"), { deletingPolicies = false }, kind = BtnKind.Secondary) },
         )
     }
-    if (adding) AddRuleSheet(RuleDraft(), onDismiss = { adding = false })
+    adding?.let { d -> AddRuleSheet(d, onDismiss = { adding = null }) }
+    // 按服务添加: the list of services first (a page), then the same sheet with them chosen
+    if (pickService) ServicePicker(emptySet(), onDone = { picked -> pickService = false; if (picked.isNotEmpty()) adding = RuleDraft(services = picked, target = "proxy") }, onDismiss = { pickService = false })
     if (editing >= 0 && editing < s.rules.size) RuleEditSheet(editing, onDismiss = { editing = -1 })
     sceneSheet?.let { id ->
         NbSheet(onDismiss = { sceneSheet = null }) {
@@ -568,6 +659,41 @@ fun StepCard(
     val dotFill by animateColorAsState(if (highlight) fg else if (active) c.card else c.line.copy(alpha = 0.4f), anim, label = "dotFill")
     val dotRing by animateColorAsState(if (active || highlight) fg else c.line, anim, label = "dotRing")
     val dotText by animateColorAsState(if (active) fg else c.muted, anim, label = "dotText")
+    if (!detailed) {
+        // 3.0 (design D): the steps are the rows of one card — the number, what it is and what it
+        // matches, where it goes, and a handle where it can be moved. The first row has the card's
+        // upper corners and the last its lower ones.
+        val shape = RoundedCornerShape(
+            topStart = if (number == 1) 20.dp else 0.dp, topEnd = if (number == 1) 20.dp else 0.dp,
+            bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
+        )
+        Column(
+            Modifier.fillMaxWidth().then(cardModifier).then(reorder ?: Modifier).clip(shape).background(if (highlight) bg else c.card)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        ) {
+            if (number > 1) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+            Row(
+                Modifier.heightIn(min = 58.dp).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp).alpha(if (active || highlight) 1f else 0.55f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(if (highlight) fg else c.line), contentAlignment = Alignment.Center) {
+                    if (highlight) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    else Text("$number", color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    StepTitle(null, title)
+                    Text(sub, style = NbType.small.copy(fontSize = 12.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                ExitPill(exit, active || highlight, bg, fg, onExitClick, Modifier.padding(start = 8.dp).widthIn(max = 104.dp), arrow = false)
+                if (reorder != null) {
+                    Icon(NbIcons.Grip, T("拖动排序"), tint = c.muted.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp, end = 4.dp).size(18.dp))
+                } else {
+                    Spacer(Modifier.width(28.dp))
+                }
+            }
+        }
+        return
+    }
     Row(Modifier.railLine(last = last)) {
         Rail {
             Box(
@@ -863,5 +989,25 @@ fun TargetChips(selected: String, policies: List<PolicyView>, withBlock: Boolean
                 Text(label, color = if (on) fg else c.muted, fontSize = 13.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+/** One of the ways to add to the route path, in the panel the add button opens. */
+@Composable
+private fun AddWay(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    val c = Nb.c
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp)).background(c.line.copy(alpha = if (c.dark) 0.5f else 0.7f))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, color = c.text)
+            Text(sub, style = NbType.small, color = c.muted)
+        }
+        Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(18.dp))
     }
 }

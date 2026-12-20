@@ -254,8 +254,44 @@ data class BackupParts(
     val replace: Boolean = false,
 )
 
+/** A stall as lists and cards show it (nextbox/internal/stall). */
+@Serializable
+data class StallBrief(
+    val id: String = "", val start: Long = 0, val end: Long = 0, val seconds: Int = 0, val dur: String = "",
+    val verdict: String = "", val label: String = "", val text: String = "",
+)
+
+@Serializable
+data class StallState(val now: StallBrief? = null, val last: StallBrief? = null)
+
+@Serializable
+data class StallMark(val at: Long = 0, val s: Int = 0)
+
+@Serializable
+data class StallCheck(val kind: String = "", val ok: Boolean = false, val ms: Int = 0, val label: String = "", val result: String = "", val err: String = "")
+
+@Serializable
+data class StallNote(val at: Long = 0, val text: String = "")
+
+@Serializable
+data class StallInfo(val mode: String = "", val route: String = "", val nodeType: String = "", val nodeName: String = "", val network: String = "")
+
+/** One stall in full. */
+@Serializable
+data class StallRecord(
+    val id: String = "", val start: Long = 0, val end: Long = 0, val seconds: Int = 0, val dur: String = "",
+    val verdict: String = "", val label: String = "", val text: String = "", val info: StallInfo = StallInfo(),
+    val pending: Int = 0, val probes: List<StallMark>? = null, val checks: List<StallCheck>? = null,
+    val notes: List<StallNote>? = null, val logs: List<String>? = null, val snapshot: Boolean = false, val endedBy: String = "",
+)
+
 @Serializable
 data class Settings(
+    /** The User-Agent subscriptions are downloaded with (a subscription can have its own, Group.userAgent). */
+    val subUserAgent: String = "",
+    /** The stall monitor is on unless set; stallQuiet: records without a card on the home page. */
+    val stallMonitorOff: Boolean = false,
+    val stallQuiet: Boolean = false,
     val theme: String = "auto",
     val accentColor: String = "#F472B6",
     /** "duo": two theme colours, accentColor and accentColor2; "" one */
@@ -424,6 +460,11 @@ fun protocolName(type: String): String = when (type) {
     "tuic" -> "TUIC"
     "anytls" -> "AnyTLS"
     "naive" -> "NaiveProxy"
+    "mieru" -> "Mieru"
+    "juicity" -> "Juicity"
+    "trusttunnel" -> "TrustTunnel"
+    "masque-client" -> "MASQUE"
+    "wireguard" -> "WireGuard"
     "socks" -> "SOCKS"
     "http" -> "HTTP"
     "chain" -> T("链式代理")

@@ -58,7 +58,7 @@ fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifi
                     "bad" -> T("失败") to c.bad
                     else -> fmtSpeed(p.speed) to c.text.copy(alpha = 0.72f)
                 }
-                Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+                Text(text, color = color, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
             }
         }
     }

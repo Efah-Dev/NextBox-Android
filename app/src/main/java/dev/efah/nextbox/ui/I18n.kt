@@ -42,8 +42,19 @@ object Lang {
     }
 }
 
+/**
+ * 3.0: what the code, the stored data and NextBox for Windows call a policy group (分组代理) is
+ * shown as 代理组 on the phone (线路 for a few days of the 3.0 drafts; the user chose 代理组): "分组" (where nodes are kept) and "分组代理" (one node picked out of
+ * several) were told apart by two characters only. The source strings keep the old word, since
+ * they are the keys of the dictionaries shared with the desktop app; the word is changed where a
+ * text is shown (here, and in the toasts for messages that come from the core). English keeps
+ * "policy group".
+ */
+fun wording(text: String): String =
+    if (text.contains("分组代理") || text.contains("分組代理")) text.replace("分组代理", "代理组").replace("分組代理", "代理組") else text
+
 /** Translates a Simplified Chinese source string into the current UI language. */
-fun T(s: String): String = Lang.translate(s)
+fun T(s: String): String = wording(Lang.translate(s))
 
 /** [T] for format strings: T("已选 %d 个", n). */
-fun T(s: String, vararg args: Any?): String = String.format(Locale.US, Lang.translate(s), *args)
+fun T(s: String, vararg args: Any?): String = String.format(Locale.US, wording(Lang.translate(s)), *args)

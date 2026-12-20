@@ -107,7 +107,11 @@ fun sheetListHeight(share: Float, max: Dp): Dp =
     (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * share).dp.coerceIn(160.dp, max)
 
 /** What the add sheet starts with: which tab, prefilled text or apps, and the target. */
-data class RuleDraft(val tab: Int = 0, val text: String = "", val apps: Set<String> = emptySet(), val target: String = "direct")
+data class RuleDraft(
+    val tab: Int = 0, val text: String = "", val apps: Set<String> = emptySet(), val target: String = "direct",
+    /** services already chosen (按服务添加) */
+    val services: Set<String> = emptySet(),
+)
 
 private val ipOrCidr = Regex("^[0-9a-fA-F:.]+(/\\d{1,3})?$")
 
@@ -146,7 +150,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
     val state by Repo.state.collectAsState()
     val policies by Repo.policies.collectAsState()
     var tab by remember { mutableIntStateOf(draft.tab) }
-    var services by remember { mutableStateOf(emptySet<String>()) }
+    var services by remember { mutableStateOf(draft.services) }
     var siteText by remember { mutableStateOf(if (draft.tab == 0) draft.text else "") }
     var siteKind by remember { mutableStateOf("suffix") }
     var apps by remember { mutableStateOf(draft.apps) }

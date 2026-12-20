@@ -14,7 +14,6 @@ import (
 	"nextbox/internal/clash"
 	"nextbox/internal/i18n"
 	"nextbox/internal/store"
-	"nextbox/internal/sub"
 )
 
 var (
@@ -47,10 +46,7 @@ func clashExtrasOf(g store.Group, fetch bool, proxy string) (*clash.Extras, erro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	res, err := sub.Fetch(ctx, g.URL, ua, proxy)
-	if err != nil && proxy != "" {
-		res, err = sub.Fetch(ctx, g.URL, ua, "")
-	}
+	res, err := fetchWithFallback(ctx, g.URL, ua, proxy)
 	if err != nil {
 		return nil, err
 	}

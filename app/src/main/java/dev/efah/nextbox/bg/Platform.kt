@@ -42,6 +42,13 @@ fun StringIterator.toList(): List<String> = buildList { while (hasNext()) add(ne
 interface Platform : PlatformInterface {
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
 
+    // sing-box 1.15 (NextBox-core): redirecting traffic with the system's own rules is for rooted
+    // devices; NextBox runs as an ordinary VPN app and never asks for it
+    override fun usePlatformAutoRedirect(): Boolean = false
+
+    override fun createAutoRedirect(options: ByteArray?, handler: dev.efah.nextbox.libbox.AutoRedirectHandler?): dev.efah.nextbox.libbox.AutoRedirectSession =
+        throw UnsupportedOperationException("auto redirect is not used")
+
     override fun autoDetectInterfaceControl(fd: Int) {}
 
     override fun openTun(options: TunOptions): Int = error("android: TUN needs VPN mode")

@@ -132,7 +132,34 @@ func UnlockCheck(ids string, proxy TestProxy, h UnlockHandler) error {
 // AddWarp creates a Cloudflare WARP device and adds it as a WireGuard node to
 // the "WARP" group (made when missing); proxy carries the request while
 // connected. It returns the node as JSON.
-func AddWarp(proxy string) (string, error) {
+func AddWarp(proxy string) (string, error) { return AddWarpTo(proxy, 0) }
+
+// warpGroup is the group a WARP node goes to: groupID when it names a group
+// the user can add nodes to (not a subscription, whose nodes an update
+// replaces), else the "WARP" group, made when missing.
+func warpGroup(s *store.Store, groupID int64) (int64, error) {
+	var gid int64
+	for _, g := range s.Groups() {
+		if groupID != 0 && g.ID == groupID && g.URL == "" {
+			return g.ID, nil
+		}
+		if g.Name == "WARP" && g.URL == "" {
+			gid = g.ID
+		}
+	}
+	if gid == 0 {
+		g, err := s.AddGroup(store.Group{Name: "WARP"})
+		if err != nil {
+			return 0, err
+		}
+		gid = g.ID
+	}
+	return gid, nil
+}
+
+// AddWarpTo is AddWarp with the group the node goes to (3.0: the page that
+// makes a WARP node asks); 0 = the "WARP" group.
+func AddWarpTo(proxy string, groupID int64) (string, error) {
 	s, err := current()
 	if err != nil {
 		return "", err
@@ -143,20 +170,44 @@ func AddWarp(proxy string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var gid int64
-	for _, g := range s.Groups() {
-		if g.Name == "WARP" && g.URL == "" {
-			gid = g.ID
-		}
-	}
-	if gid == 0 {
-		g, err := s.AddGroup(store.Group{Name: "WARP"})
-		if err != nil {
-			return "", err
-		}
-		gid = g.ID
+	gid, err := warpGroup(s, groupID)
+	if err != nil {
+		return "", err
 	}
 	added, err := s.AddProfiles(gid, []store.Profile{{Name: name, Type: "wireguard", Outbound: ob}})
+	if err != nil || len(added) == 0 {
+		return "", err
+	}
+	return marshal(added[0])
+}
+
+// AddWarpMASQUE creates a Cloudflare WARP device for MASQUE and adds it to the
+// "WARP" group (made when missing) as two nodes, the same device both: over
+// HTTP/3 (QUIC), and over HTTP/2 for networks that let no UDP through. proxy
+// carries the requests while connected. It returns the first node as JSON.
+func AddWarpMASQUE(proxy string) (string, error) { return AddWarpMASQUETo(proxy, 0) }
+
+// AddWarpMASQUETo is AddWarpMASQUE with the group the nodes go to; 0 = the "WARP" group.
+func AddWarpMASQUETo(proxy string, groupID int64) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	names, obs, err := warp.RegisterMASQUE(ctx, client(proxy, 45*time.Second))
+	if err != nil {
+		return "", err
+	}
+	gid, err := warpGroup(s, groupID)
+	if err != nil {
+		return "", err
+	}
+	nodes := make([]store.Profile, 0, len(obs))
+	for i, ob := range obs {
+		nodes = append(nodes, store.Profile{Name: names[i], Type: "masque-client", Outbound: ob})
+	}
+	added, err := s.AddProfiles(gid, nodes)
 	if err != nil || len(added) == 0 {
 		return "", err
 	}

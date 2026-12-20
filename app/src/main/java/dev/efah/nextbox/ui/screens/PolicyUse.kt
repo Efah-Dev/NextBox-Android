@@ -99,53 +99,54 @@ fun PolicyUseCard(
         p.mode == "speed" || p.mode == "fallback" -> p.selected.takeIf { id -> p.nodes.any { it.id == id } } ?: 0L
         else -> 0L
     }
+    // 3.0: the card's rows reach its edges (the members and the two figures were set in twice
+    // under the circle, which left a band of the card empty); each part pads itself
+    val nowNode = p.nodes.firstOrNull { it.id == current }
+    val folded = onToggle != null && !open && !picking
     NbCard(
         // a long press starts multi-select (多选); while picking, a tap ticks
         onClick = onUse,
         onLongClick = onLongPress,
-        padding = PaddingValues(14.dp),
+        padding = PaddingValues(0.dp),
         color = if (picked) c.accentSoft else c.card,
         border = if (used && !picking) c.accent.copy(alpha = 0.6f) else c.cardBorder,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             dev.efah.nextbox.ui.SelectTick(picking, picked)
             if (!picking) {
                 Box(
-                    Modifier.size(18.dp).clip(CircleShape)
-                        .border(if (used) 5.dp else 2.dp, if (used) c.accent else c.line, CircleShape),
+                    Modifier.size(22.dp).clip(CircleShape)
+                        .border(if (used) 6.dp else 2.dp, if (used) c.accent else c.line, CircleShape),
                 )
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(p.name, style = NbType.bodyBold, color = if (used) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // a fixed member: where it takes effect (the home page shows the connection's)
+                Text(p.name, style = NbType.bodyBold.copy(fontSize = 16.sp), color = if (used) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // how it chooses (or that a member is fixed), and the node it goes through now
                 Text(
-                    when {
-                        pinned == 0L -> dev.efah.nextbox.ui.policyHow(p)
-                        used -> T("已固定 · 测试照常进行")
-                        p.rules > 0 -> T("已固定 · 只对走这个分组代理的规则生效")
-                        else -> T("已固定 · 当前连接未使用这个分组代理")
-                    },
-                    style = NbType.small, color = if (pinned != 0L && (used || p.rules > 0)) c.accentInk else c.muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    listOfNotNull(
+                        if (pinned != 0L) T("已固定") else dev.efah.nextbox.ui.policyHow(p),
+                        nowNode?.let { n -> T("现在走 %s", splitFlag(n.name).second) + (lat(n.id).takeIf { it > 0 }?.let { " · $it ms" } ?: "") },
+                    ).joinToString(" · "),
+                    style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             when {
-                p.nodes.isEmpty() -> Text(T("没有可用节点"), style = NbType.small, color = c.bad)
+                p.nodes.isEmpty() -> Text(T("没有可用节点"), style = NbType.small, color = c.bad, modifier = Modifier.padding(end = 6.dp))
                 pinned != 0L && !picking -> Text(
-                    T("恢复自动"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
+                    T("恢复自动"), style = NbType.small.copy(fontWeight = FontWeight.Bold), color = c.accentInk,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.accentSoft).clickable { onPick(0L) }.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
-                used -> Text(T("正在使用"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
+                used -> Text(T("正在使用"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk, modifier = Modifier.padding(end = if (onToggle == null) 6.dp else 0.dp))
             }
             // A1: fold the card to one line of figures
             if (onToggle != null && p.nodes.isNotEmpty() && !picking) {
                 val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, dev.efah.nextbox.ui.Motion.base(), label = "pfold")
                 Box(
-                    Modifier.padding(start = 4.dp).size(30.dp).clip(CircleShape).clickable(onClickLabel = if (open) T("收起") else T("展开"), onClick = onToggle),
+                    Modifier.size(width = 40.dp, height = 44.dp).clip(CircleShape).clickable(onClickLabel = if (open) T("收起") else T("展开"), onClick = onToggle),
                     contentAlignment = Alignment.Center,
                 ) {
-                    androidx.compose.material3.Icon(NbIcons.ChevronDown, if (open) T("收起") else T("展开"), tint = c.muted, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn })
+                    androidx.compose.material3.Icon(NbIcons.ChevronDown, if (open) T("收起") else T("展开"), tint = c.muted, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
                 }
             }
         }
@@ -184,13 +185,12 @@ fun PolicyUseCard(
                 }
             }
         }
-        val folded = onToggle != null && !open && !picking
         // folded: the member in use and the group's figures on one line
         androidx.compose.animation.AnimatedVisibility(folded && p.nodes.isNotEmpty(), enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal()) {
             val lats = p.nodes.map { lat(it.id) }
             val best = lats.filter { it > 0 }.minOrNull()
-            Column(Modifier.padding(start = 30.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                p.nodes.firstOrNull { it.id == current }?.let { n ->
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                nowNode?.let { n ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(T("正在用"), style = NbType.small, color = c.muted)
                         Spacer(Modifier.width(6.dp))
@@ -211,87 +211,117 @@ fun PolicyUseCard(
                 }
             }
         }
-        // unfolded: one member a row, the whole name, its protocol and transport,
-        // the download speed and latency lined up on the right
+        // unfolded: one member a row across the whole card — the name, its protocol and
+        // transport, the download speed and the latency lined up on the right
         @Composable
         fun MemberRow(n: dev.efah.nextbox.data.PolicyNode, on: Boolean) {
             val (flag, name) = splitFlag(n.name)
             val prof = profileOf(n.id)
             val ms = lat(n.id)
             val speed = speedOf(n.id)
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(if (on) c.accentSoft else Color.Transparent)
-                    .then(if (!picking) Modifier.clickable { onPick(n.id) } else Modifier)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val f = flag.ifEmpty { flagOf(n.region) }
-                if (f.isNotEmpty()) {
-                    FlagText(f, fontSize = 13.sp)
-                    Spacer(Modifier.width(8.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(name, fontSize = 13.sp, color = c.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val transport = prof?.let { dev.efah.nextbox.ui.transportLabel(it.type, it.outbound) }.orEmpty()
-                    Text(
-                        listOf(dev.efah.nextbox.data.protocolName(n.type), transport).filter { it.isNotEmpty() }.joinToString(" · "),
-                        fontSize = 10.5.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (speed > 0) {
+            Column(Modifier.fillMaxWidth().background(if (on) c.accentSoft else Color.Transparent)) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp)
+                        .then(if (!picking) Modifier.clickable { onPick(n.id) } else Modifier)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val f = flag.ifEmpty { flagOf(n.region) }
+                    Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) { if (f.isNotEmpty()) FlagText(f, fontSize = 14.sp) }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            name, fontSize = 14.sp, lineHeight = 19.sp, color = if (on) c.accentInk else c.text,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        val transport = prof?.let { dev.efah.nextbox.ui.transportLabel(it.type, it.outbound) }.orEmpty()
+                        Text(
+                            listOf(dev.efah.nextbox.data.protocolName(n.type), transport).filter { it.isNotEmpty() }.joinToString(" · "),
+                            fontSize = 12.sp, lineHeight = 16.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     // the speed of an earlier test: faint while the node fails now
                     Text(
-                        fmtSpeed(speed), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                        if (speed > 0) fmtSpeed(speed) else "", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false,
                         color = if (ms < 0) c.muted.copy(alpha = 0.45f) else c.muted,
                         modifier = Modifier.padding(start = 8.dp),
                     )
+                    Box(Modifier.widthIn(min = 58.dp).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                        LatencyText(ms, error = prof?.latencyError.orEmpty())
+                    }
                 }
-                Box(Modifier.widthIn(min = 58.dp).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
-                    LatencyText(ms, error = prof?.latencyError.orEmpty())
+            }
+        }
+        // one of the two figures under the members: the button at its start tests this line
+        // (or stops the test), the rest sorts the members by the figure
+        @Composable
+        fun Figure(
+            modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, color: Color, label: String, dir: String,
+            actionLabel: String, busy: Boolean, enabled: Boolean, onAction: () -> Unit, onSort: () -> Unit,
+        ) {
+            val on = dir.isNotEmpty()
+            Row(
+                modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) c.accentSoft else c.line.copy(alpha = if (c.dark) 0.5f else 0.7f))
+                    .then(if (on) Modifier.border(1.5.dp, c.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)) else Modifier)
+                    .clickable(onClick = onSort).padding(start = 4.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled || busy, onClickLabel = actionLabel, onClick = onAction),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Icon(
+                        if (busy) NbIcons.Close else icon, actionLabel,
+                        tint = if (enabled || busy) c.accentInk else c.muted.copy(alpha = 0.5f), modifier = Modifier.size(18.dp),
+                    )
+                }
+                Column(Modifier.padding(start = 2.dp)) {
+                    Text(
+                        value + if (on) (if (dir == "desc") " ↓" else " ↑") else "", color = if (value == "—") c.muted else color,
+                        fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    )
+                    Text(label, fontSize = 11.sp, lineHeight = 14.sp, color = c.muted, maxLines = 1, softWrap = false)
                 }
             }
         }
         var showAll by remember(p.id) { mutableStateOf(false) }
         androidx.compose.animation.AnimatedVisibility(!folded && p.nodes.isNotEmpty(), enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal()) {
           Column {
-            Spacer(Modifier.height(8.dp))
-            Column(Modifier.padding(start = 22.dp)) {
-                val members = when (sort.by) {
-                    "latency" -> Sorting.byLatency(p.nodes, sort.dir) { lat(it.id) }
-                    "speed" -> Sorting.bySpeed(p.nodes, sort.dir) { speedOf(it.id) }
-                    else -> p.nodes
-                }
-                // the first 8, with the member in use among them always
-                val shown = if (showAll || members.size <= 8) members else {
-                    val first = members.take(8)
-                    if (first.any { it.id == current }) first else (members.filter { it.id == current } + first.take(7))
-                }
-                shown.forEach { n -> MemberRow(n, n.id == current) }
-                if (members.size > 8) {
-                    Text(
-                        if (showAll) T("收起") else T("显示全部 %d 个", members.size),
-                        fontSize = 12.sp, color = c.accentInk, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(8.dp)).clickable { showAll = !showAll }.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
+            val members = when (sort.by) {
+                "latency" -> Sorting.byLatency(p.nodes, sort.dir) { lat(it.id) }
+                "speed" -> Sorting.bySpeed(p.nodes, sort.dir) { speedOf(it.id) }
+                else -> p.nodes
             }
+            // the first 8, with the member in use among them always
+            val shown = if (showAll || members.size <= 8) members else {
+                val first = members.take(8)
+                if (first.any { it.id == current }) first else (members.filter { it.id == current } + first.take(7))
+            }
+            shown.forEach { n -> MemberRow(n, n.id == current) }
+            if (members.size > 8) {
+                Text(
+                    if (showAll) T("收起") else T("显示全部 %d 个", members.size),
+                    fontSize = 12.sp, color = c.accentInk, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(8.dp)).clickable { showAll = !showAll }.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
             if (onSort != null && tests != null && !picking) {
                 val best = p.nodes.map { lat(it.id) }.filter { it > 0 }.minOrNull()
                 val fastest = p.nodes.map { speedOf(it.id) }.filter { it > 0 }.maxOrNull()
                 val dirOf = { key: String -> if (sort.by == key) sort.dir else "" }
-                Row(Modifier.fillMaxWidth().padding(start = 30.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Stat(
-                        T("最快延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(1f), dirOf("latency"), onClick = { onSort("latency") },
-                        action = NbIcons.Bolt, actionLabel = if (tests.latency) T("停止测延迟") else T("测这一组的延迟"),
-                        actionBusy = tests.latency, actionEnabled = tests.idle, onAction = tests.onLatency,
-                    )
-                    Stat(
-                        T("最快下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(1f), dirOf("speed"), onClick = { onSort("speed") },
-                        action = NbIcons.Download, actionLabel = if (tests.speed) T("停止测下载速度") else T("测这一组的下载速度"),
-                        actionBusy = tests.speed, actionEnabled = tests.idle, onAction = tests.onSpeed,
-                    )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Figure(
+                        Modifier.weight(1f), NbIcons.Bolt, best?.let { "$it ms" } ?: "—", latencyColor(best), T("最快延迟"), dirOf("latency"),
+                        if (tests.latency) T("停止测延迟") else T("测这一组的延迟"), tests.latency, tests.idle, tests.onLatency,
+                    ) { onSort("latency") }
+                    Figure(
+                        Modifier.weight(1f), NbIcons.Download, fastest?.let { fmtSpeed(it) } ?: "—", c.text, T("最快下载"), dirOf("speed"),
+                        if (tests.speed) T("停止测下载速度") else T("测这一组的下载速度"), tests.speed, tests.idle, tests.onSpeed,
+                    ) { onSort("speed") }
                 }
+            } else {
+                Spacer(Modifier.height(6.dp))
             }
           }
         }

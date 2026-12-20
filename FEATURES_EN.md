@@ -81,6 +81,7 @@ while one of that subscription's nodes is connected they replace the remote DNS 
 
 ## What each version added
 
+- **3.0.0**: the core is NextBox-core (sing-box 1.15); the XHTTP transport, VLESS encryption, Mieru, Juicity and TrustTunnel nodes and WARP over MASQUE; routing is a tab of its own and the usage is part of Activity; the nodes page has Nodes and Policy groups side by side; switching subscriptions is a full page with a search; a lower group card with a sort menu; backups interchangeable with NextBox for Windows 3.0
 - **2.5.1**: imports list the nodes that were left out and why; the app list follows installs and removals; fixes for node configurations that kept the core from starting; better share-link compatibility.
 - **2.5.0**: fixed nodes in policy groups, LAN sharing, WebDAV backups, daily local backups, a choice of notification style, grouped settings panels, the search kept, sing-box 1.14.9
 - **2.4.0**: smart resolve, a Usage tab in Activity, tests and sorting on policy group cards, in-app updates, unlock check, WARP nodes, Snell, rules to a single node, ad-blocking lists, traffic by app in Activity, subscription QR codes, node domain DNS, sing-box 1.14.7

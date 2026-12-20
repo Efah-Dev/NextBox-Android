@@ -212,7 +212,7 @@ object Repo {
 
     suspend fun addGroup(name: String) = call { Nbcore.addGroup(name) }
 
-    suspend fun editGroup(g: Group, name: String, url: String) = call { Nbcore.editGroup(g.id, name, url, g.userAgent) }
+    suspend fun editGroup(g: Group, name: String, url: String, userAgent: String = g.userAgent) = call { Nbcore.editGroup(g.id, name, url, userAgent) }
 
     suspend fun deleteGroup(id: Long) = call { Nbcore.deleteGroup(id) }
 
@@ -539,12 +539,22 @@ object Repo {
     // ---------------------------------------------------------------- latency
 
     // reached over UDP (no TCP handshake to time), or a chain whose first hop is all a TCP test would reach
-    private val urlOnlyTypes = setOf("hysteria2", "hysteria", "tuic", "wireguard", "chain")
+    private val urlOnlyTypes = setOf("hysteria2", "hysteria", "tuic", "wireguard", "chain", "juicity", "masque-client")
 
-    /** Measured by URL only, as core.URLOnly of NextBox for Windows: also naive over HTTP/3 and vmess / vless / trojan over QUIC. */
+    private fun text(v: kotlinx.serialization.json.JsonElement?): String = (v as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+
+    /**
+     * Measured by URL only, as core.URLOnly of NextBox for Windows: also naive over HTTP/3, vmess / vless / trojan
+     * over QUIC, and what NextBox-core adds over UDP (link.OverUDP): Mieru over UDP, TrustTunnel over HTTP/3 and
+     * XHTTP with only "h3" as ALPN.
+     */
     private fun urlOnly(p: Profile): Boolean =
         p.type in urlOnlyTypes ||
             (p.type == "naive" && p.outbound["quic"]?.toString() == "true") ||
+            (p.type == "mieru" && text(p.outbound["transport"]).equals("udp", ignoreCase = true)) ||
+            (p.type == "trusttunnel" && text(p.outbound["upstream_protocol"]) == "http3") ||
+            (text((p.outbound["transport"] as? JsonObject)?.get("type")) == "xhttp" &&
+                ((p.outbound["tls"] as? JsonObject)?.get("alpn") as? kotlinx.serialization.json.JsonArray)?.map { text(it) } == listOf("h3")) ||
             p.outbound.containsKey("nextbox_via") || // reached through another node (Clash dialer-proxy): a chain
             ((p.outbound["transport"] as? JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content == "quic"
 
@@ -651,8 +661,15 @@ object Repo {
     }
 
     /** B7: a Cloudflare WARP device as a WireGuard node in the "WARP" group (through NextBox while connected). */
-    suspend fun addWarp(): Result<Profile> {
-        val r = call { NbJson.decodeFromString<Profile>(Nbcore.addWarp(Box.subscriptionProxy())) }
+    suspend fun addWarp(group: Long = 0): Result<Profile> {
+        val r = call { NbJson.decodeFromString<Profile>(Nbcore.addWarpTo(Box.subscriptionProxy(), group)) }
+        if (r.isSuccess) runCatching { refreshNow() }
+        return r
+    }
+
+    /** 3.0: a WARP device for MASQUE, as two nodes of the "WARP" group (HTTP/3 and HTTP/2); the first is returned. */
+    suspend fun addWarpMasque(group: Long = 0): Result<Profile> {
+        val r = call { NbJson.decodeFromString<Profile>(Nbcore.addWarpMASQUETo(Box.subscriptionProxy(), group)) }
         if (r.isSuccess) runCatching { refreshNow() }
         return r
     }

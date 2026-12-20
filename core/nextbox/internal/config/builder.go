@@ -37,10 +37,14 @@ type Input struct {
 	Nodes []store.Profile
 	// Member looks up the member nodes of chain proxies; may be nil when no
 	// chain proxy is involved.
-	Member     func(id int64) (store.Profile, bool)
-	ClashAPI   string // "127.0.0.1:port"
-	Secret     string
-	RuleSetDir string
+	Member   func(id int64) (store.Profile, bool)
+	ClashAPI string // "127.0.0.1:port"
+	// DebugListen, when set, is where the core serves its debug pages
+	// ("127.0.0.1:port"): the stall monitor reads what the core's tasks are
+	// doing from there when the core seems stuck.
+	DebugListen string
+	Secret      string
+	RuleSetDir  string
 	// SkipMissingRuleSets leaves out the rules that need a rule-set file which
 	// is not on disk, instead of failing with *MissingRuleSetsError.
 	SkipMissingRuleSets bool
@@ -83,6 +87,12 @@ type Probe struct {
 	Password string
 }
 
+// ProbeDirectUser is a second account of the TagProbe inbound whose requests
+// leave directly, past the node and the rules. With the TUN up a request of
+// NextBox itself is taken by the TUN like any other and sent to the node;
+// a subscription that has to be downloaded directly goes in here instead.
+const ProbeDirectUser = "nextbox-direct"
+
 type PolicyInput struct {
 	Policy  store.Policy
 	Members []store.Profile
@@ -103,7 +113,7 @@ func Build(in Input) (map[string]any, error) {
 	resolve := needsResolve(entries)
 	needed := RuleSets(entries)
 	if resolve {
-		needed = append(needed, ForeignSites)
+		needed = withRuleSet(needed, ForeignSites)
 	}
 	if missing := MissingRuleSets(in.RuleSetDir, needed); len(missing) > 0 {
 		if !in.SkipMissingRuleSets {
@@ -443,7 +453,9 @@ func Build(in Input) (map[string]any, error) {
 			"mtu":            s.TunMTU,
 			"auto_route":     true,
 			"strict_route":   s.TunStrictRoute,
-			"stack":          s.TunStack,
+			// no "stack": since sing-box 1.15 the TUN has one TCP/IP stack of its
+			// own and the option is deprecated (Settings.TunStack is kept only so
+			// that old settings files still load)
 		})
 		if excl, _ := ParseCIDRs(s.TunExclude); len(excl) > 0 {
 			inbounds[len(inbounds)-1].(map[string]any)["route_exclude_address"] = excl
@@ -452,7 +464,10 @@ func Build(in Input) (map[string]any, error) {
 	if in.Probe != nil {
 		inbounds = append(inbounds, map[string]any{
 			"type": "mixed", "tag": TagProbe, "listen": "127.0.0.1", "listen_port": in.Probe.Port,
-			"users": []any{map[string]any{"username": in.Probe.User, "password": in.Probe.Password}},
+			"users": []any{
+				map[string]any{"username": in.Probe.User, "password": in.Probe.Password},
+				map[string]any{"username": ProbeDirectUser, "password": in.Probe.Password},
+			},
 		})
 	}
 
@@ -465,7 +480,9 @@ func Build(in Input) (map[string]any, error) {
 		if s.RouteMode == "direct" || !hasProxy {
 			probeTo = TagDirect
 		}
-		routeRules = append(routeRules, map[string]any{"inbound": TagProbe, "outbound": probeTo})
+		routeRules = append(routeRules,
+			map[string]any{"inbound": TagProbe, "auth_user": []string{ProbeDirectUser}, "outbound": TagDirect},
+			map[string]any{"inbound": TagProbe, "outbound": probeTo})
 	}
 	if s.Sniff {
 		routeRules = append(routeRules, map[string]any{"action": "sniff"})
@@ -529,7 +546,9 @@ func Build(in Input) (map[string]any, error) {
 	ruleSets := []any{}
 	setNames := RuleSets(entries)
 	if resolved {
-		setNames = append(setNames, ForeignSites)
+		// a rule may name this list itself ("GEOSITE,geolocation-!cn" of a
+		// subscription's rules): the core refuses a tag defined twice
+		setNames = withRuleSet(setNames, ForeignSites)
 	}
 	for _, name := range setNames {
 		ruleSets = append(ruleSets, map[string]any{
@@ -564,6 +583,9 @@ func Build(in Input) (map[string]any, error) {
 			},
 			"cache_file": cacheFile,
 		},
+	}
+	if in.DebugListen != "" {
+		cfg["experimental"].(map[string]any)["debug"] = map[string]any{"listen": in.DebugListen}
 	}
 	withBootstrap(cfg, s.DNSOverrides)
 	withEndpoints(cfg)
@@ -940,6 +962,7 @@ func BuildTest(s store.Settings, nodes []store.Profile, member func(int64) (stor
 	outbounds := []any{}
 	users := []any{}
 	rules := []any{}
+	var tunnelDNS, dnsRules []any
 	used := map[string]bool{TagDirect: true}
 	for _, n := range nodes {
 		used[TestTag(n.ID)] = true
@@ -959,6 +982,23 @@ func BuildTest(s store.Settings, nodes []store.Profile, member func(int64) (stor
 		}
 		users = append(users, map[string]any{"username": TestUser(n.ID), "password": secret})
 		rules = append(rules, map[string]any{"auth_user": []string{TestUser(n.ID)}, "outbound": TestTag(n.ID)})
+		// A tunnel that carries IP packets (WireGuard, MASQUE) is given addresses, not names:
+		// the core looks the test's host up itself. Asked of the direct DNS server, the answer
+		// is the one for here, not for where the tunnel ends, and the test fails as often as
+		// not. So the name is asked through the tunnel, as it is while connected.
+		for _, ob := range obs {
+			if ob["tag"] != TestTag(n.ID) || !endpointTypes[str(ob["type"])] {
+				continue
+			}
+			through, err := parseDNS(s.RemoteDNS, "dns-"+TestTag(n.ID))
+			if err != nil || through["type"] == "local" || through["type"] == "dhcp" {
+				through, _ = parseDNS("https://1.1.1.1/dns-query", "dns-"+TestTag(n.ID))
+			}
+			through["detour"] = TestTag(n.ID)
+			directResolver(through)
+			tunnelDNS = append(tunnelDNS, through)
+			dnsRules = append(dnsRules, map[string]any{"auth_user": []string{TestUser(n.ID)}, "server": through["tag"]})
+		}
 	}
 	outbounds = append(outbounds, keepAlive(map[string]any{"type": "direct", "tag": TagDirect}))
 	strategy := "ipv4_only"
@@ -967,7 +1007,7 @@ func BuildTest(s store.Settings, nodes []store.Profile, member func(int64) (stor
 	}
 	cfg := map[string]any{
 		"log": map[string]any{"level": "error", "timestamp": true},
-		"dns": map[string]any{"servers": append([]any{directDNS}, resolve.dnsServers()...), "strategy": strategy},
+		"dns": map[string]any{"servers": append(append([]any{directDNS}, resolve.dnsServers()...), tunnelDNS...), "strategy": strategy},
 		"inbounds": []any{map[string]any{
 			"type":        "mixed",
 			"tag":         "test-in",
@@ -995,6 +1035,11 @@ func BuildTest(s store.Settings, nodes []store.Profile, member func(int64) (stor
 			delete(route, "auto_detect_interface")
 			route["default_interface"] = nic
 		}
+	}
+	if len(dnsRules) > 0 {
+		dns := cfg["dns"].(map[string]any)
+		dns["rules"] = dnsRules
+		dns["final"] = TagDNSDirect
 	}
 	withBootstrap(cfg, s.DNSOverrides)
 	if s.TunEnabled {
