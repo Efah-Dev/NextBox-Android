@@ -1251,5 +1251,6 @@
   "连不上": "No link",
   "无数据": "No data",
   "填 rcode://success 表示这些域名不解析（等于拦截）": "rcode://success means these domains do not resolve (they are blocked)",
-  "有 %d 条 DNS 复写没有生效：%s": "%d DNS override(s) not in effect: %s"
+  "有 %d 条 DNS 复写没有生效：%s": "%d DNS override(s) not in effect: %s",
+  "当前节点连不上远程 DNS，名单外的网站改由节点自己解析。如果经常出现，可以在「设置 → DNS」更换远程 DNS": "The node in use cannot reach the remote DNS: sites outside the lists are now resolved by the node itself. If this keeps happening, set another remote DNS in Settings → DNS"
 }

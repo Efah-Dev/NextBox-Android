@@ -54,7 +54,7 @@ $env:Path = (Join-Path $env:JAVA_HOME "bin") + ";" + $env:Path
 # uses sing-tun's own TCP/IP stack.
 $tags = "with_quic,with_utls,with_naive_outbound,with_wireguard,badlinkname,tfogo_checklinkname0"
 $version = "1.15.0-beta.1"
-$own = "1.0.0"
+$own = "1.0.1"
 $ldflags = "-X github.com/sagernet/sing-box/constant.Version=$version -X github.com/sagernet/sing-box/constant.NextBoxVersion=$own -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
 if (-not $DebugBuild) { $ldflags += " -s -w -buildid=" }
 

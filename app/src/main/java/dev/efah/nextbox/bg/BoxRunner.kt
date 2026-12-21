@@ -609,6 +609,8 @@ class BoxRunner(
                 val msg = it.next().message.orEmpty()
                 // the lines around a stall go into its record
                 runCatching { Nbcore.stallLog(msg) }
+                // the node does not get to the remote DNS: said once in a while (nbcore RemoteDNSDown)
+                if ("did not answer" in msg) runCatching { Nbcore.remoteDNSDown(msg) }.getOrDefault("").takeIf { it.isNotEmpty() }?.let { Box._notice.value = it }
                 if ("lookup " !in msg) continue
                 val hit = runCatching { Nbcore.nodeLookupFailed(msg) }.getOrDefault("")
                 if (hit.isEmpty()) continue

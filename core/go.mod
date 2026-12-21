@@ -196,4 +196,4 @@ require (
 
 replace nextbox => ./nextbox
 
-replace github.com/sagernet/sing-box => github.com/Efah-Dev/NextBox-core v0.0.0-20261218141728-4b23d7187d0f
+replace github.com/sagernet/sing-box => github.com/Efah-Dev/NextBox-core v0.0.0-20261221141418-ce5d48124639

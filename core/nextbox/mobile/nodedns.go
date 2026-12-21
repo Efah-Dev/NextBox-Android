@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"nextbox/internal/config"
@@ -81,4 +82,22 @@ func NodeLookupFailed(line string) string {
 	}
 	out, _ := marshal(map[string]any{"groupId": f.Group, "host": f.Host, "nodes": nodes, "warn": f.Warn})
 	return out
+}
+
+// dnsDownTold is when RemoteDNSDown last gave its text (unix seconds).
+var dnsDownTold atomic.Int64
+
+// RemoteDNSDown takes a line of the core's log: when it says that the remote
+// DNS did not answer through the node in use (config.RemoteDNSDown), the
+// text to show the user, at most once in ten minutes; "" otherwise. The
+// connections go on by their names meanwhile.
+func RemoteDNSDown(line string) string {
+	if !config.RemoteDNSDown(line) {
+		return ""
+	}
+	now := time.Now().Unix()
+	if last := dnsDownTold.Load(); now-last <= 600 || !dnsDownTold.CompareAndSwap(last, now) {
+		return ""
+	}
+	return config.RemoteDNSDownText()
 }
