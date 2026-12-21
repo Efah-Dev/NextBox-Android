@@ -25,8 +25,10 @@ type SpeedHandler interface {
 	OnStart(id int64)
 	// OnTick reports the speed so far (bytes per second) a few times a second.
 	OnTick(id int64, speed int64)
-	// OnResult reports the speed (bytes per second), or 0 with a message.
-	OnResult(id int64, speed int64, message string)
+	// OnResult reports the speed (bytes per second), or 0 with a message and
+	// the reason in a word (speedtest.Reason*, "http:403"): the node lists
+	// show that word where the speed would be, also while the test goes on.
+	OnResult(id int64, speed int64, message string, reason string)
 }
 
 // TestProxy starts a temporary core that exposes the given nodes on
@@ -140,7 +142,7 @@ func speedBatch(ctx context.Context, s *store.Store, nodes []store.Profile, prox
 // (speedtest.Reason*), which the node lists show in the speed's place.
 func recordSpeed(s *store.Store, h SpeedHandler, id, speed int64, message, reason string) {
 	s.SetSpeed(id, speed, message, reason, time.Now().Unix())
-	h.OnResult(id, speed, message)
+	h.OnResult(id, speed, message, reason)
 }
 
 // PlaceWords is, as JSON, the words naming each country code (geo.PlaceWords):

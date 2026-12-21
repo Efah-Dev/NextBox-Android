@@ -637,7 +637,7 @@ object Repo {
     fun testSpeed(ids: List<Long>, onEach: ((Long, Long) -> Unit)? = null): kotlinx.coroutines.Job? {
         if (ids.isEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return null
         _speedRun.value = SpeedRun(total = ids.size, waiting = ids.toSet())
-        for (id in ids) updateNode(id) { it.copy(speed = 0, speedError = "", speedAt = 0) }
+        for (id in ids) updateNode(id) { it.copy(speed = 0, speedError = "", speedReason = "", speedAt = 0) }
         return scope.launch {
             runCatching {
                 Nbtest.speedTest(ids.joinToString(","), object : SpeedHandler {
@@ -647,11 +647,11 @@ object Repo {
                     override fun onTick(id: Long, speed: Long) {
                         _speedRun.update { it?.copy(live = speed) }
                     }
-                    override fun onResult(id: Long, speed: Long, message: String) {
+                    override fun onResult(id: Long, speed: Long, message: String, reason: String) {
                         onEach?.invoke(id, speed)
                         val now = System.currentTimeMillis() / 1000
                         _speedRun.update { it?.copy(done = it.done + 1, current = if (it.current == id) 0 else it.current, live = 0, waiting = it.waiting - id) }
-                        updateNode(id) { it.copy(speed = speed, speedError = message, speedAt = now) }
+                        updateNode(id) { it.copy(speed = speed, speedError = message, speedReason = reason, speedAt = now) }
                     }
                 })
             }
