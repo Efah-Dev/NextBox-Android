@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"nextbox/internal/clash"
+	"nextbox/internal/config"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -122,8 +123,14 @@ func SaveSettings(js string) error {
 		return err
 	}
 	set := s.Settings()
+	backupBefore := set.RemoteDNSBackup
 	if err := json.Unmarshal([]byte(js), &set); err != nil {
 		return err
+	}
+	if set.RemoteDNSBackup != backupBefore {
+		if err := config.CheckBackupDNS(set.RemoteDNSBackup); err != nil {
+			return err
+		}
 	}
 	set.TunEnabled = true // the phone always runs as a VPN (3.0)
 	if err := s.SaveSettings(set); err != nil {

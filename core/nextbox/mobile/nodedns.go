@@ -87,8 +87,8 @@ func NodeLookupFailed(line string) string {
 // dnsDownTold is when RemoteDNSDown last gave its text (unix seconds).
 var dnsDownTold atomic.Int64
 
-// RemoteDNSDown takes a line of the core's log: when it says that the remote
-// DNS did not answer through the node in use (config.RemoteDNSDown), the
+// RemoteDNSDown takes a line of the core's log: when it says that neither the
+// remote DNS nor its backup answered through the node in use (config.RemoteDNSDown), the
 // text to show the user, at most once in ten minutes; "" otherwise. The
 // connections go on by their names meanwhile.
 func RemoteDNSDown(line string) string {
@@ -101,3 +101,7 @@ func RemoteDNSDown(line string) string {
 	}
 	return config.RemoteDNSDownText()
 }
+
+// AutoBackupDNS is the backup of the remote DNS that NextBox picks when the
+// setting is empty (config.AutoBackupDNS), for the settings page to show.
+func AutoBackupDNS(remote string) string { return config.AutoBackupDNS(remote) }

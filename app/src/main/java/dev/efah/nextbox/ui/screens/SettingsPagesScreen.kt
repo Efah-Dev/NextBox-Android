@@ -434,6 +434,9 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
     SetGroup(T("DNS")) {
         SetNav(T("远程 DNS"), s.remoteDns, sub = T("通过代理查询")) { edit = "remoteDns" }
         SetLine()
+        // asked when the remote DNS gives no answer (a node whose server does not get to it)
+        SetNav(T("备用远程 DNS"), s.remoteDnsBackup.ifEmpty { T("自动") }, sub = T("远程 DNS 没有回答时改问它")) { edit = "remoteDnsBackup" }
+        SetLine()
         SetNav(T("直连 DNS"), directDnsLabel(s.directDns), sub = T("国内域名、直连流量；节点域名默认也用它")) { edit = "directDnsMode" }
         SetLine()
         DnsOverridesRow(s.dnsOverrides)
@@ -478,6 +481,7 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
         SetNav(T("占用"), T("内存、CPU"), sub = T("NextBox 自己用了多少")) { onOpen(SettingsPages.SELF) }
     }
     when (edit) {
+        "remoteDnsBackup" -> TextDialog(T("备用远程 DNS"), s.remoteDnsBackup, T("留空自动选择（现在是 %s）", runCatching { dev.efah.nextbox.nbcore.Nbcore.autoBackupDNS(s.remoteDns) }.getOrDefault("")), { edit = null }) { v -> edit = null; patch(true) { put("remoteDnsBackup", v.trim()) } }
         "remoteDns" -> TextDialog(T("远程 DNS"), s.remoteDns, T("例如 https://1.1.1.1/dns-query"), { edit = null }) { v -> edit = null; patch(true) { put("remoteDns", v) } }
         // encrypted (the default), the system's, or one typed in
         "directDnsMode" -> dev.efah.nextbox.ui.ChoiceSheet(

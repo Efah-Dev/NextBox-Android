@@ -321,6 +321,8 @@ data class Settings(
     /** Where the last step ("everything else") sends traffic in rule mode: "" = the selected node, "direct" or "policy:<id>" (Settings.FinalTarget). */
     val finalTarget: String = "",
     val remoteDns: String = "",
+    /** Asked when [remoteDns] gives no answer; empty = chosen by NextBox (nbcore AutoBackupDNS). */
+    val remoteDnsBackup: String = "",
     val directDns: String = "",
     val enableIpv6: Boolean = false,
     val testUrl: String = "https://www.gstatic.com/generate_204",
