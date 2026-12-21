@@ -2,6 +2,7 @@ package dev.efah.nextbox.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +29,8 @@ import dev.efah.nextbox.ui.theme.Nb
 @Composable
 fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifier, align: Alignment.Horizontal = Alignment.End) {
     val c = Nb.c
+    // a tap on the word of a failed download test says the whole reason
+    val toast = dev.efah.nextbox.ui.LocalToast.current
     // read here, not by the page: only this small part follows the live figures
     val run = Repo.speedRun.collectAsState().value
     val speedLive = run != null && run.current == p.id
@@ -55,11 +58,23 @@ fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifi
                 val (text, color) = when (kind) {
                     "live" -> "↓ " + fmtSpeed(run?.live ?: 0) to c.accent
                     "wait" -> T("等待中") to c.muted
-                    "bad" -> T("失败") to c.bad
+                    "bad" -> speedWhy(p.speedReason) to c.bad
                     else -> fmtSpeed(p.speed) to c.text.copy(alpha = 0.72f)
                 }
-                Text(text, color = color, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                Text(text, color = color, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false, modifier = if (kind == "bad") Modifier.clickable { toast.error(p.speedError.ifEmpty { text }) } else Modifier)
             }
         }
     }
+}
+
+/**
+ * Why a download test failed, in a word that fits where the speed would be (the row keeps
+ * its height): the reason the core gives (speedtest.Reason*, "http:403").
+ */
+fun speedWhy(reason: String): String = when {
+    reason == "timeout" -> T("超时")
+    reason.startsWith("http:") -> T("被拒 %s", reason.removePrefix("http:"))
+    reason == "connect" -> T("连不上")
+    reason == "nodata" -> T("无数据")
+    else -> T("失败")
 }

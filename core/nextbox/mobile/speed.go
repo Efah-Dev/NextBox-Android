@@ -76,7 +76,7 @@ func SpeedTest(ids string, proxy TestProxy, h SpeedHandler) error {
 	var usable []store.Profile
 	for _, n := range store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids))) {
 		if err := chainError(s, n); err != nil {
-			recordSpeed(s, h, n.ID, 0, err.Error())
+			recordSpeed(s, h, n.ID, 0, err.Error(), speedtest.ReasonConnect)
 			continue
 		}
 		usable = append(usable, n)
@@ -97,7 +97,7 @@ func speedBatches(ctx context.Context, s *store.Store, nodes []store.Profile, pr
 	}
 	if len(nodes) == 1 {
 		h.OnStart(nodes[0].ID)
-		recordSpeed(s, h, nodes[0].ID, 0, speedtest.FirstLine(err.Error()))
+		recordSpeed(s, h, nodes[0].ID, 0, speedtest.FirstLine(err.Error()), speedtest.ReasonConnect)
 		return
 	}
 	mid := len(nodes) / 2
@@ -121,24 +121,25 @@ func speedBatch(ctx context.Context, s *store.Store, nodes []store.Profile, prox
 	defer proxy.Stop()
 	set := s.Settings()
 	limit, maxBytes, file := speedtest.Limits(set)
-	connect := time.Duration(set.TestTimeout) * time.Millisecond
 	for _, n := range nodes {
 		if ctx.Err() != nil {
 			return nil
 		}
 		h.OnStart(n.ID)
 		via := &url.URL{Scheme: "http", User: url.UserPassword("n"+strconv.FormatInt(n.ID, 10), secret), Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
-		r := speedtest.Download(ctx, via, file, limit, maxBytes, connect, func(r speedtest.Result) { h.OnTick(n.ID, r.Speed) })
+		r := speedtest.Run(ctx, via, file, speedtest.Fallback(set), limit, maxBytes, func(r speedtest.Result) { h.OnTick(n.ID, r.Speed) })
 		if ctx.Err() != nil {
 			return nil // stopped: the node half done is not reported
 		}
-		recordSpeed(s, h, n.ID, r.Speed, r.Error)
+		recordSpeed(s, h, n.ID, r.Speed, r.Error, r.Reason)
 	}
 	return nil
 }
 
-func recordSpeed(s *store.Store, h SpeedHandler, id, speed int64, message string) {
-	s.SetSpeed(id, speed, message, time.Now().Unix())
+// recordSpeed saves a result; reason is the word for a failure
+// (speedtest.Reason*), which the node lists show in the speed's place.
+func recordSpeed(s *store.Store, h SpeedHandler, id, speed int64, message, reason string) {
+	s.SetSpeed(id, speed, message, reason, time.Now().Unix())
 	h.OnResult(id, speed, message)
 }
 

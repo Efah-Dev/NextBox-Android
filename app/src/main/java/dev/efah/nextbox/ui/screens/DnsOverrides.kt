@@ -182,7 +182,13 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
     // problems show once 保存 was tapped, under the field they are about
     var tried by remember { mutableStateOf(false) }
     val domainError = if (tried && split(domains).isEmpty()) T("至少填一个域名") else ""
-    val serverError = if (tried && kind == 0 && server.isBlank()) T("填写 DNS 服务器地址") else ""
+    // an address the core cannot use is said here, when it is saved, not when connecting
+    val serverProblem = remember(server) { runCatching { dev.efah.nextbox.nbcore.Nbcore.checkDNSServer(server.trim()) }.getOrDefault("") }
+    val serverError = when {
+        !tried || kind != 0 -> ""
+        server.isBlank() -> T("填写 DNS 服务器地址")
+        else -> serverProblem
+    }
     val ipError = if (tried && kind == 1 && split(ips).isEmpty()) T("至少填一个 IP") else ""
 
     Text(if (initial == null) T("添加 DNS 复写") else T("编辑 DNS 复写"), style = NbType.big, color = Nb.c.text, modifier = Modifier.padding(bottom = 14.dp))
@@ -194,7 +200,10 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
             error = domainError, singleLine = false, minLines = 2,
         )
         if (kind == 0) {
-            NbLabeledField(T("DNS 服务器"), server, { server = it }, placeholder = "10.8.0.53", error = serverError, mono = true)
+            NbLabeledField(
+                T("DNS 服务器"), server, { server = it }, placeholder = "10.8.0.53", error = serverError, mono = true,
+                hint = T("填 rcode://success 表示这些域名不解析（等于拦截）"),
+            )
         } else {
             NbLabeledField("IP", ips, { ips = it }, placeholder = "192.168.1.20", hint = T("每行一个，也可以用逗号分开"), error = ipError, singleLine = false, mono = true)
         }
@@ -233,7 +242,7 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
     }
     SheetButtons(T("取消"), onCancel, T("保存")) {
         tried = true
-        val ok = split(domains).isNotEmpty() && if (kind == 0) server.isNotBlank() else split(ips).isNotEmpty()
+        val ok = split(domains).isNotEmpty() && if (kind == 0) server.isNotBlank() && serverProblem.isEmpty() else split(ips).isNotEmpty()
         if (!ok) return@SheetButtons
         val base = initial ?: DnsOverride()
         onSave(

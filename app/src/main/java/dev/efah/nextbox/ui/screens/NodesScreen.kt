@@ -1156,13 +1156,17 @@ private fun NodeRow(
 ) {
     val c = Nb.c
     val fade = tween<Color>(if (flash) 250 else 700)
-    // the node in use is told by its name (bold, in the theme colour); a tint is for what is
-    // ticked while picking several, and for the row the home page points at
+    // The node in use: its name bold in the theme colour, the row tinted with a line
+    // around it and a tick at its end (the name alone was hard to find in a long list).
+    // The same tint without the line is for what is ticked while picking several, and a
+    // stronger one for the row the home page points at.
+    val inUse = selected && picked == null && !lifted
     val bg by animateColorAsState(
         when {
             lifted -> c.card
             flash -> c.accentSoft.copy(alpha = 0.95f)
             picked == true -> c.accentSoft.copy(alpha = if (c.dark) 0.6f else 0.55f)
+            inUse -> c.accentSoft.copy(alpha = if (c.dark) 0.5f else 0.62f)
             else -> c.card
         },
         fade, label = "rowbg",
@@ -1174,7 +1178,7 @@ private fun NodeRow(
     )
     Column(
         Modifier.fillMaxWidth().clip(shape).background(bg)
-            .then(if (lifted || flash) Modifier.border(1.5.dp, c.accent.copy(alpha = if (flash) 1f else 0.6f), shape) else Modifier),
+            .then(if (lifted || flash || inUse) Modifier.border(1.5.dp, c.accent.copy(alpha = if (flash) 1f else 0.6f), shape) else Modifier),
     ) {
     if (!first && !lifted) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
     Row(
@@ -1229,8 +1233,9 @@ private fun NodeRow(
                 }
             }
         }
-        // the node in use shows by its colours (no mark taking room on the right)
         if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 64.dp))
+        // the tick of the node in use: small, after the figures, so they keep their place
+        if (inUse) Icon(NbIcons.Check, T("正在使用"), tint = c.accentInk, modifier = Modifier.padding(start = 6.dp).size(16.dp))
     }
     }
 }

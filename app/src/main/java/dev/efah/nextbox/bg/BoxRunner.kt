@@ -81,6 +81,7 @@ class BoxRunner(
                 Intent.ACTION_SCREEN_ON -> {
                     runCatching { Nbcore.stallPause(false) }
                     scope.launch { connectStatus() }
+                    checkNow("screen on")
                 }
                 // nobody looks at the speed with the screen off: stop the stream
                 // (the totals catch up when it reconnects). The stall monitor rests too:
@@ -199,6 +200,12 @@ class BoxRunner(
 
     private suspend fun onStarted() {
         applyNodeInfo()
+        // a DNS override whose address cannot be used was left out of the config: the
+        // connection is up without it, and this says so
+        runCatching {
+            val skipped = dev.efah.nextbox.data.NbJson.decodeFromString<List<String>>(Nbcore.skippedDNS())
+            if (skipped.isNotEmpty()) Box._notice.value = T("有 %d 条 DNS 复写没有生效：%s", skipped.size, skipped.first())
+        }
         StallWatch.start(service)
         runCatching {
             Nbcore.stallPause(!service.getSystemService(PowerManager::class.java).isInteractive)
@@ -405,6 +412,49 @@ class BoxRunner(
     }
 
     private var watchFailures = 0
+    private var wakeJob: Job? = null
+    private var lastWakeCheck = 0L
+    private var lastGroupWake = 0L
+
+    /**
+     * The screen came on, or the app was opened: the node may have stopped
+     * working while nobody looked (nothing is tested with the screen off).
+     * It is tested now instead of at the next five-minute look; a miss is
+     * tested once more three seconds later, since the network may only just
+     * be back, and a second miss picks another node. The automatic policy
+     * groups test their members at the same moment, at most every five minutes.
+     */
+    fun checkNow(why: String) {
+        if (Box.status.value != Status.Started) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastGroupWake > 5 * 60_000) {
+            lastGroupWake = now
+            runCatching { Nbcore.networkChanged() }
+        }
+        if (!Prefs.autoSelect.value || !Prefs.autoSelectWatch.value) return
+        if (now - lastWakeCheck < 30_000) return // unlocking several times is one check
+        lastWakeCheck = now
+        wakeJob?.cancel()
+        wakeJob = scope.launch {
+            delay(1_500) // the radio wakes with the screen
+            if (Box.status.value != Status.Started) return@launch
+            if (AutoSelect.selectedWorks()) {
+                watchFailures = 0
+                return@launch
+            }
+            delay(3_000)
+            if (Box.status.value != Status.Started || AutoSelect.selectedWorks()) return@launch
+            Log.i(TAG, "the node does not answer ($why): picking another")
+            when (val r = AutoSelect.check()) {
+                AutoSelect.Outcome.Kept -> {}
+                is AutoSelect.Outcome.Switched -> {
+                    watchFailures = 0
+                    Box._notice.value = switchedNotice(r)
+                }
+                is AutoSelect.Outcome.NoNode -> Box._notice.value = r.message
+            }
+        }
+    }
 
     /**
      * "Also switch while connected": every five minutes with the screen on,

@@ -1245,5 +1245,11 @@
   "连接着却不通时，记下情况并判断原因": "Up but passing nothing: records it and tells the cause",
   "关掉后只记录，首页不出现卡片": "Off: recorded only, no card on the home page",
   "只存在这台手机上，保留最近 20 条、最多 7 天，卸载应用时一起删除。": "Records stay on this phone: the last 20, for 7 days at most. Uninstalling the app removes them.",
-  "清空记录": "Clear the records"
+  "清空记录": "Clear the records",
+  "正在使用": "In use",
+  "被拒 %s": "Refused %s",
+  "连不上": "No link",
+  "无数据": "No data",
+  "填 rcode://success 表示这些域名不解析（等于拦截）": "rcode://success means these domains do not resolve (they are blocked)",
+  "有 %d 条 DNS 复写没有生效：%s": "%d DNS override(s) not in effect: %s"
 }

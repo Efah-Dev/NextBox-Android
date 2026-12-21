@@ -58,10 +58,15 @@ func BuildConfig(ruleSetDir, options string) (string, error) {
 	}
 	in.RuleSetDir, in.SkipMissingRuleSets = ruleSetDir, true
 	in.Probe = newProbe() // the exit check's own way in, straight to the node (exit.go)
+	var skipped []string
+	in.SkippedDNS = &skipped
 	cfg, err := config.Build(in)
 	if err != nil {
 		return "", err
 	}
+	dnsSkipMu.Lock()
+	dnsSkipped = skipped
+	dnsSkipMu.Unlock()
 	watchLookups(s, in)
 	autoMu.Lock()
 	autoGroups = config.AutoTestGroups(in, cfg)
@@ -500,4 +505,33 @@ func CheckRuleSetURL(ruleSetDir, u, proxy string) error {
 		return err
 	}
 	return fetchURLRuleSet(&http.Client{Transport: transport, Timeout: 20 * time.Second}, u, filepath.Join(ruleSetDir, config.URLRuleSetTag(u)+".srs"))
+}
+
+var (
+	dnsSkipMu  sync.Mutex
+	dnsSkipped []string // the DNS overrides the last config left out ("domain: reason")
+)
+
+// SkippedDNS is, as a JSON array, the DNS overrides the last config left out
+// because their server address cannot be used ("domain: reason"): the
+// connection works without them, and the app says so.
+func SkippedDNS() string {
+	dnsSkipMu.Lock()
+	defer dnsSkipMu.Unlock()
+	if len(dnsSkipped) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(dnsSkipped)
+	return string(b)
+}
+
+// CheckDNSServer tells why addr cannot be the server of a DNS override ("" when it can).
+func CheckDNSServer(addr string) string {
+	if strings.TrimSpace(addr) == "" {
+		return ""
+	}
+	if err := config.CheckDNSServer(addr); err != nil {
+		return err.Error()
+	}
+	return ""
 }

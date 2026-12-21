@@ -183,6 +183,8 @@ func TestRoute(ruleSetDir, input, pkg string) (string, error) {
 		host = h
 	}
 	host = strings.Trim(host, "[]")
+	// a name in another script is tested in the form it has on the wire
+	host = config.ASCIIDomain(host)
 	if host == "" || !hostOnly.MatchString(host) {
 		return "", errors.New(i18n.T("请输入网址、域名或 IP 地址"))
 	}

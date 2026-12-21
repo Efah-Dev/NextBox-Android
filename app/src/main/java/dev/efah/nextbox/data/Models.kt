@@ -83,6 +83,8 @@ data class Profile(
     /** The last download speed test: bytes per second (0 = not tested, or failed with [speedError]) and when (unix seconds). */
     val speed: Long = 0,
     val speedError: String = "",
+    /** Why the download test failed, in a word of the core ("timeout", "http:403", "connect", "nodata"); see ui.speedWhy. */
+    val speedReason: String = "",
     val speedAt: Long = 0,
     /** Member node ids of a chain proxy, entry first. */
     val chain: List<Long> = emptyList(),
@@ -328,7 +330,7 @@ data class Settings(
     val testMode: String = "url",
     /** After a speed test of a whole group: "default" (the subscription's order), "latency" or "none"; "" until chosen (asked once). */
     val sortAfterTest: String = "",
-    /** The download speed test: the file ("" = Cloudflare's), and at most how many seconds and MB per node (0 = 10 s, 50 MB). Shared with Windows. */
+    /** The download speed test: the file ("" = Cloudflare's), and at most how many seconds and MB per node (0 = 10 s, 100 MB). Shared with Windows. */
     val speedTestUrl: String = "",
     val speedTestSeconds: Int = 0,
     val speedTestMb: Int = 0,

@@ -143,6 +143,8 @@ class MainActivity : ComponentActivity() {
     // process, kept by the VPN, may have started days ago)
     override fun onStart() {
         super.onStart()
+        // opening the app is a moment to see whether the node still works (BoxRunner.checkNow)
+        dev.efah.nextbox.bg.Box.runner?.checkNow("app opened")
         dev.efah.nextbox.data.Repo.scope.launch { dev.efah.nextbox.data.Updater.autoCheck() }
     }
 

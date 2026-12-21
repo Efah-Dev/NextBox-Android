@@ -225,7 +225,7 @@ private fun ColumnScope.TestPage() {
     SetGroup(T("下载测速")) {
         SetNav(T("每个节点最多"), T("%d 秒", s.speedTestSeconds.takeIf { it > 0 } ?: 10), sub = T("到时间就换下一个节点")) { edit = "speedSecs" }
         SetLine()
-        SetNav(T("每个节点最多下载"), "${s.speedTestMb.takeIf { it > 0 } ?: 50} MB", sub = T("下够就换下一个节点，也是每个节点最多消耗的流量")) { edit = "speedMb" }
+        SetNav(T("每个节点最多下载"), "${s.speedTestMb.takeIf { it > 0 } ?: 100} MB", sub = T("下够就换下一个节点，也是每个节点最多消耗的流量")) { edit = "speedMb" }
         SetLine()
         SetNav(T("测试文件"), s.speedTestUrl.ifEmpty { T("默认") }, sub = T("留空使用 Cloudflare 的测速文件")) { edit = "speedUrl" }
     }
@@ -246,7 +246,7 @@ private fun ColumnScope.TestPage() {
             val n = v.toIntOrNull()
             if (n == null || n !in 1..60) toast.error(T("请输入 1 到 60")) else patch(false) { put("speedTestSeconds", n) }
         }
-        "speedMb" -> TextDialog(T("每个节点最多下载（MB）"), (s.speedTestMb.takeIf { it > 0 } ?: 50).toString(), "1 - 1024", { edit = null }, number = true) { v ->
+        "speedMb" -> TextDialog(T("每个节点最多下载（MB）"), (s.speedTestMb.takeIf { it > 0 } ?: 100).toString(), "1 - 1024", { edit = null }, number = true) { v ->
             edit = null
             val n = v.toIntOrNull()
             if (n == null || n !in 1..1024) toast.error(T("请输入 1 到 1024")) else patch(false) { put("speedTestMb", n) }
