@@ -38,7 +38,6 @@ object NbIcons {
     )
     /** services reachable through a node (the unlock check): a screen with a play mark */
     val Tv = stroke("tv", "M4.5 5h15A1.5 1.5 0 0 1 21 6.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 15.5v-9A1.5 1.5 0 0 1 4.5 5z", "M10 8.5v5l4-2.5z", "M8 20h8")
-    val Chart = stroke("chart", "M5 20v-8", "M10 20V5", "M15 20v-6", "M20 20V9", width = 2.2f)
     val Activity = stroke("activity", "M3 12h4l3-7 4 14 3-7h4")
     val Settings = stroke(
         "settings",
@@ -70,19 +69,11 @@ object NbIcons {
     val Rss = stroke("rss", "M5 12a7 7 0 0 1 7 7", "M5 5a14 14 0 0 1 14 14", "M5.5 18.5h.01", width = 2f)
     val Folder = stroke("folder", "M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z")
     val Close = stroke("close", "M6 6l12 12M18 6 6 18", width = 2f)
-    val Shield = stroke("shield", "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z")
     val Power = stroke("power", "M12 3v8", "M7.5 6.5a7 7 0 1 0 9 0")
     val Swap = stroke("swap", "M4 8h13l-3.5-3.5", "M20 16H7l3.5 3.5")
     val Route = stroke("route", "M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", "M18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", "M8.5 18.5H13a3 3 0 0 0 3-3V11")
     val Apps = stroke("apps", "M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z")
     val Bell = stroke("bell", "M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0")
-    val Palette = stroke(
-        "palette",
-        "M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.6 0-1.2-1-1.4-1-2.4 0-.8.6-1.5 1.5-1.5H16a5 5 0 0 0 5-5C21 6.4 17 3 12 3z",
-        "M7.5 11h.01", "M10 7.5h.01", "M15 7.5h.01",
-        width = 1.8f,
-    )
-    val Sparkle = stroke("sparkle", "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z")
     val Archive = stroke("archive", "M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z", "M3 4h18v4H3z", "M10 12h4")
     val Info = stroke("info", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 11v5", "M12 8h.01")
     val Help = stroke("help", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.6v.5", "M12 16.9h.01", width = 1.7f)
@@ -94,13 +85,6 @@ object NbIcons {
     val Copy = stroke("copy", "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z", "M16 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3")
     val Layers = stroke("layers", "M12 4l8 4-8 4-8-4z", "M4 12l8 4 8-4", "M4 16l8 4 8-4")
     val Link = stroke("link", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")
-    val EyeOff = stroke(
-        "eye-off",
-        "M10.6 10.6a2 2 0 0 0 2.8 2.8",
-        "M16.7 16.7A8.7 8.7 0 0 1 12 18c-3.6 0-6.6-2-9-6c1.3-2.1 2.7-3.7 4.3-4.7",
-        "M10.2 6.2A9 9 0 0 1 12 6c3.6 0 6.6 2 9 6c-0.7 1.1-1.4 2.1-2.1 2.9",
-        "M3 3l18 18",
-    )
     val Phone = stroke("phone", "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M11 18h2")
     val Grip = fill(
         "grip",

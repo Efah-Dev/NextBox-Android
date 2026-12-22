@@ -10,8 +10,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -68,6 +66,9 @@ import dev.efah.nextbox.libbox.OutboundGroupIterator
 import dev.efah.nextbox.libbox.StatusMessage
 import dev.efah.nextbox.libbox.StringIterator
 import dev.efah.nextbox.ui.EmptyHint
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.nbItem
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.fmtSpeed
 import dev.efah.nextbox.ui.GlassScreen
 import dev.efah.nextbox.ui.LocalToast
@@ -232,25 +233,32 @@ fun ActivityScreen(onShowPath: (host: String, pkg: String) -> Unit) {
     // menu). 占用 (the app's own memory and CPU) is a page of 设置 → 高级 now.
     GlassScreen(gradient = true, header = {
         TopBar(T("活动")) {
-            if (tab == 2 && logs.isNotEmpty()) {
+            dev.efah.nextbox.ui.NbPop(tab == 2 && logs.isNotEmpty()) { Row {
                 NbTextButton(T("复制全部"), {
                     dev.efah.nextbox.App.clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NextBox", logs.joinToString("\n") { it.plain() }))
                     toast.ok(T("已复制 %d 条日志", logs.size))
                 })
                 // only what this page shows; the log file keeps everything
                 NbTextButton(T("清空"), { logs.clear() }, color = c.muted)
-            }
+            } }
         }
         Segmented(
             listOf(T("连接"), T("应用"), T("日志"), T("用量")), tab, onSelect = { tab = it },
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), height = 38.dp,
         )
     }) { pad ->
-        AnimatedContent(tab, modifier = Modifier.fillMaxSize(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "act") { t ->
+        // which view shows: the connections and the log give way to a note while not connected,
+        // and that change fades like a change of view
+        val view = when {
+            tab == 1 || tab == 3 -> tab
+            status != Status.Started -> -1
+            else -> tab
+        }
+        AnimatedContent(view, modifier = Modifier.fillMaxSize(), transitionSpec = { Motion.fadeIn() togetherWith Motion.fadeOut() }, label = "act") { t ->
             when {
                 t == 1 -> AppList(pad) { pkg -> only = pkg; tab = 0 }
                 t == 3 -> UsageScreen(pad)
-                status != Status.Started -> EmptyHint(modifier = Modifier.padding(pad), title = T("未连接"), sub = T("连接后可以在这里查看实时连接和日志"))
+                t == -1 -> EmptyHint(modifier = Modifier.padding(pad), title = T("未连接"), sub = T("连接后可以在这里查看实时连接和日志"))
                 t == 0 -> ConnectionList(
                     conns.values.filter { only == null || it.pkg == only }.sortedByDescending { it.createdAt }, pad, onShowPath,
                     only = only, onClearOnly = { only = null },
@@ -281,20 +289,21 @@ private fun ConnectionList(
         modifier = Modifier.fillMaxSize(),
     ) {
         if (only != null) item(key = "only") {
-            Box(Modifier.padding(bottom = 10.dp)) { dev.efah.nextbox.ui.Chip(T("只看 %s", rememberAppLabel(only)) + "  ✕", true, onClick = onClearOnly) }
+            Box(nbItem().padding(bottom = 10.dp)) { dev.efah.nextbox.ui.Chip(T("只看 %s", rememberAppLabel(only)) + "  ✕", true, onClick = onClearOnly) }
         }
         item(key = "filters") {
-            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(nbItem().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf(T("全部"), T("代理"), T("直连"), T("拦截")).forEachIndexed { i, name ->
                     val n = if (i == 0) all.size else all.count { kindOf(it) == i }
                     val on = kind == i
                     Row(
-                        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) c.accent else c.card)
+                        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(selColor(on, c.accent, c.card))
                             .clickable { kind = i }.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(name, fontSize = 13.sp, color = if (on) Color.White else c.muted, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
-                        Text("  $n", fontSize = 12.sp, color = if (on) Color.White else c.muted)
+                        val ink = selColor(on, Color.White, c.muted)
+                        Text(name, fontSize = 13.sp, color = ink, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                        Text("  $n", fontSize = 12.sp, color = ink)
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -309,18 +318,18 @@ private fun ConnectionList(
                         onDismissRequest = { ask = false },
                         title = { Text(T("全部断开")) },
                         text = { Text(T("断开现在的 %d 个连接吗？应用会自己重新连接。", all.size)) },
-                        confirmButton = { dev.efah.nextbox.ui.NbButton(T("全部断开"), { ask = false; onCloseAll() }) },
-                        dismissButton = { NbTextButton(T("取消"), { ask = false }) },
+                        confirmButton = { dev.efah.nextbox.ui.NbButton(T("全部断开"), { close { ask = false; onCloseAll() } }) },
+                        dismissButton = { NbTextButton(T("取消"), { dismiss() }) },
                     )
                 }
             }
         }
         if (list.isEmpty()) {
-            item(key = "none") { EmptyHint(T("暂无连接"), T("有应用联网时会显示在这里")) }
+            item(key = "none") { EmptyHint(T("暂无连接"), T("有应用联网时会显示在这里"), nbItem()) }
         }
         // one card: the first row has the card's upper corners, the last its lower ones
         items(list.size, key = { list[it].id }) { i ->
-            ConnRow(list[i], Modifier.animateItem(), first = i == 0, last = i == list.lastIndex, onShowPath, onClose)
+            ConnRow(list[i], nbItem(), first = i == 0, last = i == list.lastIndex, onShowPath, onClose)
         }
     }
 }
@@ -429,12 +438,12 @@ private fun AppList(pad: PaddingValues, onPick: (String) -> Unit) {
             }
         } else if (list.isEmpty()) {
             item(key = "empty") {
-                EmptyHint(T("还没有流量"), if (day == 0) T("连接后，各应用用掉的流量会显示在这里") else T("今天还没有应用经过 NextBox 联网"))
+                EmptyHint(T("还没有流量"), if (day == 0) T("连接后，各应用用掉的流量会显示在这里") else T("今天还没有应用经过 NextBox 联网"), nbItem())
             }
         }
         items(list, key = { it.pkg }) { u ->
             val label = rememberAppLabel(u.pkg)
-            NbCard(padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), radius = 16.dp, modifier = Modifier.animateItem()) {
+            NbCard(padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), radius = 16.dp, modifier = nbItem()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.combinedClickable(enabled = u.pkg.isNotEmpty(), onClick = { onPick(u.pkg) }),
@@ -449,9 +458,8 @@ private fun AppList(pad: PaddingValues, onPick: (String) -> Unit) {
                             "↓ " + dev.efah.nextbox.ui.fmtBytes(u.down) + "   ↑ " + dev.efah.nextbox.ui.fmtBytes(u.up) + " · " + T("%d 个连接", u.conns),
                             fontSize = 12.sp, color = c.muted, maxLines = 1,
                         )
-                        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.line)) {
-                            Box(Modifier.fillMaxWidth(u.total.toFloat() / most).height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.accent))
-                        }
+                        // the app's share of the most used one: it follows the figures (UsageBar)
+                        dev.efah.nextbox.ui.UsageBar(u.total.toFloat() / most, Modifier.padding(top = 6.dp), height = 4.dp)
                     }
                 }
             }
@@ -518,11 +526,14 @@ private fun LogList(logs: List<LogLine>, pad: PaddingValues) {
                 }
             }
         }
-        if (!atBottom && !follow) {
+        androidx.compose.animation.AnimatedVisibility(
+            !atBottom && !follow, Modifier.align(Alignment.BottomCenter).padding(bottom = pad.calculateBottomPadding() + 12.dp),
+            enter = Motion.riseIn(), exit = Motion.sinkOut(),
+        ) {
             Text(
                 if (unseen > 0) "↓ " + T("%d 条新日志", unseen) else "↓ " + T("回到最新"),
                 color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = pad.calculateBottomPadding() + 12.dp)
+                modifier = Modifier
                     .clip(RoundedCornerShape(18.dp)).background(c.accentSoft)
                     .combinedClickable(onClick = {
                         scope.launch {

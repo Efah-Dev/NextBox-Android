@@ -50,7 +50,10 @@ fun SetGroup(title: String? = null, foot: String? = null, content: @Composable C
             }
         }
         NbCard(padding = PaddingValues(0.dp), content = content)
-        if (!foot.isNullOrEmpty()) Text(foot, style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
+        // an explanation that changes with a choice above it (TCP / URL) fades into the new one
+        if (!foot.isNullOrEmpty()) dev.efah.nextbox.ui.NbSwap(foot) { f ->
+            Text(f, style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
+        }
     }
 }
 
@@ -67,7 +70,7 @@ private fun androidx.compose.foundation.layout.RowScope.SetLabel(label: String, 
     if (icon != null) Icon(icon, null, tint = c.muted, modifier = Modifier.padding(end = 12.dp).size(20.dp))
     Column(Modifier.weight(1f).padding(end = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = NbType.body, color = if (enabled) c.text else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(label, style = NbType.body, color = dev.efah.nextbox.ui.selColor(enabled, c.text, c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (info != null) InfoIcon(label, info)
         }
         if (!sub.isNullOrEmpty()) Text(sub, style = NbType.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = c.muted)

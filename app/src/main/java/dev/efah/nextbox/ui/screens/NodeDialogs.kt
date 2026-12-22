@@ -80,11 +80,13 @@ fun SortAfterTestDialog(count: Int, onDismiss: () -> Unit, onStart: (sortBy: Str
         },
         confirmButton = {
             NbButton(T("开始测速"), onClick = {
-                scope.launch { Repo.updateSettings(buildJsonObject { put("sortAfterTest", choice) }, reload = false) }
-                onStart(choice.takeIf { it != "none" })
+                close {
+                    scope.launch { Repo.updateSettings(buildJsonObject { put("sortAfterTest", choice) }, reload = false) }
+                    onStart(choice.takeIf { it != "none" })
+                }
             })
         },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 
@@ -121,7 +123,9 @@ fun ClashImportDialog(groupId: Long, info: ClashInfo, onDismiss: () -> Unit) {
     var sd by remember { mutableStateOf(cur?.subDns ?: subResolver.isNotEmpty()) }
     var sr by remember { mutableStateOf(cur?.subRemote ?: false) }
     val isClash = groups.isNotEmpty() || p.ruleTotal > 0 || p.dns > 0
-    fun apply(opt: ClashImport) {
+    val dialog = dev.efah.nextbox.ui.rememberCloser()
+    // the dialog pops out, then the choice is applied
+    fun apply(opt: ClashImport) = dialog.close {
         onDismiss()
         scope.launch {
             Repo.applyClash(groupId, opt)
@@ -130,7 +134,7 @@ fun ClashImportDialog(groupId: Long, info: ClashInfo, onDismiss: () -> Unit) {
         }
     }
     NbAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismiss, closer = dialog,
         title = { Text(if (isClash) T("订阅附带的分组和规则") else T("这个订阅带有专属 DNS 服务器")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

@@ -25,9 +25,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,24 +61,62 @@ import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
 import dev.efah.nextbox.ui.KeyboardResizesWindow
+import dev.efah.nextbox.ui.EXIT_LIMIT
+import dev.efah.nextbox.ui.inert
+import dev.efah.nextbox.ui.NbCloser
+import dev.efah.nextbox.ui.rememberCloser
 import dev.efah.nextbox.ui.WindowBlurBehind
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** A bottom sheet with the app's surface and, with glass effects on, a blurred background. */
+/**
+ * A bottom sheet with the app's surface and, with glass effects on, a blurred background.
+ *
+ * Pulled down, or closed by back or a tap beside it, it slides away by itself. What closes it
+ * from inside (a button, a choice) goes through [closer], so that it slides away as well before
+ * the caller drops the state that shows it: `sheet.close { open = false; … }`, or
+ * `sheet.dismiss()` for [onDismiss] (see [NbCloser]).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NbSheet(onDismiss: () -> Unit, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun NbSheet(onDismiss: () -> Unit, scroll: Boolean = true, closer: NbCloser = rememberCloser(), content: @Composable ColumnScope.() -> Unit) {
     val c = Nb.c
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismiss)
+    // true from the tap that closes the sheet until it is gone
+    var leaving by remember { mutableStateOf(false) }
+    DisposableEffect(closer, state) {
+        val start: (() -> Unit) -> Unit = start@{ then ->
+            if (leaving) return@start
+            leaving = true
+            scope.launch {
+                // hide() ends early when a finger takes the sheet over; what the tap was for is done all the same
+                withTimeoutOrNull(EXIT_LIMIT) { runCatching { state.hide() } }
+                ensureActive()
+                then()
+                // The caller drops the sheet now, which ends this. Still here two frames later:
+                // it kept the sheet, which is shown again rather than left open and hidden.
+                repeat(2) { withFrameNanos { } }
+                leaving = false
+                state.show()
+            }
+        }
+        closer.bind(start) { dismiss() }
+        onDispose { closer.unbind(start) }
+    }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // while it leaves through the closer, that one ends it
+        onDismissRequest = { if (!leaving) dismiss() },
+        sheetState = state,
         containerColor = if (LocalGlass.current) c.card.copy(alpha = if (c.dark) 0.9f else 0.94f) else c.card,
         tonalElevation = 0.dp,
     ) {
-        WindowBlurBehind()
+        WindowBlurBehind(shown = state.targetValue != SheetValue.Hidden)
         KeyboardResizesWindow()
         Column(
-            Modifier.fillMaxWidth().imePadding()
+            Modifier.fillMaxWidth().inert(leaving).imePadding()
                 .let { if (scroll) it.verticalScroll(rememberScrollState()) else it }
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             content = content,
@@ -161,6 +203,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val installed by androidx.compose.runtime.produceState<List<AppItem>>(emptyList()) { value = InstalledApps.load(ctx) }
     var confirm by remember { mutableStateOf<Pair<List<Pair<String, List<String>>>, Map<String, String>>?>(null) }
+    val sheet = rememberCloser()
     LaunchedEffect(Unit) { Repo.loadPolicies() }
 
     fun lines(text: String) = text.split('\n', ',', '，', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }
@@ -192,11 +235,14 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
     fun apply(list: List<Pair<String, List<String>>>) {
         var next: List<Rule> = state.settings.rules
         list.forEach { (kind, values) -> next = RuleUi.place(next, kind, values, target) }
-        onDismiss()
-        scope.launch {
-            Repo.saveRules(next)
-                .onSuccess { toast.ok(T("已添加，走「%s」", RuleUi.targetLabel(target, policies))) }
-                .onFailure { toast.error(it.message ?: T("保存失败")) }
+        // the sheet slides away, then the rules are saved
+        sheet.close {
+            onDismiss()
+            scope.launch {
+                Repo.saveRules(next)
+                    .onSuccess { toast.ok(T("已添加，走「%s」", RuleUi.targetLabel(target, policies))) }
+                    .onFailure { toast.error(it.message ?: T("保存失败")) }
+            }
         }
     }
 
@@ -215,7 +261,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
         if (clash.isEmpty()) apply(pending) else confirm = pending to clash
     }
 
-    NbSheet(onDismiss) {
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("添加规则"), style = NbType.big, color = c.text, modifier = Modifier.padding(bottom = 12.dp))
         Segmented(listOf(T("网站"), T("应用"), T("IP")), tab, { tab = it }, height = 38.dp)
         Spacer(Modifier.height(14.dp))
@@ -277,7 +323,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
         TargetChips(target, policies) { target = it }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NbButton(T("取消"), onDismiss, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
+            NbButton(T("取消"), { sheet.dismiss() }, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
             NbButton(if (total > 0) T("添加 %d 项", total) else T("添加"), ::submit, Modifier.weight(2f).height(48.dp))
         }
     }
@@ -295,8 +341,8 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
                     } + if (clash.size > 6) "\n…" else "",
                 )
             },
-            confirmButton = { NbButton(T("移过来"), { confirm = null; apply(list) }) },
-            dismissButton = { NbButton(T("取消"), { confirm = null }, kind = BtnKind.Secondary) },
+            confirmButton = { NbButton(T("移过来"), { close { confirm = null; apply(list) } }) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }
@@ -316,9 +362,10 @@ fun ConnectionRuleSheet(host: String, pkg: String, appLabel: String, proxied: Bo
     val main = mainDomain(host)
     var byMain by remember { mutableStateOf(!isIp && main != host) }
     var pickPolicy by remember { mutableStateOf<String?>(null) } // "site" or "app"
+    val sheet = rememberCloser()
     LaunchedEffect(Unit) { Repo.loadPolicies() }
 
-    fun add(kind: String, value: String, target: String, what: String) {
+    fun add(kind: String, value: String, target: String, what: String) = sheet.close {
         onDismiss()
         scope.launch {
             Repo.saveRules(RuleUi.place(state.settings.rules, kind, listOf(value), target))
@@ -329,7 +376,7 @@ fun ConnectionRuleSheet(host: String, pkg: String, appLabel: String, proxied: Bo
     val siteKind = if (isIp) "cidr" else if (byMain) "suffix" else "domain"
     val siteValue = if (byMain) main else host
 
-    NbSheet(onDismiss) {
+    NbSheet(onDismiss, closer = sheet) {
         Text(host, style = NbType.big.copy(fontSize = 18.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
             (if (pkg.isNotEmpty()) T("来自 %s", appLabel) + " · " else "") + if (proxied) T("现在走代理") else T("现在直连"),
@@ -364,8 +411,8 @@ fun ConnectionRuleSheet(host: String, pkg: String, appLabel: String, proxied: Bo
         }
         Spacer(Modifier.height(10.dp))
         ActionCard {
-            Action(T("查看它走哪条路"), c.accentInk) { onDismiss(); onShowPath() }
-            Action(T("断开这个连接"), c.muted, divider = true) { onDismiss(); onDisconnect() }
+            Action(T("查看它走哪条路"), c.accentInk) { sheet.close { onDismiss(); onShowPath() } }
+            Action(T("断开这个连接"), c.muted, divider = true) { sheet.close { onDismiss(); onDisconnect() } }
         }
     }
 
@@ -379,14 +426,17 @@ fun ConnectionRuleSheet(host: String, pkg: String, appLabel: String, proxied: Bo
                         Text(
                             p.name, style = NbType.body, color = c.text,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                                pickPolicy = null
-                                if (what == "app") add("package", pkg, "policy:${p.id}", appLabel) else add(siteKind, siteValue, "policy:${p.id}", siteValue)
+                                // the dialog goes, then the sheet, then the rule is saved
+                                close {
+                                    pickPolicy = null
+                                    if (what == "app") add("package", pkg, "policy:${p.id}", appLabel) else add(siteKind, siteValue, "policy:${p.id}", siteValue)
+                                }
                             }.padding(horizontal = 8.dp, vertical = 14.dp),
                         )
                     }
                 }
             },
-            confirmButton = { NbButton(T("取消"), { pickPolicy = null }) },
+            confirmButton = { NbButton(T("取消"), { dismiss() }) },
         )
     }
 }

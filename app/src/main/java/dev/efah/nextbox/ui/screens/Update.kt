@@ -27,6 +27,8 @@ import dev.efah.nextbox.ui.BtnKind
 import dev.efah.nextbox.ui.LocalToast
 import dev.efah.nextbox.ui.NbAlertDialog
 import dev.efah.nextbox.ui.NbButton
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.rememberLast
 import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.fmtBytes
 import dev.efah.nextbox.ui.theme.Nb
@@ -58,79 +60,110 @@ fun UpdateDialogs() {
 
     val f = fetch
     val r = offer
-    when {
-        f?.file != null -> NbAlertDialog(
-            onDismissRequest = { Updater.closeFetch() },
-            title = { Text(T("下载完成")) },
-            text = { Text(T("%s 已保存到 Download/NextBox，安装后会自动替换当前版本，节点和设置都会保留。", f.release.version)) },
-            confirmButton = {
-                NbButton(T("安装"), {
-                    if (!Updater.install(ctx, f.file)) toast.error(T("无法打开安装程序"))
-                    Updater.closeFetch()
+    // One dialog through the steps (each step had a dialog of its own: its window was rebuilt
+    // between two steps, and blinked). What it says fades from one step to the next.
+    val step = when {
+        f?.file != null -> "done"
+        f?.error != null -> "error"
+        f != null -> "fetch"
+        r != null -> "offer"
+        updated != null -> "updated"
+        else -> null
+    }
+    // what a step still shows while it fades out, or while the dialog closes
+    val fLast = rememberLast(f)
+    val rLast = rememberLast(r)
+    val updatedLast = rememberLast(updated)
+    if (step == null) return
+    NbAlertDialog(
+        onDismissRequest = {
+            when (step) {
+                "done", "error" -> Updater.closeFetch()
+                "offer" -> Updater.close(later = false)
+                "updated" -> updated = null
+            }
+        },
+        // a download is left by its button only
+        locked = step == "fetch",
+        title = {
+            NbSwap(step) { st ->
+                Text(
+                    when (st) {
+                        "done" -> T("下载完成")
+                        "error" -> T("下载失败")
+                        "fetch" -> T("正在下载 %s", fLast?.release?.version.orEmpty())
+                        "offer" -> T("发现新版本 %s", rLast?.version.orEmpty())
+                        else -> T("已更新到 %s", updatedLast?.first.orEmpty())
+                    },
+                )
+            }
+        },
+        text = {
+            NbSwap(step) { st ->
+                when (st) {
+                    "done" -> Text(T("%s 已保存到 Download/NextBox，安装后会自动替换当前版本，节点和设置都会保留。", fLast?.release?.version.orEmpty()))
+                    "error" -> Text(fLast?.error.orEmpty() + if (Box.status.value != Status.Started) "\n\n" + T("当前未连接代理，可以连接后再试。") else "", color = c.muted)
+                    "fetch" -> Column {
+                        val done = fLast?.done ?: 0L
+                        val total = fLast?.total ?: 0L
+                        if (total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
+                                color = c.accent, trackColor = c.line,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            )
+                            Text(fmtBytes(done) + " / " + fmtBytes(total), style = NbType.small, color = c.muted)
+                        } else {
+                            LinearProgressIndicator(color = c.accent, trackColor = c.line, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                            Text(if (done > 0) fmtBytes(done) else T("正在连接…"), style = NbType.small, color = c.muted)
+                        }
+                    }
+                    "offer" -> Column {
+                        Text(T("当前版本 %s", BuildConfig.VERSION_NAME), color = c.muted, modifier = Modifier.padding(bottom = 10.dp))
+                        Notes(rLast?.notes.orEmpty())
+                        if (Box.status.value != Status.Started) {
+                            Text(T("当前未连接代理，从 GitHub 下载可能较慢或失败。"), style = NbType.small, color = c.mid, modifier = Modifier.padding(top = 10.dp))
+                        }
+                    }
+                    else -> {
+                        val notes = updatedLast?.second.orEmpty()
+                        if (notes.isNotEmpty()) Notes(notes) else Text(T("升级成功，节点和设置都已保留。"), color = c.muted)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (step) {
+                "done" -> NbButton(T("安装"), {
+                    close {
+                        fLast?.file?.let { file -> if (!Updater.install(ctx, file)) toast.error(T("无法打开安装程序")) }
+                        Updater.closeFetch()
+                    }
                 })
-            },
-            dismissButton = { NbButton(T("稍后"), { Updater.closeFetch() }, kind = BtnKind.Secondary) },
-        )
-        f?.error != null -> NbAlertDialog(
-            onDismissRequest = { Updater.closeFetch() },
-            title = { Text(T("下载失败")) },
-            text = { Text(f.error + if (Box.status.value != Status.Started) "\n\n" + T("当前未连接代理，可以连接后再试。") else "", color = c.muted) },
-            confirmButton = { NbButton(T("重试"), { Updater.download(ctx.applicationContext, f.release) }) },
-            dismissButton = { NbButton(T("关闭"), { Updater.closeFetch() }, kind = BtnKind.Secondary) },
-        )
-        f != null -> NbAlertDialog(
-            onDismissRequest = {},
-            title = { Text(T("正在下载 %s", f.release.version)) },
-            text = {
-                Column {
-                    if (f.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { (f.done.toFloat() / f.total).coerceIn(0f, 1f) },
-                            color = c.accent, trackColor = c.line,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        )
-                        Text(fmtBytes(f.done) + " / " + fmtBytes(f.total), style = NbType.small, color = c.muted)
-                    } else {
-                        LinearProgressIndicator(color = c.accent, trackColor = c.line, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                        Text(if (f.done > 0) fmtBytes(f.done) else T("正在连接…"), style = NbType.small, color = c.muted)
-                    }
-                }
-            },
-            confirmButton = { NbButton(T("取消下载"), { Updater.cancelDownload() }, kind = BtnKind.Secondary) },
-        )
-        r != null -> NbAlertDialog(
-            onDismissRequest = { Updater.close(later = false) },
-            title = { Text(T("发现新版本 %s", r.version)) },
-            text = {
-                Column {
-                    Text(T("当前版本 %s", BuildConfig.VERSION_NAME), color = c.muted, modifier = Modifier.padding(bottom = 10.dp))
-                    Notes(r.notes)
-                    if (Box.status.value != Status.Started) {
-                        Text(T("当前未连接代理，从 GitHub 下载可能较慢或失败。"), style = NbType.small, color = c.mid, modifier = Modifier.padding(top = 10.dp))
-                    }
-                }
-            },
-            confirmButton = {
-                NbButton(T("下载"), {
-                    if (Updater.hasApk(r)) {
-                        Updater.download(ctx.applicationContext, r)
+                // (the dialog stays: it goes on to the download)
+                "error" -> NbButton(T("重试"), { fLast?.release?.let { Updater.download(ctx.applicationContext, it) } })
+                "fetch" -> NbButton(T("取消下载"), { close { Updater.cancelDownload() } }, kind = BtnKind.Secondary)
+                "offer" -> NbButton(T("下载"), {
+                    val rel = rLast ?: return@NbButton
+                    if (Updater.hasApk(rel)) {
+                        Updater.download(ctx.applicationContext, rel)
                     } else {
                         // no APK for this device in the release: its page
-                        Updater.close(later = false)
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(r.page))) }
-                            .onFailure { toast.error(T("没有可以打开链接的应用")) }
+                        close {
+                            Updater.close(later = false)
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(rel.page))) }
+                                .onFailure { toast.error(T("没有可以打开链接的应用")) }
+                        }
                     }
                 })
-            },
-            dismissButton = { NbButton(T("以后再说"), { Updater.close(later = true) }, kind = BtnKind.Secondary) },
-        )
-        updated != null -> updated?.let { (version, notes) ->
-            NbAlertDialog(
-                onDismissRequest = { updated = null },
-                title = { Text(T("已更新到 %s", version)) },
-                text = { if (notes.isNotEmpty()) Notes(notes) else Text(T("升级成功，节点和设置都已保留。"), color = c.muted) },
-                confirmButton = { NbButton(T("好的"), { updated = null }) },
-            )
-        }
-    }
+                else -> NbButton(T("好的"), { dismiss() })
+            }
+        },
+        dismissButton = when (step) {
+            "done" -> ({ NbButton(T("稍后"), { dismiss() }, kind = BtnKind.Secondary) })
+            "error" -> ({ NbButton(T("关闭"), { dismiss() }, kind = BtnKind.Secondary) })
+            "offer" -> ({ NbButton(T("以后再说"), { close { Updater.close(later = true) } }, kind = BtnKind.Secondary) })
+            else -> null
+        },
+    )
 }

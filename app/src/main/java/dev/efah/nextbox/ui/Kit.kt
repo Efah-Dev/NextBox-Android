@@ -1,10 +1,7 @@
 package dev.efah.nextbox.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.systemBars
@@ -100,8 +97,9 @@ class Toaster(private val post: (ToastData) -> Unit) : (String) -> Unit {
     /** A note with one action (a tap on it runs [onAction]). */
     operator fun invoke(text: String, action: String, onAction: () -> Unit) = post(ToastData(text, ToastKind.Info, action, onAction))
     fun ok(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(text, ToastKind.Ok, action, onAction))
-    // errors often carry a message of the core: its wording follows the phone's (wording in I18n.kt)
-    fun error(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(wording(text), ToastKind.Error, action, onAction))
+    // errors often carry a message of the core: a fault it knows is said in plain words (explained),
+    // and its wording follows the phone's (wording, both in I18n.kt)
+    fun error(text: String, action: String? = null, onAction: (() -> Unit)? = null) = post(ToastData(wording(explained(text)), ToastKind.Error, action, onAction))
 }
 
 val LocalToast = staticCompositionLocalOf { Toaster {} }
@@ -117,22 +115,25 @@ class ToastState {
 @Composable
 fun ToastHost(state: ToastState, modifier: Modifier = Modifier) {
     val c = Nb.c
-    var shown by remember { mutableStateOf<ToastData?>(null) }
     val data = state.current
+    // what is drawn: the message, kept while it leaves (set here and not in an effect, so the
+    // first frame of a message never shows the one before it)
+    val last = remember { arrayOfNulls<ToastData>(1) }
+    if (data != null) last[0] = data
     LaunchedEffect(data) {
         if (data != null) {
-            shown = data
             delay(if (data.action != null) 4000 else 2600)
             if (state.current === data) state.dismiss()
         }
     }
     AnimatedVisibility(
         visible = data != null,
-        enter = fadeIn() + slideInVertically { it / 2 },
-        exit = fadeOut() + slideOutVertically { it / 2 },
+        enter = Motion.riseIn(), exit = Motion.sinkOut(),
         modifier = modifier,
     ) {
-        val d = shown ?: return@AnimatedVisibility
+        // a message that replaces another one fades over it
+        NbSwap(data ?: last[0], contentAlignment = Alignment.Center) { d ->
+        if (d == null) return@NbSwap
         val bg = if (c.dark) Color(0xF2323B4E) else Color(0xEB1D2A3B)
         Row(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(50))
@@ -160,6 +161,7 @@ fun ToastHost(state: ToastState, modifier: Modifier = Modifier) {
                         .clickable { state.dismiss(); d.onAction?.invoke() }.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
+        }
         }
     }
 }
@@ -191,14 +193,16 @@ fun NbButton(
     // the main button takes the theme's fill: both colours of a two-colour theme
     val brush = if (kind == BtnKind.Primary) c.fill else androidx.compose.ui.graphics.SolidColor(bg)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    // 1 enabled, 0 not: the button fades between the two
+    val live by androidx.compose.animation.core.animateFloatAsState(if (enabled) 1f else 0f, Motion.fast(), label = "btn")
     Row(
         modifier.pressScale(press).heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp))
-            .background(brush, alpha = if (enabled) 1f else 0.45f)
+            .background(brush, alpha = 0.45f + 0.55f * live)
             .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = if (enabled) fg else fg.copy(alpha = 0.5f)
+        val tint = fg.copy(alpha = fg.alpha * (0.5f + 0.5f * live))
         if (icon != null) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
@@ -223,26 +227,30 @@ fun NbTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
 fun NbSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true, scale: Float = 1f) {
     val c = Nb.c
     val fill = c.fill
+    // two colours: how far the gradient track is in (it fades with the thumb's slide)
+    val on = androidx.compose.animation.core.animateFloatAsState(if (checked) 1f else 0f, Motion.base(), label = "track")
     Switch(
         checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
         modifier = (if (scale == 1f) modifier else modifier.graphicsLayer { scaleX = scale; scaleY = scale })
-            // two colours: the track that is on is drawn here as a gradient (the switch's own track is see-through then)
+            // two colours: the track is drawn here, the plain one and over it the gradient of the
+            // one that is on (the switch's own track is see-through then)
             .drawBehind {
-                if (checked && c.duo) {
+                if (c.duo) {
                     val w = 52.dp.toPx()
                     val h = 32.dp.toPx()
-                    drawRoundRect(
-                        fill, topLeft = androidx.compose.ui.geometry.Offset((size.width - w) / 2, (size.height - h) / 2),
-                        size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2),
-                        alpha = if (enabled) 1f else 0.38f,
-                    )
+                    val at = androidx.compose.ui.geometry.Offset((size.width - w) / 2, (size.height - h) / 2)
+                    val track = androidx.compose.ui.geometry.Size(w, h)
+                    val round = androidx.compose.ui.geometry.CornerRadius(h / 2)
+                    val v = on.value
+                    if (enabled && v < 1f) drawRoundRect(c.card, topLeft = at, size = track, cornerRadius = round)
+                    if (v > 0f) drawRoundRect(fill, topLeft = at, size = track, cornerRadius = round, alpha = v * if (enabled) 1f else 0.38f)
                 }
             },
         colors = SwitchDefaults.colors(
             checkedTrackColor = if (c.duo) Color.Transparent else c.accentStrong,
             checkedBorderColor = Color.Transparent,
             checkedThumbColor = Color.White,
-            uncheckedTrackColor = c.card,
+            uncheckedTrackColor = if (c.duo) Color.Transparent else c.card,
             uncheckedBorderColor = c.muted,
             uncheckedThumbColor = c.muted,
         ),
@@ -259,28 +267,42 @@ fun NbSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: 
  * The keyboard never covers it: the dialog's window spans the screen and
  * the card is centred in the space above the keyboard (some systems do not
  * move a dialog's window up for the keyboard by themselves).
+ *
+ * It pops in, and out again when it is closed through its [NbCloser], which
+ * every slot has as its receiver: a button that closes the dialog calls
+ * `close { … }` with what it did before (dropping the state that shows the
+ * dialog, and its work), or `dismiss()` for [onDismissRequest]. Back and a
+ * tap beside the card do the latter by themselves. A button that drops the
+ * state directly still works; the dialog is then gone without its exit.
+ * [locked]: back and a tap beside the card do nothing (it is left by its
+ * buttons only).
  */
 @Composable
 fun NbAlertDialog(
     onDismissRequest: () -> Unit,
-    confirmButton: @Composable () -> Unit,
-    dismissButton: @Composable (() -> Unit)? = null,
-    title: @Composable (() -> Unit)? = null,
-    text: @Composable (() -> Unit)? = null,
+    confirmButton: @Composable NbCloser.() -> Unit,
+    dismissButton: @Composable (NbCloser.() -> Unit)? = null,
+    title: @Composable (NbCloser.() -> Unit)? = null,
+    text: @Composable (NbCloser.() -> Unit)? = null,
+    closer: NbCloser = rememberCloser(),
+    locked: Boolean = false,
 ) {
     val c = Nb.c
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
-    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        WindowBlurBehind()
+    val exit = rememberOverlayExit(closer, onDismissRequest)
+    Dialog(onDismissRequest = { if (!locked) closer.dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        WindowBlurBehind(shown = !exit.leaving)
         KeyboardResizesWindow()
         val outside = remember { MutableInteractionSource() }
         Box(
             Modifier.fillMaxSize()
+                .inert(exit.leaving)
                 // a tap beside the card closes the dialog, as before
-                .clickable(outside, indication = null, onClick = onDismissRequest)
+                .clickable(outside, indication = null) { if (!locked) closer.dismiss() }
                 .systemBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
+        AnimatedVisibility(exit.visible, enter = Motion.popIn(), exit = Motion.popOut(), label = "dialog") {
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = if (LocalGlass.current) c.card.copy(alpha = if (c.dark) 0.9f else 0.94f) else c.card,
@@ -291,19 +313,20 @@ fun NbAlertDialog(
         ) {
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)) {
                 if (title != null) {
-                    ProvideTextStyle(NbType.big.copy(color = c.text)) { title() }
+                    ProvideTextStyle(NbType.big.copy(color = c.text)) { closer.title() }
                     Spacer(Modifier.height(10.dp))
                 }
                 if (text != null) {
                     Box(Modifier.weight(1f, fill = false)) {
-                        ProvideTextStyle(NbType.body.copy(color = c.text)) { text() }
+                        ProvideTextStyle(NbType.body.copy(color = c.text)) { closer.text() }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (dismissButton != null) Box(Modifier.weight(1f), propagateMinConstraints = true) { dismissButton() }
-                    Box(Modifier.weight(1f), propagateMinConstraints = true) { confirmButton() }
+                    if (dismissButton != null) Box(Modifier.weight(1f), propagateMinConstraints = true) { closer.dismissButton() }
+                    Box(Modifier.weight(1f), propagateMinConstraints = true) { closer.confirmButton() }
                 }
             }
+        }
         }
         }
     }
@@ -374,7 +397,22 @@ fun Modifier.pressPosition(onDown: (androidx.compose.ui.geometry.Offset) -> Unit
  */
 @Composable
 fun NbContextMenu(expanded: Boolean, at: androidx.compose.ui.geometry.Offset, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    if (!expanded) return
+    // The popup stays until the menu has faded out: closing it (a tap on a row, beside it,
+    // back) is not a cut. A menu that is not open keeps this one flag and nothing else (every
+    // row of the node list has a menu).
+    var alive by remember { mutableStateOf(false) }
+    if (expanded && !alive) alive = true
+    if (!alive) return
+    // 0 hidden, 1 open
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            shown.animateTo(1f, Motion.base())
+        } else {
+            shown.animateTo(0f, Motion.fast())
+            alive = false
+        }
+    }
     val c = Nb.c
     val density = androidx.compose.ui.platform.LocalDensity.current
     val insets = androidx.compose.foundation.layout.WindowInsets.systemBars
@@ -408,20 +446,20 @@ fun NbContextMenu(expanded: Boolean, at: androidx.compose.ui.geometry.Offset, on
             }
         }
     }
-    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
     androidx.compose.ui.window.Popup(
         popupPositionProvider = provider,
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
+        onDismissRequest = { if (expanded) onDismiss() },
+        // leaving: it no longer takes the focus (back, taps beside it) nor answers taps
+        properties = androidx.compose.ui.window.PopupProperties(focusable = expanded, clippingEnabled = false),
     ) {
         Column(
             Modifier
+                .inert(!expanded)
                 .graphicsLayer {
                     val v = shown.value
                     alpha = v
-                    scaleX = 0.88f + 0.12f * v
-                    scaleY = 0.88f + 0.12f * v
+                    scaleX = 0.92f + 0.08f * v
+                    scaleY = 0.92f + 0.08f * v
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(origin[0], origin[1])
                 }
                 .shadow(4.dp, RoundedCornerShape(18.dp))
@@ -469,8 +507,8 @@ fun ChoiceCard(selected: Boolean, title: String, desc: String, onClick: () -> Un
     val c = Nb.c
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .border(1.dp, if (selected) c.accentStrong else c.line, RoundedCornerShape(14.dp))
-            .background(if (selected) c.accentSoft else Color.Transparent)
+            .border(1.dp, selColor(selected, c.accentStrong, c.line), RoundedCornerShape(14.dp))
+            .background(selColor(selected, c.accentSoft, c.accentSoft.copy(alpha = 0f)))
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         RadioTitle(selected, title, desc, extra)
@@ -479,16 +517,28 @@ fun ChoiceCard(selected: Boolean, title: String, desc: String, onClick: () -> Un
 
 class ChoiceOption<V>(val value: V, val title: String, val desc: String = "")
 
-/** Picks one of [options] in a bottom sheet; a tap chooses and closes it. */
+/**
+ * Picks one of [options] in a bottom sheet; a tap chooses and closes it: the
+ * sheet slides away first, then [onPick] runs (where the caller drops the
+ * state that shows the sheet).
+ */
 @Composable
 fun <V> ChoiceSheet(title: String, options: List<ChoiceOption<V>>, current: V, onDismiss: () -> Unit, sub: String? = null, onPick: (V) -> Unit) {
     val c = Nb.c
-    dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss) {
+    val sheet = rememberCloser()
+    // the tapped option is marked while the sheet leaves
+    var chosen by remember(current) { mutableStateOf(current) }
+    dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss, closer = sheet) {
         Text(title, style = NbType.big, color = c.text)
         if (sub != null) Text(sub, style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { o -> ChoiceCard(o.value == current, o.title, o.desc, onClick = { onPick(o.value) }) }
+            options.forEach { o ->
+                ChoiceCard(o.value == chosen, o.title, o.desc, onClick = {
+                    chosen = o.value
+                    sheet.close { onPick(o.value) }
+                })
+            }
         }
     }
 }
@@ -560,15 +610,17 @@ fun NbLabeledField(
 ) {
     val c = Nb.c
     Column(modifier.fillMaxWidth()) {
-        Text(label, style = NbType.small, color = if (error.isNotEmpty()) c.bad else c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        Text(label, style = NbType.small, color = selColor(error.isNotEmpty(), c.bad, c.muted), modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         NbField(
             value, onValueChange, Modifier.fillMaxWidth(), singleLine = singleLine, minLines = minLines, isError = error.isNotEmpty(),
             textStyle = if (mono) NbType.body.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else NbType.body,
             placeholder = if (placeholder.isEmpty()) null else ({ Text(placeholder) }),
         )
-        val below = error.ifEmpty { hint }
-        if (below.isNotEmpty()) {
-            Text(below, style = NbType.small, color = if (error.isNotEmpty()) c.bad else c.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        // the line below: the error takes the hint's place and gives it back
+        NbSwap(error.ifEmpty { hint } to error.isNotEmpty()) { (below, bad) ->
+            if (below.isNotEmpty()) {
+                Text(below, style = NbType.small, color = if (bad) c.bad else c.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            }
         }
     }
 }
@@ -591,13 +643,14 @@ fun InfoIcon(title: String, text: String, modifier: Modifier = Modifier) {
 @Composable
 fun InfoSheet(title: String, text: String, onDismiss: () -> Unit) {
     val c = Nb.c
-    dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss) {
+    val sheet = rememberCloser()
+    dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss, closer = sheet) {
         Text(title, style = NbType.big, color = c.text)
         Spacer(Modifier.height(10.dp))
         text.split("\n\n").forEach {
             Text(it, style = NbType.body.copy(lineHeight = 23.sp), color = c.text, modifier = Modifier.padding(bottom = 10.dp))
         }
-        NbButton(T("知道了"), onDismiss, Modifier.fillMaxWidth().padding(top = 6.dp), kind = BtnKind.Secondary)
+        NbButton(T("知道了"), { sheet.dismiss() }, Modifier.fillMaxWidth().padding(top = 6.dp), kind = BtnKind.Secondary)
     }
 }
 
@@ -635,7 +688,10 @@ fun TagInput(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (values.isNotEmpty()) {
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.animateContentSize(Motion.settle()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 values.forEach { v ->
                     Row(
                         Modifier.clip(RoundedCornerShape(9.dp)).background(c.line).padding(start = 10.dp, end = 2.dp),

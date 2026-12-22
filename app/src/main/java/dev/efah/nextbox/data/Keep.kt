@@ -17,9 +17,6 @@ import kotlinx.serialization.Serializable
  */
 object Keep {
     @Serializable
-    data class Local(val name: String = "", val time: Long = 0, val size: Long = 0)
-
-    @Serializable
     data class WebDAV(
         val url: String = "",
         val user: String = "",
@@ -57,10 +54,6 @@ object Keep {
     /** Checks the server, then keeps the settings. */
     suspend fun saveWebDAV(c: WebDAV): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching { Nbcore.saveWebDAV(NbJson.encodeToString(WebDAV.serializer(), c)) }
-    }
-
-    suspend fun testWebDAV(c: WebDAV): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { Nbcore.testWebDAV(NbJson.encodeToString(WebDAV.serializer(), c)) }
     }
 
     suspend fun webdavState(): WebDAVState = withContext(Dispatchers.IO) {

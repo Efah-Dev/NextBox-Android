@@ -193,7 +193,7 @@ fun AppPresetCard(selected: Set<String>, onChange: (Set<String>) -> Unit) {
                     }
                 }
             },
-            confirmButton = { NbButton(T("完成"), { showing = null }, kind = BtnKind.Primary) },
+            confirmButton = { NbButton(T("完成"), { dismiss() }, kind = BtnKind.Primary) },
         )
     }
 }
@@ -209,7 +209,7 @@ private fun PresetChip(name: String, count: Int, on: Boolean, onLongClick: () ->
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 11.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, fontSize = 12.5.sp, color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+        Text(name, fontSize = 12.5.sp, color = dev.efah.nextbox.ui.selColor(on, c.accentInk, c.text), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
         Text(" $count", fontSize = 11.sp, color = c.muted, fontFamily = FontFamily.Monospace)
     }
 }

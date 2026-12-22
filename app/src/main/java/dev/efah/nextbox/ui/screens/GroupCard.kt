@@ -1,11 +1,6 @@
 package dev.efah.nextbox.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -41,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,6 +50,12 @@ import dev.efah.nextbox.data.Group
 import dev.efah.nextbox.data.PolicyView
 import dev.efah.nextbox.data.Profile
 import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.NbPop
+import dev.efah.nextbox.ui.NbReveal
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.rememberLast
+import dev.efah.nextbox.ui.selColor
+import dev.efah.nextbox.ui.spinning
 import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.T
@@ -195,20 +195,23 @@ private fun CardPage(
                     }
                     val sub = when {
                         g == null -> T("%d 个分组代理", policies.size)
-                        busy -> T("节点正在更新，请等待……")
                         g.isSubscription -> T("%d 个节点", nodes.size) + " · " + fmtAgo(g.updatedAt)
                         else -> T("%d 个节点", nodes.size) + " · " + T("自建")
                     }
-                    Text(sub, style = NbType.small, color = if (busy) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // an update under way takes the line's place, and gives it back, with a fade
+                    NbSwap(busy) { updating ->
+                        Text(if (updating) T("节点正在更新，请等待……") else sub, style = NbType.small, color = if (updating) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 }
                 // the last update left nodes out: a mark that opens the reasons
-                val left = g?.skipped
-                if (left != null && left.count > 0 && !busy) {
-                    Text(
-                        T("%d 个未导入", left.count), style = NbType.small, color = SkippedInk, maxLines = 1,
+                val left = g?.skipped?.takeIf { it.count > 0 && !busy }
+                val leftShown = rememberLast(left)
+                NbPop(left != null) {
+                    if (leftShown != null) Text(
+                        T("%d 个未导入", leftShown.count), style = NbType.small, color = SkippedInk, maxLines = 1,
                         modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(50)).background(SkippedInk.copy(alpha = 0.16f))
-                            .clickable { dev.efah.nextbox.data.Repo.showSkipped(left) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                            .clickable { dev.efah.nextbox.data.Repo.showSkipped(leftShown) }.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
                 // latency and speed sorts show on their own tiles below, so the
@@ -219,11 +222,11 @@ private fun CardPage(
                     val other = g.sortBy.isNotEmpty() && g.sortBy != "latency" && g.sortBy != "speed"
                     Box(Modifier.padding(end = 8.dp)) {
                         Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(if (other) c.accent else c.accentSoft)
+                            Modifier.size(34.dp).clip(CircleShape).background(selColor(other, c.accent, c.accentSoft))
                                 .clickable(onClickLabel = T("排列方式")) { sortMenu = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(NbIcons.Sort, T("排列方式"), tint = if (other) Color.White else c.accentInk, modifier = Modifier.size(17.dp))
+                            Icon(NbIcons.Sort, T("排列方式"), tint = selColor(other, Color.White, c.accentInk), modifier = Modifier.size(17.dp))
                         }
                         dev.efah.nextbox.ui.NbMenu(sortMenu, { sortMenu = false }, minWidth = 0.dp) {
                             for (key in listOf("latency", "speed", "name", "region", "type", "")) {
@@ -250,13 +253,8 @@ private fun CardPage(
                         Modifier.size(34.dp).clip(CircleShape).background(c.accentSoft).clickable(enabled = !busy) { onRefresh(g) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (busy) {
-                            val spin = rememberInfiniteTransition(label = "spin")
-                            val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle")
-                            Icon(NbIcons.Refresh, null, tint = c.accentInk, modifier = Modifier.size(18.dp).rotate(angle))
-                        } else {
-                            Icon(NbIcons.Refresh, T("更新订阅"), tint = c.accentInk, modifier = Modifier.size(18.dp))
-                        }
+                        // it turns while the update runs, and finishes its turn when that ends
+                        Icon(NbIcons.Refresh, if (busy) null else T("更新订阅"), tint = c.accentInk, modifier = Modifier.size(18.dp).spinning(busy))
                     }
                 }
             }
@@ -296,15 +294,22 @@ private fun CardPage(
                     Stat(T("可用"), if (nodes.any { it.latency != 0 }) nodes.count { it.latency > 0 }.toString() else "—", c.good, Modifier.weight(0.8f), inline = true)
                     // tap to sort by it: latency low → high → high → low → normal, speed high first
                     val dirOf = { key: String -> if (g.sortBy == key) g.sortDir else "" }
-                    Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(if (dirOf("latency").isNotEmpty()) 1.45f else 1.2f), dirOf("latency"), inline = true) { onSortBy(g, "latency") }
-                    Stat(T("下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(if (dirOf("speed").isNotEmpty()) 1.7f else 1.3f), dirOf("speed"), inline = true) { onSortBy(g, "speed") }
+                    Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(tileWeight(dirOf("latency").isNotEmpty(), 1.45f, 1.2f)), dirOf("latency"), inline = true) { onSortBy(g, "latency") }
+                    Stat(T("下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(tileWeight(dirOf("speed").isNotEmpty(), 1.7f, 1.3f)), dirOf("speed"), inline = true) { onSortBy(g, "speed") }
                 }
             }
         }
-        AnimatedVisibility(busy) {
+        NbReveal(busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = c.accent, trackColor = c.accentSoft)
         }
     }
+}
+
+/** The share of the row a sort tile takes: more while it is the sort (the arrow needs room), reached over a moment. */
+@Composable
+private fun tileWeight(on: Boolean, wide: Float, normal: Float): Float {
+    val w by androidx.compose.animation.core.animateFloatAsState(if (on) wide else normal, Motion.base(), label = "tilew")
+    return w
 }
 
 @Composable
@@ -345,7 +350,7 @@ internal fun Stat(
     val bg by androidx.compose.animation.animateColorAsState(if (on) c.accentSoft else c.line.copy(alpha = if (c.dark) 0.5f else 0.7f), Motion.base(), label = "statbg")
     Box(
         modifier.clip(RoundedCornerShape(12.dp)).background(bg)
-            .then(if (on) Modifier.border(1.5.dp, c.accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)) else Modifier)
+            .border(1.5.dp, selColor(on, c.accent.copy(alpha = 0.55f), c.accent.copy(alpha = 0f)), RoundedCornerShape(12.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = if (inline) 8.dp else 6.dp),
     ) {
@@ -360,7 +365,9 @@ internal fun Stat(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(value, color = if (value == "—") c.muted else color, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                if (on) Text(if (sortDir == "desc") " ↓" else " ↑", color = c.accentInk, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                // the arrow keeps its direction while it goes
+                val dir = rememberLast(sortDir?.takeIf { it.isNotEmpty() })
+                NbPop(on) { Text(if (dir == "desc") " ↓" else " ↑", color = c.accentInk, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
             }
         } else
         // with a button at the end, the figure keeps the same room on both sides (still centred)
@@ -425,11 +432,11 @@ fun AllNodesCard(
                 val other = sort.first.isNotEmpty() && sort.first != "latency" && sort.first != "speed"
                 Box {
                     Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(if (other) c.accent else c.accentSoft)
+                        Modifier.size(34.dp).clip(CircleShape).background(selColor(other, c.accent, c.accentSoft))
                             .clickable(onClickLabel = T("排列方式")) { sortMenu = true },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(NbIcons.Sort, T("排列方式"), tint = if (other) Color.White else c.accentInk, modifier = Modifier.size(17.dp))
+                        Icon(NbIcons.Sort, T("排列方式"), tint = selColor(other, Color.White, c.accentInk), modifier = Modifier.size(17.dp))
                     }
                     dev.efah.nextbox.ui.NbMenu(sortMenu, { sortMenu = false }, minWidth = 0.dp) {
                         for (key in listOf("latency", "speed", "name", "region", "type", "")) {
@@ -456,8 +463,8 @@ fun AllNodesCard(
                 val fastest = nodes.filter { it.speed > 0 }.maxOfOrNull { it.speed }
                 val dirOf = { key: String -> if (sort.first == key) sort.second else "" }
                 Stat(T("可用"), if (nodes.any { it.latency != 0 }) nodes.count { it.latency > 0 }.toString() else "—", c.good, Modifier.weight(0.8f), inline = true)
-                Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(if (dirOf("latency").isNotEmpty()) 1.45f else 1.2f), dirOf("latency"), inline = true) { onSortBy("latency") }
-                Stat(T("下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(if (dirOf("speed").isNotEmpty()) 1.7f else 1.3f), dirOf("speed"), inline = true) { onSortBy("speed") }
+                Stat(T("延迟"), best?.let { "$it ms" } ?: "—", latencyColor(best), Modifier.weight(tileWeight(dirOf("latency").isNotEmpty(), 1.45f, 1.2f)), dirOf("latency"), inline = true) { onSortBy("latency") }
+                Stat(T("下载"), fastest?.let { fmtSpeed(it) } ?: "—", c.text, Modifier.weight(tileWeight(dirOf("speed").isNotEmpty(), 1.7f, 1.3f)), dirOf("speed"), inline = true) { onSortBy("speed") }
             }
         }
     }

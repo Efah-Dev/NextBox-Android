@@ -104,7 +104,9 @@ fun SearchTopBar(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) 
         ) {
             Icon(NbIcons.Search, null, tint = c.muted, modifier = Modifier.size(18.dp))
             Box(Modifier.weight(1f).padding(start = 8.dp)) {
-                if (query.isEmpty()) Text(T("名称、协议、服务器或地区"), style = NbType.body, color = c.muted, maxLines = 1)
+                androidx.compose.animation.AnimatedVisibility(query.isEmpty(), enter = Motion.fadeIn(), exit = Motion.fadeOut()) {
+                    Text(T("名称、协议、服务器或地区"), style = NbType.body, color = c.muted, maxLines = 1)
+                }
                 BasicTextField(
                     query, onQuery, singleLine = true, textStyle = NbType.body.copy(color = c.text),
                     cursorBrush = SolidColor(c.accent),
@@ -112,7 +114,7 @@ fun SearchTopBar(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) 
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             }
-            if (query.isNotEmpty()) BarIcon(NbIcons.Close, T("清除"), { onQuery("") })
+            dev.efah.nextbox.ui.NbPop(query.isNotEmpty()) { BarIcon(NbIcons.Close, T("清除"), { onQuery("") }) }
         }
     }
 }
@@ -138,7 +140,7 @@ fun SearchFilters(from: List<Profile>, found: Int, f: SearchFilter, onChange: (S
     }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(T("找到 %d 个", found), style = NbType.small, color = c.muted, modifier = Modifier.weight(1f))
-        if (f.any) {
+        dev.efah.nextbox.ui.NbPop(f.any) {
             Text(
                 T("清除筛选"), style = NbType.small, color = c.accentInk,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onChange(SearchFilter(allGroups = f.allGroups)) }.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -161,7 +163,7 @@ private fun FilterChip(label: String, count: Int?, on: Boolean, onClick: () -> U
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 13.sp, color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+        Text(label, fontSize = 13.sp, color = dev.efah.nextbox.ui.selColor(on, c.accentInk, c.text), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
         if (count != null) Text(" $count", fontSize = 11.sp, color = c.muted, fontFamily = FontFamily.Monospace)
     }
 }

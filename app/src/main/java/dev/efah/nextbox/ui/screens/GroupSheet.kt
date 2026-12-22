@@ -23,14 +23,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -80,7 +79,9 @@ fun GroupSheet(
     val c = Nb.c
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
-    val counts by produceState(emptyMap<Long, Int>()) { value = Repo.allProfiles().groupingBy { it.groupId }.eachCount() }
+    // from the nodes in memory, so the lines under the names are complete in the page's first frame
+    val allNodes by Repo.allNodes.collectAsState()
+    val counts = remember(allNodes) { allNodes.groupingBy { it.groupId }.eachCount() }
     val drag = rememberDragState()
     val list = rememberLazyListState()
     var arranged by remember { mutableStateOf<List<Group>?>(null) }
@@ -137,7 +138,7 @@ fun GroupSheet(
                 }
                 items(filtered, key = { it.id }) { g ->
                     Box(
-                        Modifier.animateItem(placementSpec = if (drag.key != null) null else androidx.compose.animation.core.spring())
+                        Modifier.animateItem(dev.efah.nextbox.ui.Motion.base(), if (drag.key != null) null else dev.efah.nextbox.ui.Motion.itemPlacement, dev.efah.nextbox.ui.Motion.fast())
                             .dragRow(drag, g.id, shape = RoundedCornerShape(14.dp))
                             .longPressDrag(
                                 drag, list, g.id, shown.map { it.id }, gap = 2.dp, enabled = canDrag,
@@ -189,20 +190,20 @@ private fun GroupRow(icon: ImageVector, title: String, subtitle: String, selecte
     val c = Nb.c
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (selected) c.accentSoft else Color.Transparent)
+            .background(dev.efah.nextbox.ui.selColor(selected, c.accentSoft, c.accentSoft.copy(alpha = 0f)))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(if (selected) c.accent.copy(alpha = 0.22f) else c.accentSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(dev.efah.nextbox.ui.selColor(selected, c.accent.copy(alpha = 0.22f), c.accentSoft)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.accentInk, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = NbType.bodyBold, color = if (selected) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = NbType.bodyBold, color = dev.efah.nextbox.ui.selColor(selected, c.accentInk, c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotEmpty()) Text(subtitle, style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) Icon(NbIcons.Check, T("当前分组"), tint = c.accentInk, modifier = Modifier.padding(start = 8.dp).size(18.dp))
+        dev.efah.nextbox.ui.NbPop(selected) { Icon(NbIcons.Check, T("当前分组"), tint = c.accentInk, modifier = Modifier.padding(start = 8.dp).size(18.dp)) }
         if (draggable) Icon(NbIcons.Grip, null, tint = c.muted.copy(alpha = 0.6f), modifier = Modifier.padding(start = 8.dp).size(18.dp))
     }
 }

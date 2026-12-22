@@ -1,5 +1,6 @@
 package dev.efah.nextbox.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -189,10 +190,15 @@ fun NodeEditorScreen(id: Long, newType: String = "vless", onClose: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = LocalBottomInset.current + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (error != null) Text(error!!, style = NbType.small, color = c.bad, modifier = Modifier.padding(horizontal = 4.dp))
-            if (mode == 1) {
+            // what is wrong opens above the form and closes again (the text is kept while it closes)
+            val shownError = dev.efah.nextbox.ui.rememberLast(error)
+            dev.efah.nextbox.ui.NbReveal(error != null) {
+                Text(shownError.orEmpty(), style = NbType.small, color = c.bad, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp))
+            }
+            // 表单 ↔ JSON: one fades into the other
+            dev.efah.nextbox.ui.NbSwap(mode) { m -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (m == 1) {
                 NbField(
                     json, { json = it; error = null },
                     label = { Text(T("sing-box 出站配置（JSON）")) },
@@ -203,6 +209,7 @@ fun NodeEditorScreen(id: Long, newType: String = "vless", onClose: () -> Unit) {
             } else {
                 Form(name, { name = it }, ob) { ob = it; error = null }
             }
+            } }
         }
     }
 }
@@ -419,7 +426,8 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     NbCard {
         Text(title, style = NbType.section, color = Nb.c.muted, modifier = Modifier.padding(bottom = 10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        // fields that come and go with a choice (TLS, Reality, the transport): the card grows and shrinks to them
+        Column(Modifier.animateContentSize(dev.efah.nextbox.ui.Motion.settle()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
 

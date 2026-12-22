@@ -205,14 +205,16 @@ internal fun BackgroundGroup() {
     val pick = { picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val bmp = dev.efah.nextbox.ui.rememberWallpaper()
     SetGroup(T("背景"), foot = T("有背景图片时卡片变为半透明，透出图片。建议竖图，会按屏幕居中裁剪。")) {
-        if (bmp != null) {
-            androidx.compose.foundation.Image(
-                bmp, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        // the picture and its rows open and close with it (the picture is kept while they close)
+        val shownBmp = dev.efah.nextbox.ui.rememberLast(bmp)
+        dev.efah.nextbox.ui.NbReveal(bmp != null) {
+            if (shownBmp != null) androidx.compose.foundation.Image(
+                shownBmp, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp).fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp)),
             )
         }
         SetNav(T("背景图片"), if (path.isEmpty()) T("未设置") else T("更换"), onClick = pick)
-        if (path.isNotEmpty()) {
+        dev.efah.nextbox.ui.NbReveal(path.isNotEmpty()) { Column {
             SetLine()
             SetAction(T("移除背景图片")) { dev.efah.nextbox.ui.Wallpaper.clear(ctx) }
             SetLine()
@@ -226,7 +228,7 @@ internal fun BackgroundGroup() {
             SetLine()
             val blurs = listOf("none", "light", "strong")
             SetSeg(T("背景模糊"), listOf(T("不模糊"), T("轻微"), T("较强")), blurs.indexOf(blur).takeIf { it >= 0 } ?: 1) { Prefs.setBgBlur(blurs[it]) }
-        }
+        } }
         SetLine()
         SetSwitch(T("玻璃效果"), glass, sub = if (android.os.Build.VERSION.SDK_INT >= 31) T("省电模式下自动关闭") else T("需要 Android 12 或更高"), enabled = android.os.Build.VERSION.SDK_INT >= 31) { Prefs.setGlass(it) }
     }
@@ -260,8 +262,9 @@ fun TextDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { NbButton(T("保存"), { onConfirm(v.trim()) }) },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
+        // the dialog pops out, then the value is taken (where the caller drops the dialog)
+        confirmButton = { NbButton(T("保存"), { close { onConfirm(v.trim()) } }) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 
@@ -300,8 +303,8 @@ fun PasswordDialog(title: String, note: String, confirm: String, onDismiss: () -
                 )
             }
         },
-        confirmButton = { NbButton(confirm, { onConfirm(v) }) },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
+        confirmButton = { NbButton(confirm, { close { onConfirm(v) } }) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 

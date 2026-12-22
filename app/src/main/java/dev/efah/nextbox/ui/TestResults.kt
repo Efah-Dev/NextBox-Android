@@ -3,6 +3,7 @@ package dev.efah.nextbox.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,10 +39,13 @@ fun TestResults(p: Profile, latencyTesting: Boolean, modifier: Modifier = Modifi
     val hasSpeed = p.speedAt != 0L || speedLive || speedWaiting
     // the figures line up on their right edge, latency above speed
     Column(modifier, horizontalAlignment = align) {
-        if (latencyTesting) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.accent)
-        } else {
-            LatencyText(p.latency, error = p.latencyError)
+        // the spinner and the result take each other's place with a short fade
+        Box(Modifier.fadeInOnChange(latencyTesting)) {
+            if (latencyTesting) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.accent)
+            } else {
+                LatencyText(p.latency, error = p.latencyError)
+            }
         }
         if (hasSpeed) {
             // the words change with a short fade (not the live figure: it changes every quarter second)

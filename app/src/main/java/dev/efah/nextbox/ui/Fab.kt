@@ -5,6 +5,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -71,7 +72,14 @@ fun NbFab(
     val press = remember { Animatable(1f) }
     val click by rememberUpdatedState(onClick)
     val long by rememberUpdatedState(onLongPress)
-    val spin = rememberInfiniteTransition(label = "fab").animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "spin")
+    // the ring of a test running fades in and out; it turns only while it shows, and while
+    // the page it is on is the one on screen
+    val ringShown = animateFloatAsState(if (busy) 1f else 0f, Motion.base(), label = "ring")
+    val spin = if ((busy || ringShown.value > 0f) && LocalPageActive.current) {
+        rememberInfiniteTransition(label = "fab").animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "spin")
+    } else {
+        null
+    }
 
     Box(
         modifier
@@ -81,9 +89,10 @@ fun NbFab(
                 val inset = w / 2 + 1.dp.toPx()
                 val arc = Size(size.width - inset * 2, size.height - inset * 2)
                 val at = Offset(inset, inset)
-                if (busy) {
-                    drawArc(ring.copy(alpha = 0.18f), 0f, 360f, false, at, arc, style = Stroke(w))
-                    drawArc(ringFill, spin.value - 90f, 100f, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))
+                val shown = ringShown.value
+                if (shown > 0f) {
+                    drawArc(ring.copy(alpha = 0.18f * shown), 0f, 360f, false, at, arc, style = Stroke(w))
+                    drawArc(ringFill, (spin?.value ?: 0f) - 90f, 100f, false, at, arc, alpha = shown, style = Stroke(w, cap = StrokeCap.Round))
                 }
                 if (hold.value > 0f) {
                     drawArc(ringFill, -90f, 360f * hold.value, false, at, arc, style = Stroke(w, cap = StrokeCap.Round))

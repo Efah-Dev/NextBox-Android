@@ -88,6 +88,13 @@ fun NbCard(
     }
 }
 
+/**
+ * The colour an [NbCard] has by default, as it is drawn (see-through over a background
+ * picture): what a card whose colour follows a selection animates from and to.
+ */
+@Composable
+fun cardSurface(): Color = Nb.c.card.let { it.copy(alpha = it.alpha * LocalCardAlpha.current) }
+
 @Composable
 /** [onTitleClick]: the title opens something (a list to pick from), shown by a ▾ after it. */
 fun TopBar(
@@ -180,7 +187,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         Row(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, label ->
                 val sel = i == selected
-                val color by animateColorAsState(if (sel) c.accentInk else c.muted, label = "segc")
+                val color by animateColorAsState(if (sel) c.accentInk else c.muted, Motion.base(), label = "segc")
                 Box(
                     Modifier
                         .weight(1f)
@@ -200,47 +207,9 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
     }
 }
 
-/** A settings group: title plus a card of rows separated by hairlines. */
-@Composable
-fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) = Panel(title, content = content)
-
-/** Rows inside a [Panel] are tiles of their own (no hairlines between them). */
-val LocalTiles = androidx.compose.runtime.staticCompositionLocalOf { false }
-
-/**
- * A panel of settings (2.5.0): a head tinted with the group's colour and its
- * title, the rows as tiles inside. The settings page and every page under it
- * use it.
- */
-@Composable
-fun Panel(title: String? = null, tint: Color = Nb.c.accent, content: @Composable ColumnScope.() -> Unit) {
-    NbCard(padding = PaddingValues(0.dp), border = tint.copy(alpha = 0.24f)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to tint.copy(alpha = if (title != null) 0.16f else 0.08f), 1f to Color.Transparent, endY = 150f))
-                .padding(6.dp),
-        ) {
-            if (title != null) {
-                Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.foundation.layout.Box(Modifier.size(16.dp).clip(RoundedCornerShape(5.dp)).background(tint))
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, style = NbType.body.copy(fontWeight = FontWeight.Black, fontSize = 14.sp), color = Nb.c.text)
-                }
-            }
-            androidx.compose.runtime.CompositionLocalProvider(LocalTiles provides true) { content() }
-        }
-    }
-}
-
-/** A row as a tile inside a [Panel], plain elsewhere. */
-@Composable
-fun Modifier.tile(): Modifier = if (LocalTiles.current) this.clip(RoundedCornerShape(13.dp)).background(Nb.c.text.copy(alpha = 0.045f)) else this
-
 @Composable
 fun RowDivider() {
-    if (LocalTiles.current) Spacer(Modifier.height(5.dp))
-    else HorizontalDivider(color = Nb.c.line, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
+    HorizontalDivider(color = Nb.c.line, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
 }
 
 @Composable
@@ -250,9 +219,8 @@ fun SwitchRow(label: String, sub: String?, checked: Boolean, onChange: (Boolean)
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .tile()
             .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(horizontal = if (LocalTiles.current) 12.dp else 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -281,10 +249,9 @@ fun NavRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .tile()
-            .background(if (picked) c.accentSoft else Color.Transparent)
+            .background(selColor(picked, c.accentSoft, c.accentSoft.copy(alpha = 0f)))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = if (LocalTiles.current) 12.dp else 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SelectTick(picking, picked)
@@ -304,7 +271,7 @@ fun NavRow(
         if (value.isNotEmpty() && !long) {
             Text(value, style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).widthIn(max = 140.dp))
         }
-        if (!picking) Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+        NbPop(!picking) { Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(18.dp)) }
     }
 }
 
@@ -323,7 +290,7 @@ private fun RowLabel(label: String, info: String?, color: Color) {
 /** A thin horizontal bar, e.g. subscription usage or a node's share of traffic. */
 @Composable
 fun UsageBar(fraction: Float, modifier: Modifier = Modifier, color: Color = Nb.c.accent, height: Dp = 6.dp) {
-    val f by androidx.compose.animation.core.animateFloatAsState(fraction.coerceIn(0f, 1f), label = "bar")
+    val f by androidx.compose.animation.core.animateFloatAsState(fraction.coerceIn(0f, 1f), Motion.slow(), label = "bar")
     Box(
         modifier
             .fillMaxWidth()
@@ -344,9 +311,9 @@ fun UsageBar(fraction: Float, modifier: Modifier = Modifier, color: Color = Nb.c
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val c = Nb.c
-    val bg by animateColorAsState(if (selected) c.accentSoft else Color.Transparent, label = "chip")
-    val fg by animateColorAsState(if (selected) c.accentInk else c.muted, label = "chipf")
-    val borderColor by animateColorAsState(if (selected) Color.Transparent else c.line, label = "chipb")
+    val bg by animateColorAsState(if (selected) c.accentSoft else c.accentSoft.copy(alpha = 0f), Motion.base(), label = "chip")
+    val fg by animateColorAsState(if (selected) c.accentInk else c.muted, Motion.base(), label = "chipf")
+    val borderColor by animateColorAsState(if (selected) c.line.copy(alpha = 0f) else c.line, Motion.base(), label = "chipb")
     Box(
         Modifier
             .height(36.dp)

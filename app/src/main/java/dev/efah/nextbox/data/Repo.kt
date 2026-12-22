@@ -133,9 +133,6 @@ object Repo {
 
     fun buildConfig(): String = Nbcore.buildConfig(ruleSetDir, coreOptions())
 
-    /** Name of the node selected on the home page ("" when none). */
-    fun selectedNodeName(): String = runCatching { Nbcore.selectedNodeName() }.getOrDefault("")
-
     /** The selected node as lists show it: its name with the flag of its region ("" when none). */
     fun selectedNodeLabel(): String = runCatching {
         val id = _state.value.selectedId
@@ -186,12 +183,6 @@ object Repo {
         val s = _state.value.settings
         if (on && s.routeMode == "global") call { Nbcore.setRouteMode("rule") }
         return saveRules(s.rules, s.scenes.map { if (it.id == "cn") it.copy(enabled = on) else it })
-    }
-
-    /** Which apps use the VPN: every app, or the selected ones (see Prefs.perAppMode). */
-    fun setScope(scope: String) {
-        Prefs.setRouteScope(scope)
-        Box.reloadIfRunning()
     }
 
     // ---------------------------------------------------------------- groups & nodes

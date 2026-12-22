@@ -132,19 +132,20 @@ fun ExportSheet(onDismiss: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val sheet = dev.efah.nextbox.ui.rememberCloser()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
             Repo.exportBackup(BackupParts(nodes = nodes, rules = rules, settings = other, appearance = look, password = password)).onSuccess { out ->
                 runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(out.toByteArray()) } }
-                    .onSuccess { toast.ok(T("已导出备份")); onDismiss() }.onFailure { toast.error(it.message ?: T("导出失败")) }
+                    .onSuccess { toast.ok(T("已导出备份")); sheet.dismiss() }.onFailure { toast.error(it.message ?: T("导出失败")) }
             }.onFailure { toast.error(it.message ?: T("导出失败")) }
             busy = false
         }
     }
     val nothing = !nodes && !rules && !look && !other
-    NbSheet(onDismiss) {
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("导出备份"), style = NbType.big, color = c.text)
         Text(T("用密码加密备份文件。Android 版与 Windows 版的备份可以互相导入。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         PartRow(nodes, T("节点与订阅"), T("含链式代理和分组代理")) { nodes = it }
@@ -201,7 +202,8 @@ internal fun ImportSheet(i: BackupInfo, onDismiss: () -> Unit, onImport: (Backup
     var replace by remember { mutableStateOf(false) }
     val fromOther = i.platform != "android"
     val any = (nodes && i.hasNodes) || (rules && i.hasRules) || (look && i.hasAppearance) || (other && i.hasSettings)
-    NbSheet(onDismiss) {
+    val sheet = dev.efah.nextbox.ui.rememberCloser()
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("导入这份备份？"), style = NbType.big, color = c.text)
         Text(
             when (i.platform) {
@@ -238,7 +240,8 @@ internal fun ImportSheet(i: BackupInfo, onDismiss: () -> Unit, onImport: (Backup
                 }
             }
         }
-        if (i.hasNodes && nodes) {
+        // how the nodes come in: only asked while they are ticked
+        dev.efah.nextbox.ui.NbReveal(i.hasNodes && nodes) { androidx.compose.foundation.layout.Column {
             Spacer(Modifier.height(14.dp))
             Text(T("节点怎么导入"), style = NbType.bodyBold.copy(fontSize = 14.sp), color = c.text)
             Spacer(Modifier.height(8.dp))
@@ -247,11 +250,12 @@ internal fun ImportSheet(i: BackupInfo, onDismiss: () -> Unit, onImport: (Backup
                 if (replace) T("现有的分组、节点和分组代理会被替换。") else T("已有的订阅不会重复添加。"),
                 style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 6.dp),
             )
-        }
+        } }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NbButton(T("取消"), onDismiss, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
-            NbButton(T("导入"), { onImport(BackupParts(nodes = nodes && i.hasNodes, rules = rules && i.hasRules, settings = other && i.hasSettings, appearance = look && i.hasAppearance, replace = replace)) }, Modifier.weight(2f).height(48.dp), enabled = any)
+            NbButton(T("取消"), { sheet.dismiss() }, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
+            // the sheet slides away, then the import starts
+            NbButton(T("导入"), { sheet.close { onImport(BackupParts(nodes = nodes && i.hasNodes, rules = rules && i.hasRules, settings = other && i.hasSettings, appearance = look && i.hasAppearance, replace = replace)) } }, Modifier.weight(2f).height(48.dp), enabled = any)
         }
     }
 }

@@ -8,8 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -96,6 +94,11 @@ import dev.efah.nextbox.ui.NbAlertDialog
 import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.NbIcons
+import dev.efah.nextbox.ui.animColor
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.NbPop
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.rememberBackdrop
 import dev.efah.nextbox.ui.Segmented
 import dev.efah.nextbox.ui.T
@@ -144,9 +147,9 @@ private fun RouteSection(onPickApps: () -> Unit) {
                     .padding(start = 16.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(T("绕过中国大陆"), style = NbType.body, color = if (enabled) c.text else c.muted, modifier = Modifier.weight(1f))
+                Text(T("绕过中国大陆"), style = NbType.body, color = selColor(enabled, c.text, c.muted), modifier = Modifier.weight(1f))
                 // how it resolves names, while it is on
-                if (bypass && mode == "rule") ResolveDnsChip(state.settings.bypassResolve, Modifier.padding(end = 4.dp))
+                NbPop(bypass && mode == "rule") { ResolveDnsChip(state.settings.bypassResolve, Modifier.padding(end = 4.dp)) }
                 dev.efah.nextbox.ui.NbSwitch(bypass && mode == "rule", { scope.launch { Repo.setBypass(it) } }, enabled = enabled, scale = 0.86f)
             }
             androidx.compose.material3.HorizontalDivider(color = c.line.copy(alpha = 0.5f), modifier = Modifier.padding(horizontal = 16.dp))
@@ -257,11 +260,17 @@ fun HomeScreen(
 
                     StatusBlock(status, now - startedAt, startedAt, error, exitNode, policy?.name, compact, onTestSettings)
 
-                    // a tap shows the node in its group (or the policy group) on the nodes page
-                    if (policy != null) {
-                        PolicyCard(policy, member) { NodesReveal.request.value = NodesReveal.Target(policy = policy.id); onOpenNodes() }
-                    } else {
-                        NodeCard(selected) { selected?.let { NodesReveal.request.value = NodesReveal.Target(node = it.id) }; onOpenNodes() }
+                    // a tap shows the node in its group (or the policy group) on the nodes page;
+                    // another node, or a policy group in its place, fades in over the one before
+                    NbSwap(
+                        Triple(policy, member, selected), resize = false,
+                        contentKey = { (p, m, node) -> if (p != null) "p" + p.id + "/" + m?.id else "n" + node?.id },
+                    ) { (p, m, node) ->
+                        if (p != null) {
+                            PolicyCard(p, m) { NodesReveal.request.value = NodesReveal.Target(policy = p.id); onOpenNodes() }
+                        } else {
+                            NodeCard(node) { node?.let { NodesReveal.request.value = NodesReveal.Target(node = it.id) }; onOpenNodes() }
+                        }
                     }
 
                     // A stall going on, or the one that just ended (StallUi.kt), stands where the
@@ -272,11 +281,15 @@ fun HomeScreen(
                     if (h >= 380.dp && !(stalled && h < 500.dp)) RouteSection(onPickApps)
 
                     val on = status == Status.Started
-                    when {
-                        stalled -> StallHomeCard(onOpen = onOpenPage, onNodes = onOpenNodes)
-                        h >= 560.dp -> TrafficCard(speed, session, history, on, sparkHeight = 48.dp)
-                        h >= 500.dp -> TrafficCard(speed, session, history, on, sparkHeight = 32.dp)
-                        h >= 416.dp -> TrafficLine(speed, session)
+                    // the stall card and the traffic fade into each other (the place is the new
+                    // one's at once: the connect button above takes the height left)
+                    if (stalled || h >= 416.dp) NbSwap(stalled, resize = false) { stall ->
+                        when {
+                            stall -> StallHomeCard(onOpen = onOpenPage, onNodes = onOpenNodes)
+                            h >= 560.dp -> TrafficCard(speed, session, history, on, sparkHeight = 48.dp)
+                            h >= 500.dp -> TrafficCard(speed, session, history, on, sparkHeight = 32.dp)
+                            h >= 416.dp -> TrafficLine(speed, session)
+                        }
                     }
                 }
             }
@@ -300,20 +313,20 @@ private fun ConnectButton(status: Status, diameter: Dp, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) 0.93f else 1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow), label = "press",
+        if (pressed) 0.93f else 1f, if (pressed) tween(Motion.PRESS) else Motion.bounce(), label = "press",
     )
     val tint by animateColorAsState(
-        if (on) c.accent.copy(alpha = 0.62f) else c.card.copy(alpha = if (c.dark) 0.30f else 0.40f), tween(450), label = "tint",
+        if (on) c.accent.copy(alpha = 0.62f) else c.card.copy(alpha = if (c.dark) 0.30f else 0.40f), Motion.slow(), label = "tint",
     )
-    val solid by animateColorAsState(if (on) c.accent else c.card, tween(350), label = "solid")
-    val paw by animateColorAsState(if (on) Color.White else c.accent, tween(350), label = "paw")
+    val solid by animateColorAsState(if (on) c.accent else c.card, Motion.slow(), label = "solid")
+    val paw by animateColorAsState(if (on) Color.White else c.accent, Motion.slow(), label = "paw")
     val energy by animateFloatAsState(
         when (status) {
             Status.Started -> 1f
             Status.Starting, Status.Stopping -> 0.8f
             Status.Stopped -> 0.4f
         },
-        tween(600), label = "energy",
+        Motion.slow(), label = "energy",
     )
 
     var angle by remember { mutableFloatStateOf(0.6f) }
@@ -371,7 +384,7 @@ private fun ConnectButton(status: Status, diameter: Dp, onClick: () -> Unit) {
             light(second, 0.70f, angle + 2.1f, r * 0.80f, r * 1.05f)
             light(third, 0.55f, angle + 4.2f, r * 0.70f, r * 0.95f)
         }
-        if (busy) {
+        if (busy && glowActive) {
             // expanding ring while the core starts or stops
             val pulse = rememberInfiniteTransition(label = "pulse")
             val ring by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "ring")
@@ -572,13 +585,12 @@ private fun SpeedValue(label: String, value: String, modifier: Modifier, dot: Co
 @Composable
 private fun Sparkline(history: List<Speed>, modifier: Modifier) {
     val c = Nb.c
-    val grow by animateFloatAsState(1f, tween(600), label = "grow")
     Canvas(modifier) {
         if (history.size < 2) return@Canvas
         // A23: a speed can come in below zero (counters that restart with the core): never under the baseline
         val max = (history.maxOf { maxOf(it.up, it.down) }).coerceAtLeast(16 * 1024).toFloat()
         val pad = 3f // half the thickest stroke: the line stays inside
-        fun yOf(v: Long) = size.height - pad - (v.coerceIn(0, max.toLong()) / max) * (size.height - 2 * pad) * grow.coerceIn(0f, 1f)
+        fun yOf(v: Long) = size.height - pad - (v.coerceIn(0, max.toLong()) / max) * (size.height - 2 * pad)
         fun line(values: List<Long>): Path {
             val p = Path()
             val step = size.width / (values.size - 1)
@@ -631,15 +643,18 @@ private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error:
             )
         }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            when (status) {
-                Status.Started -> ExitLine(nodeId, session, via, onTestSettings)
-                Status.Starting -> Text(T("正在启动内核"), style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1)
-                Status.Stopping -> {}
-                Status.Stopped -> Text(
-                    error ?: T("点击连接"), style = NbType.small.copy(fontSize = 13.sp), color = if (error != null) c.bad else c.muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 24.dp).let { if (error != null) it.clickable { showError = true } else it },
-                )
+            // the second line fades with the first
+            NbSwap(status, contentAlignment = Alignment.Center) { st ->
+                when (st) {
+                    Status.Started -> ExitLine(nodeId, session, via, onTestSettings)
+                    Status.Starting -> Text(T("正在启动内核"), style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1)
+                    Status.Stopping -> {}
+                    Status.Stopped -> Text(
+                        error ?: T("点击连接"), style = NbType.small.copy(fontSize = 13.sp), color = if (error != null) c.bad else c.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp).let { if (error != null) it.clickable { showError = true } else it },
+                    )
+                }
             }
         }
     }
@@ -648,7 +663,7 @@ private fun StatusBlock(status: Status, connectedMs: Long, session: Long, error:
             onDismissRequest = { showError = false },
             title = { Text(T("连接失败")) },
             text = { Text(error) },
-            confirmButton = { NbButton(T("知道了"), { showError = false }) },
+            confirmButton = { NbButton(T("知道了"), { dismiss() }) },
         )
     }
 }
@@ -717,16 +732,19 @@ private fun ExitLine(nodeId: Long, session: Long, via: String?, onTestSettings: 
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-        dev.efah.nextbox.ui.FlagText(
-            text, style = NbType.small.copy(fontSize = 13.sp),
-            color = when {
-                down -> c.bad
-                partly -> c.mid
-                else -> c.muted
-            },
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
-        )
+        Box(Modifier.size(7.dp).clip(CircleShape).background(animColor(dot)))
+        // what the line says fades into what it says next (the check's result, the IP shown in full)
+        val ink = when {
+            down -> c.bad
+            partly -> c.mid
+            else -> c.muted
+        }
+        NbSwap(text to ink, Modifier.weight(1f, fill = false), contentAlignment = Alignment.Center) { (line, color) ->
+            dev.efah.nextbox.ui.FlagText(
+                line, style = NbType.small.copy(fontSize = 13.sp), color = color,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
+            )
+        }
     }
     if (details && e != null) {
         val body = when {
@@ -741,15 +759,17 @@ private fun ExitLine(nodeId: Long, session: Long, via: String?, onTestSettings: 
             text = { Text(body) },
             confirmButton = {
                 NbButton(T("重新检测"), {
-                    details = false
-                    scope.launch { Repo.refreshExit(nodeId, session, force = true) }
+                    close {
+                        details = false
+                        scope.launch { Repo.refreshExit(nodeId, session, force = true) }
+                    }
                 })
             },
             dismissButton = {
                 if (down || e.testError.isNotEmpty()) {
-                    NbButton(T("测试地址设置"), { details = false; onTestSettings() }, kind = BtnKind.Secondary)
+                    NbButton(T("测试地址设置"), { close { details = false; onTestSettings() } }, kind = BtnKind.Secondary)
                 } else {
-                    NbButton(T("知道了"), { details = false }, kind = BtnKind.Secondary)
+                    NbButton(T("知道了"), { dismiss() }, kind = BtnKind.Secondary)
                 }
             },
         )

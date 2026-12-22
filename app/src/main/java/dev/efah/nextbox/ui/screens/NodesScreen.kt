@@ -5,8 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -64,6 +62,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import dev.efah.nextbox.ui.pressPosition
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.nbItem
+import dev.efah.nextbox.ui.NbPop
+import dev.efah.nextbox.ui.NbReveal
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.rememberCloser
+import dev.efah.nextbox.ui.rememberLast
+import dev.efah.nextbox.ui.selColor
+import dev.efah.nextbox.ui.selWidth
+import dev.efah.nextbox.ui.TabPage
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.Group
@@ -217,6 +226,21 @@ fun NodesScreen(
     var flash by remember { mutableStateOf<Any?>(null) }
     // the group list, opened from the group card's pill (GroupSheet.kt)
     var groupSheet by remember { mutableStateOf(false) }
+    // The two pages that stand inside this tab slide in and out (TabPage): targetState is whether
+    // one is asked for, currentState stays true until it has left the screen.
+    val groupPage = remember { MutableTransitionState(false) }
+    groupPage.targetState = groupSheet
+    val warpShown = remember { MutableTransitionState(false) }
+    // what the group page asked for that opens something else (a dialog): done once the page has
+    // left, not on top of its exit
+    val afterGroupPage = remember { arrayOfNulls<() -> Unit>(1) }
+    LaunchedEffect(groupPage) {
+        androidx.compose.runtime.snapshotFlow { !groupPage.targetState && !groupPage.currentState }.collect { gone ->
+            if (gone) afterGroupPage[0]?.let { then -> afterGroupPage[0] = null; then() }
+        }
+    }
+    // Android 17 asks before the app may talk to other devices on the local network (从电脑接收)
+    val lan = rememberLanAccess()
     // 3.0 全部节点 (chosen at the top of the group list): the nodes of every group in one list,
     // with its own order (key, direction) that is not stored
     var allMode by remember { mutableStateOf(false) }
@@ -271,6 +295,25 @@ fun NodesScreen(
     val tabShown = dev.efah.nextbox.ui.LocalPageActive.current
     LaunchedEffect(tabShown) { if (!tabShown) groupSheet = false }
     DisposableEffect(Unit) { onDispose { dev.efah.nextbox.ui.PageSwipe.blocked = false } }
+
+    warpShown.targetState = warpPage
+    // which list the page shows: the policy groups, every node, or one group's nodes
+    val sideKey: Any = if (showPolicies) "policies" else if (allMode) "all" else state.currentGroupId
+    // When that changes the list is replaced as a whole: its rows are just there, they do not fade
+    // or move one by one on top of the slide. The same while a page of this tab is up or leaving:
+    // it slides away over a list that already shows the group picked, and nothing else moves.
+    val listSwitchedAt = remember { longArrayOf(0L) }
+    val listKeySeen = remember { arrayOf(sideKey) }
+    if (listKeySeen[0] != sideKey) {
+        listKeySeen[0] = sideKey
+        listSwitchedAt[0] = android.os.SystemClock.uptimeMillis()
+    }
+    val itemMotion = remember {
+        dev.efah.nextbox.ui.ItemMotion {
+            groupPage.targetState || groupPage.currentState || warpShown.targetState || warpShown.currentState ||
+                android.os.SystemClock.uptimeMillis() - listSwitchedAt[0] < 250
+        }
+    }
 
     val groupOrder = remember(state.groups) { state.groups.withIndex().associate { (i, g) -> g.id to i } }
     val allSorted = remember(allNodes, allSort, groupOrder, allMode) {
@@ -410,17 +453,30 @@ fun NodesScreen(
 
     GlassScreen(
         header = {
-            val sel = picked
-            if (sel != null) {
+            // the bar of what the page is doing: one fades into the other (the bar that leaves
+            // still shows what it showed: the nodes picked, the words searched for)
+            val barMode = when {
+                picked != null -> "pick"
+                policySel.active -> "policies"
+                query != null -> "search"
+                else -> "plain"
+            }
+            val pickedLast = rememberLast(picked)
+            val policiesLast = rememberLast(policySel.picked)
+            val queryLast = rememberLast(query)
+            NbSwap(barMode, resize = false) { mode -> Column {
+            if (mode == "pick") {
+                val sel = picked ?: pickedLast.orEmpty()
                 val all = sel.size == shown.size && shown.isNotEmpty()
                 dev.efah.nextbox.ui.SelectionTopBar(sel.size, all, { picked = if (all) emptySet() else shown.map { it.id }.toSet() }, { picked = null }) {
                     if (sel.isNotEmpty()) BarIcon(NbIcons.Link, T("复制分享链接"), { copyLinks(sel) })
                 }
-            } else if (policySel.active) {
+            } else if (mode == "policies") {
                 val ids = policies.map { it.id }
-                dev.efah.nextbox.ui.SelectionTopBar(policySel.count, policySel.all(ids), { policySel.toggleAll(ids) }, { policySel.stop() })
-            } else if (query != null) {
-                SearchTopBar(query.orEmpty(), { query = it; Prefs.setNodeQuery(state.currentGroupId, it) }, {
+                val sel = policySel.picked ?: policiesLast.orEmpty()
+                dev.efah.nextbox.ui.SelectionTopBar(sel.size, ids.isNotEmpty() && sel.containsAll(ids), { policySel.toggleAll(ids) }, { policySel.stop() })
+            } else if (mode == "search") {
+                SearchTopBar(query ?: queryLast.orEmpty(), { query = it; Prefs.setNodeQuery(state.currentGroupId, it) }, {
                     query = null
                     Prefs.setNodeQuery(state.currentGroupId, null)
                     search = SearchFilter()
@@ -495,13 +551,24 @@ fun NodesScreen(
                     }
                 }
             }
+            } }
         },
         floating = { backdrop ->
-            val sel = picked
-            if (policySel.active) {
-                val ids = policySel.picked.orEmpty()
+            // what sits at the bottom: the buttons for the policy groups or the nodes picked, or
+            // 添加. One sinks while the other comes up.
+            val bottomMode = if (policySel.active) "policies" else if (picked != null) "pick" else "fab"
+            val pickedLast = rememberLast(picked)
+            val policiesLast = rememberLast(policySel.picked)
+            androidx.compose.animation.AnimatedContent(
+                bottomMode, Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                // no clipping (the button's shadow), and the place is the new content's at once
+                transitionSpec = { (Motion.riseIn() togetherWith Motion.sinkOut()) using androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() } },
+                contentAlignment = Alignment.BottomCenter, label = "bottom",
+            ) { mode ->
+            if (mode == "policies") {
+                val ids = policySel.picked ?: policiesLast.orEmpty()
                 Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    Modifier.fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, bottom = LocalBottomInset.current + 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -513,9 +580,10 @@ fun NodesScreen(
                         Modifier.weight(1f), kind = BtnKind.Danger, enabled = ids.isNotEmpty(), icon = NbIcons.Trash,
                     )
                 }
-            } else if (sel != null) {
+            } else if (mode == "pick") {
+                val sel = picked ?: pickedLast.orEmpty()
                 Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    Modifier.fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, bottom = LocalBottomInset.current + 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -537,11 +605,16 @@ fun NodesScreen(
                     kotlinx.coroutines.delay(4000)
                     tip = false
                 }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
                 Row(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = LocalBottomInset.current),
+                    Modifier.padding(end = 10.dp, bottom = LocalBottomInset.current),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AnimatedVisibility(tip, enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End), exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End)) {
+                    AnimatedVisibility(
+                        tip,
+                        enter = Motion.fadeIn() + expandHorizontally(Motion.slow(), expandFrom = Alignment.End),
+                        exit = Motion.fadeOut() + shrinkHorizontally(Motion.base(), shrinkTowards = Alignment.End),
+                    ) {
                         Text(
                             T("长按可测速"), color = c.bg, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(10.dp)).background(c.text.copy(alpha = 0.88f))
@@ -571,17 +644,20 @@ fun NodesScreen(
                             .glass(backdrop, radius = 28.dp, refraction = 10.dp, tint = c.accentStrong.copy(alpha = 0.78f), solid = c.accentStrong)
                     }
                 }
+                }
+            }
             }
         },
     ) { pad ->
         // another group (or 分组代理): the list comes in from the side of the
         // group's place in the group list, as on Windows
         val swap = remember { androidx.compose.animation.core.Animatable(0f) }
-        val sideKey: Any = if (showPolicies) "policies" else if (allMode) "all" else state.currentGroupId
         var lastKey by remember { mutableStateOf(sideKey) }
         LaunchedEffect(sideKey) {
             if (sideKey == lastKey) return@LaunchedEffect
-            if (fromCard) {
+            // changed by the card (the list moved with the finger), or from a page of this tab
+            // (it slides away over the new list): the list has no slide of its own then
+            if (fromCard || groupPage.currentState || warpShown.currentState) {
                 fromCard = false
                 lastKey = sideKey
                 return@LaunchedEffect
@@ -612,7 +688,7 @@ fun NodesScreen(
             }
             if (query == null && picked == null && !policySel.active) {
                 item(key = "mode-switch") {
-                    Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(nbItem(itemMotion).padding(bottom = 10.dp)) {
                         dev.efah.nextbox.ui.Segmented(
                             listOf(T("节点 %d", allNodes.size), T("代理组 %d", policies.size)), if (showPolicies) 1 else 0,
                             { at ->
@@ -622,10 +698,10 @@ fun NodesScreen(
                             },
                             height = 42.dp,
                         )
-                        if (showPolicies) {
+                        NbReveal(showPolicies) {
                             Text(
                                 T("代理组：从一批节点里自动挑一个来用。可以当出口，也可以让某条规则走它。"),
-                                style = NbType.small, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp),
+                                style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
                             )
                         }
                     }
@@ -641,7 +717,7 @@ fun NodesScreen(
                             val dir = if (key.isEmpty()) "" else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
                             allSort = (if (dir.isEmpty()) "" else key) to dir
                         },
-                        modifier = Modifier.padding(bottom = 10.dp),
+                        modifier = nbItem(itemMotion).padding(bottom = 10.dp),
                     )
                 }
             }
@@ -649,7 +725,7 @@ fun NodesScreen(
                 item(key = "group-card") {
                     // the card's menu opens where the finger is (NbContextMenu)
                     var cardAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                    Box(Modifier.padding(bottom = 10.dp).pressPosition { cardAt = it }) {
+                    Box(nbItem(itemMotion).padding(bottom = 10.dp).pressPosition { cardAt = it }) {
                         GroupCard(
                             cardPager, cardPages, allNodes, policies, state.selectedPolicy, updating,
                             onOpenList = { groupSheet = true },
@@ -669,8 +745,10 @@ fun NodesScreen(
                                 }
                             },
                         )
+                        // the menu keeps its rows while it fades out (cardMenu is null by then)
+                        val menuGroup = rememberLast(cardMenu)
                         dev.efah.nextbox.ui.NbContextMenu(cardMenu != null, cardAt, { cardMenu = null }) {
-                            cardMenu?.let { g -> GroupMenuItems(g, { cardMenu = null }) { groupAction(g, it) } }
+                            menuGroup?.let { g -> GroupMenuItems(g, { cardMenu = null }) { groupAction(g, it) } }
                         }
                     }
                 }
@@ -679,7 +757,7 @@ fun NodesScreen(
                 items(policies, key = { "p" + it.id }) { p ->
                     val used = state.selectedPolicy == p.id
                     val lit by animateColorAsState(if (flash == "p" + p.id) c.accent else Color.Transparent, dev.efah.nextbox.ui.Motion.slow(), label = "plit")
-                    Box(Modifier.padding(bottom = 8.dp).animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast()).then(follow).border(2.dp, lit, RoundedCornerShape(20.dp))) {
+                    Box(Modifier.padding(bottom = 8.dp).then(nbItem(itemMotion)).then(follow).border(2.dp, lit, RoundedCornerShape(20.dp))) {
                     PolicyUseCard(
                         p, used, if (used) runningNode else 0L,
                         picking = policySel.active, picked = policySel.has(p.id),
@@ -742,11 +820,11 @@ fun NodesScreen(
                     }
                 }
                 if (policies.isEmpty()) {
-                    item(key = "policy-empty") { EmptyHint(T("还没有代理组"), T("把几个节点编成一个代理组，让它自己挑最快的")) }
+                    item(key = "policy-empty") { EmptyHint(T("还没有代理组"), T("把几个节点编成一个代理组，让它自己挑最快的"), nbItem(itemMotion)) }
                 }
                 item(key = "policy-new") {
                     Box(
-                        follow.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+                        nbItem(itemMotion).then(follow).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
                             .border(1.5.dp, c.muted.copy(alpha = 0.45f), RoundedCornerShape(23.dp))
                             .clickable { onEditPolicy(0) },
                         contentAlignment = Alignment.Center,
@@ -758,7 +836,7 @@ fun NodesScreen(
                     item(key = "policy-hint") {
                         Text(
                             T("在“节点”里选择一个节点，即可改回单个节点。"), style = NbType.small, color = c.muted,
-                            modifier = follow.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = nbItem(itemMotion).then(follow).fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
                 }
@@ -766,7 +844,7 @@ fun NodesScreen(
             }
             if (Repo.ADDING in updating) {
                 item(key = "adding") {
-                    NbCard(follow.fillMaxWidth().padding(bottom = 8.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                    NbCard(nbItem(itemMotion).then(follow).fillMaxWidth().padding(bottom = 8.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
                             Spacer(Modifier.width(12.dp))
@@ -777,7 +855,7 @@ fun NodesScreen(
             }
             if (shown.isEmpty()) {
                 item(key = "empty") {
-                    Box(follow) {
+                    Box(nbItem(itemMotion).then(follow)) {
                     if (profiles.isEmpty()) {
                         EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、剪贴板、文件或手动填写"))
                     } else {
@@ -793,7 +871,7 @@ fun NodesScreen(
                 var pressAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                 Box(
                     Modifier.pressPosition { pressAt = it }
-                        .animateItem(fadeInSpec = dev.efah.nextbox.ui.Motion.base(), placementSpec = if (drag.key != null) null else dev.efah.nextbox.ui.Motion.itemPlacement, fadeOutSpec = dev.efah.nextbox.ui.Motion.fast())
+                        .then(nbItem(itemMotion, place = drag.key == null))
                         .then(follow)
                         .dragRow(drag, p.id)
                         .longPressDrag(
@@ -857,7 +935,9 @@ fun NodesScreen(
 
     if (unlockFor != 0L) UnlockSheet(unlockFor) { unlockFor = 0L }
 
-    if (groupSheet) {
+    // The group list: a page of this tab that slides in from the right and out again, back and
+    // a pick included. While it leaves, the list under it is already the group picked.
+    TabPage(groupPage) {
         GroupSheet(
             state.groups, state.currentGroupId, showPolicies, policies, state.selectedPolicy,
             allSelected = allMode && !showPolicies,
@@ -882,14 +962,16 @@ fun NodesScreen(
                 showPolicies = true
                 scope.launch { Repo.loadPolicies() }
             },
-            onNewGroup = { groupSheet = false; dialog = "group" },
+            onNewGroup = { groupSheet = false; afterGroupPage[0] = { dialog = "group" } },
             onAction = { g, action ->
                 groupSheet = false
                 picked = null
-                scope.launch {
-                    if (g.id != state.currentGroupId) Repo.selectGroup(g.id)
-                    // the page's list may still be the group switched away from
-                    if (action == "test") testGroup(Repo.allProfiles().filter { it.groupId == g.id }.map { it.id }) else groupAction(g, action)
+                afterGroupPage[0] = {
+                    scope.launch {
+                        if (g.id != Repo.state.value.currentGroupId) Repo.selectGroup(g.id)
+                        // the page's list may still be the group switched away from
+                        if (action == "test") testGroup(Repo.allProfiles().filter { it.groupId == g.id }.map { it.id }) else groupAction(g, action)
+                    }
                 }
             },
             onDismiss = { groupSheet = false },
@@ -899,25 +981,28 @@ fun NodesScreen(
     // 3.0: the ways to add, as two rows of four (bring in / make new) and one more row.
     // A fixed panel: nothing in it scrolls.
     if (sheet) {
-        NbSheet({ sheet = false }, scroll = false) {
+        val panel = rememberCloser()
+        // a tile: the panel slides away first, then what the tile stands for opens
+        fun go(then: () -> Unit) = panel.close { sheet = false; then() }
+        NbSheet({ sheet = false }, scroll = false, closer = panel) {
             Text(T("添加节点"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(start = 4.dp))
             AddCaption(T("导入"))
             Row {
-                AddTile(NbIcons.Rss, T("订阅链接"), Modifier.weight(1f)) { sheet = false; dialog = "sub" }
-                AddTile(NbIcons.Scan, T("扫二维码"), Modifier.weight(1f)) { sheet = false; onScan() }
-                AddTile(NbIcons.Clipboard, T("剪贴板"), Modifier.weight(1f)) { sheet = false; onImportClipboard() }
-                AddTile(NbIcons.File, T("文件"), Modifier.weight(1f)) { sheet = false; filePicker.launch(arrayOf("*/*")) }
+                AddTile(NbIcons.Rss, T("订阅链接"), Modifier.weight(1f)) { go { dialog = "sub" } }
+                AddTile(NbIcons.Scan, T("扫二维码"), Modifier.weight(1f)) { go { onScan() } }
+                AddTile(NbIcons.Clipboard, T("剪贴板"), Modifier.weight(1f)) { go { onImportClipboard() } }
+                AddTile(NbIcons.File, T("文件"), Modifier.weight(1f)) { go { filePicker.launch(arrayOf("*/*")) } }
             }
             AddCaption(T("新建"))
             Row {
-                AddTile(NbIcons.Edit, T("手动填写"), Modifier.weight(1f)) { sheet = false; onNew("vless") }
-                AddTile(NbIcons.Link, T("链式代理"), Modifier.weight(1f)) { sheet = false; onNewChain(0) }
-                AddTile(NbIcons.Cloud, T("WARP 节点"), Modifier.weight(1f)) { sheet = false; warpPage = true }
-                AddTile(NbIcons.Folder, T("新建分组"), Modifier.weight(1f)) { sheet = false; dialog = "group" }
+                AddTile(NbIcons.Edit, T("手动填写"), Modifier.weight(1f)) { go { onNew("vless") } }
+                AddTile(NbIcons.Link, T("链式代理"), Modifier.weight(1f)) { go { onNewChain(0) } }
+                AddTile(NbIcons.Cloud, T("WARP 节点"), Modifier.weight(1f)) { go { warpPage = true } }
+                AddTile(NbIcons.Folder, T("新建分组"), Modifier.weight(1f)) { go { dialog = "group" } }
             }
             Row(
                 Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp)).background(c.line.copy(alpha = if (c.dark) 0.5f else 0.7f))
-                    .clickable { sheet = false; receiving = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    .clickable { go { lan { receiving = true } } }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
@@ -936,7 +1021,7 @@ fun NodesScreen(
     // a file: a NextBox backup opens the usual import (its password, what to take); anything else
     // is read as nodes or a subscription's content
     BackupImportFlow(fileDoc, onDone = { fileDoc = null }, onNotBackup = onImportText)
-    if (warpPage) WarpPage(state.groups, onDismiss = { warpPage = false })
+    TabPage(warpShown) { WarpPage(state.groups, onDismiss = { warpPage = false }) }
 
     qr?.let { q -> QrDialog(q.name, q.link, q.details, q.subscription) { qr = null } }
 
@@ -965,8 +1050,8 @@ fun NodesScreen(
                         Text(T("依次经每个节点下载测试文件，每个节点最多 %d 秒或 %d MB。共 %d 个节点，最多约消耗 %s 流量。", secs, mb, ids.size, dev.efah.nextbox.ui.fmtBytes(ids.size.toLong() * mb * 1024 * 1024)))
                     }
                 },
-                confirmButton = { NbButton(T("开始"), { if (speedFor != 0L) policyTest = speedFor to "spd"; dialog = null; Repo.testSpeed(ids) }, kind = if (cellular) BtnKind.Danger else BtnKind.Primary) },
-                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+                confirmButton = { NbButton(T("开始"), { close { if (speedFor != 0L) policyTest = speedFor to "spd"; dialog = null; Repo.testSpeed(ids) } }, kind = if (cellular) BtnKind.Danger else BtnKind.Primary) },
+                dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
         "sub" -> TwoFieldDialog(
@@ -984,15 +1069,17 @@ fun NodesScreen(
                 text = { Text(T("确定删除选中的 %d 个分组代理吗？用到它们的规则会改走当前节点。", ids.size)) },
                 confirmButton = {
                     NbButton(T("删除"), {
-                        dialog = null
-                        scope.launch {
-                            for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) }
-                            // still picking among the rest; none left: done
-                            if (Repo.policies.value.isEmpty()) policySel.stop() else policySel.start()
+                        close {
+                            dialog = null
+                            scope.launch {
+                                for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) }
+                                // still picking among the rest; none left: done
+                                if (Repo.policies.value.isEmpty()) policySel.stop() else policySel.start()
+                            }
                         }
                     }, kind = BtnKind.Danger)
                 },
-                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+                dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
         "delete-all-policies" -> {
@@ -1003,11 +1090,13 @@ fun NodesScreen(
                 text = { Text(T("确定删除全部 %d 个分组代理吗？用到它们的规则会改走当前节点。", ids.size)) },
                 confirmButton = {
                     NbButton(T("全部删除"), {
-                        dialog = null
-                        scope.launch { for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) } }
+                        close {
+                            dialog = null
+                            scope.launch { for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) } }
+                        }
                     }, kind = BtnKind.Danger)
                 },
-                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+                dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
         "group" -> TwoFieldDialog(
@@ -1065,8 +1154,8 @@ fun NodesScreen(
                 onDismissRequest = { dialog = null },
                 title = { Text(T("删除分组")) },
                 text = { Text(if (dg.id == group?.id) T("“%s”和其中的 %d 个节点都会被删除。", dg.displayName, profiles.size) else T("“%s”和其中的节点都会被删除。", dg.displayName)) },
-                confirmButton = { NbButton(T("删除"), { dialog = null; scope.launch { Repo.deleteGroup(dg.id) } }, kind = BtnKind.Danger) },
-                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+                confirmButton = { NbButton(T("删除"), { close { dialog = null; scope.launch { Repo.deleteGroup(dg.id) } } }, kind = BtnKind.Danger) },
+                dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
         "delete-nodes" -> {
@@ -1081,12 +1170,14 @@ fun NodesScreen(
                 },
                 confirmButton = {
                     NbButton(T("删除"), {
-                        dialog = null
-                        picked = null
-                        scope.launch { Repo.deleteProfiles(ids) }
+                        close {
+                            dialog = null
+                            picked = null
+                            scope.launch { Repo.deleteProfiles(ids) }
+                        }
                     }, kind = BtnKind.Danger)
                 },
-                dismissButton = { NbButton(T("取消"), { dialog = null }, kind = BtnKind.Secondary) },
+                dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
     }
@@ -1155,7 +1246,10 @@ private fun NodeRow(
     last: Boolean = false,
 ) {
     val c = Nb.c
-    val fade = tween<Color>(if (flash) 250 else 700)
+    // lit up at once; the light goes out slowly, every other change takes the usual time
+    val wasFlash = remember { booleanArrayOf(false) }
+    val fade: androidx.compose.animation.core.FiniteAnimationSpec<Color> = if (!flash && wasFlash[0]) tween(700) else Motion.base()
+    androidx.compose.runtime.SideEffect { wasFlash[0] = flash }
     // The node in use: its name bold in the theme colour, the row tinted with a line
     // around it and a tick at its end (the name alone was hard to find in a long list).
     // The same tint without the line is for what is ticked while picking several, and a
@@ -1176,9 +1270,11 @@ private fun NodeRow(
         topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
         bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
     )
+    // the line around the node in use (and the lit or lifted row) comes and goes with the tint
+    val ring by animateColorAsState(c.accent.copy(alpha = if (flash) 1f else if (lifted || inUse) 0.6f else 0f), fade, label = "rowring")
+    val nameColor = selColor(selected, c.accentInk, c.text)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(bg)
-            .then(if (lifted || flash || inUse) Modifier.border(1.5.dp, c.accent.copy(alpha = if (flash) 1f else 0.6f), shape) else Modifier),
+        Modifier.fillMaxWidth().clip(shape).background(bg).border(1.5.dp, ring, shape),
     ) {
     if (!first && !lifted) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
     Row(
@@ -1207,7 +1303,7 @@ private fun NodeRow(
         }
         Column(Modifier.weight(1f)) {
             dev.efah.nextbox.ui.FlagText(
-                bare, color = if (selected) c.accentInk else c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                bare, color = nameColor, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight, style = line.copy(lineHeight = 20.sp),
             )
             if (groupName != null) Text(groupName, style = line.copy(fontSize = 11.sp, lineHeight = 15.sp), color = c.accentInk, maxLines = 1)
@@ -1235,7 +1331,7 @@ private fun NodeRow(
         }
         if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 64.dp))
         // the tick of the node in use: small, after the figures, so they keep their place
-        if (inUse) Icon(NbIcons.Check, T("正在使用"), tint = c.accentInk, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+        NbPop(inUse) { Icon(NbIcons.Check, T("正在使用"), tint = c.accentInk, modifier = Modifier.padding(start = 6.dp).size(16.dp)) }
     }
     }
 }
@@ -1298,9 +1394,9 @@ private fun WarpPage(groups: List<Group>, onDismiss: () -> Unit) {
                 )
                 @Composable
                 fun Way(on: Boolean, title: String, sub: String, onClick: () -> Unit) {
-                    NbCard(onClick = onClick, padding = PaddingValues(14.dp), border = if (on) c.accent else c.cardBorder) {
+                    NbCard(onClick = onClick, padding = PaddingValues(14.dp), border = selColor(on, c.accent, c.cardBorder)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(20.dp).clip(CircleShape).border(if (on) 6.dp else 2.dp, if (on) c.accent else c.line, CircleShape))
+                            Box(Modifier.size(20.dp).clip(CircleShape).border(selWidth(on, 6.dp, 2.dp), selColor(on, c.accent, c.line), CircleShape))
                             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                                 Text(title, fontWeight = FontWeight.Bold, color = c.text)
                                 Text(sub, style = NbType.small, color = c.muted)
@@ -1389,12 +1485,14 @@ fun TwoFieldDialog(
         },
         confirmButton = {
             NbButton(confirm, {
-                if (third != null) onThird(c3.trim())
-                if (fourth != null) onFourth(d4.trim())
-                onConfirm(a.trim(), b.trim())
+                close {
+                    if (third != null) onThird(c3.trim())
+                    if (fourth != null) onFourth(d4.trim())
+                    onConfirm(a.trim(), b.trim())
+                }
             })
         },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 

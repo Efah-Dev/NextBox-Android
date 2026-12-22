@@ -1,6 +1,9 @@
 package dev.efah.nextbox.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import dev.efah.nextbox.ui.NbPop
+import dev.efah.nextbox.ui.NbReveal
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.selColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -142,7 +145,9 @@ fun ColumnScope.ThemeEditor(pick: ThemePick, onChange: (ThemePick) -> Unit) {
             onChange(pick.copy(style = if (duo) "duo" else ""))
         })
         Spacer(Modifier.height(14.dp))
-        if (pick.duo) {
+        // 单色 ↔ 双色: one set of swatches fades into the other
+        NbSwap(pick.duo) { duo -> Column {
+        if (duo) {
             // the swatches in the middle of the page, whatever its width
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 accentPairs.forEach { (a, b) ->
@@ -157,7 +162,7 @@ fun ColumnScope.ThemeEditor(pick: ThemePick, onChange: (ThemePick) -> Unit) {
                     if (!duoCustom) editing = null
                 }
             }
-            AnimatedVisibility(duoCustom) {
+            NbReveal(duoCustom) {
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ColorChip(T("主色"), pick.accent, editing == "main") { if (editing == "main") editing = null else edit("main") }
                     dev.efah.nextbox.ui.NbTextButton(T("对调"), {
@@ -180,8 +185,9 @@ fun ColumnScope.ThemeEditor(pick: ThemePick, onChange: (ThemePick) -> Unit) {
                 WheelChip(customOn) { if (custom) editing = null else edit("main") }
             }
         }
+        } }
 
-        AnimatedVisibility(custom) {
+        NbReveal(custom) {
             Column(Modifier.padding(top = 16.dp)) {
                 SaturationValue(hsv) { s, v ->
                     hsv = floatArrayOf(hsv[0], s, v)
@@ -258,7 +264,7 @@ private fun WheelChip(on: Boolean, onClick: () -> Unit) {
     val c = Nb.c
     Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(18.dp))
-            .border(1.dp, if (on) c.accent else c.line, RoundedCornerShape(18.dp))
+            .border(1.dp, selColor(on, c.accent, c.line), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(start = 5.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -268,7 +274,7 @@ private fun WheelChip(on: Boolean, onClick: () -> Unit) {
                 Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)),
             ),
         )
-        Text(T("自定义"), color = if (on) c.accentInk else c.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+        Text(T("自定义"), color = selColor(on, c.accentInk, c.muted), fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -279,11 +285,11 @@ private fun PairSwatch(main: String, second: String, selected: Boolean, onClick:
     val a = parseHex(main)
     val b = parseHex(second)
     Box(
-        Modifier.size(36.dp).border(2.dp, if (selected) c.text else Color.Transparent, CircleShape).padding(4.dp)
+        Modifier.size(36.dp).border(2.dp, selColor(selected, c.text, c.text.copy(alpha = 0f)), CircleShape).padding(4.dp)
             .clip(CircleShape).background(Brush.linearGradient(0f to a, 0.5f to a, 0.5f to b, 1f to b)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp))
+        NbPop(selected) { Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp)) }
     }
 }
 
@@ -293,7 +299,7 @@ private fun ColorChip(label: String, hex: String, on: Boolean, onClick: () -> Un
     val c = Nb.c
     Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(12.dp))
-            .border(1.dp, if (on) c.accent else c.line, RoundedCornerShape(12.dp))
+            .border(1.dp, selColor(on, c.accent, c.line), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick).padding(start = 6.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -306,11 +312,11 @@ private fun ColorChip(label: String, hex: String, on: Boolean, onClick: () -> Un
 private fun Swatch(hex: String, selected: Boolean, onClick: () -> Unit) {
     val c = Nb.c
     Box(
-        Modifier.size(36.dp).border(2.dp, if (selected) c.text else Color.Transparent, CircleShape).padding(4.dp)
+        Modifier.size(36.dp).border(2.dp, selColor(selected, c.text, c.text.copy(alpha = 0f)), CircleShape).padding(4.dp)
             .clip(CircleShape).background(parseHex(hex)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp))
+        NbPop(selected) { Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp)) }
     }
 }
 

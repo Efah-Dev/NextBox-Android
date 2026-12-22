@@ -1,7 +1,6 @@
 package dev.efah.nextbox.ui.theme
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -126,8 +125,8 @@ fun NextBoxTheme(theme: String, accentHex: String, accent2Hex: String? = null, c
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    val accent by animateColorAsState(parseHex(accentHex), tween(400), label = "accent")
-    val second by animateColorAsState(accent2Hex?.let { parseHex(it) } ?: lerp(accent, Color.White, 0.3f), tween(400), label = "accent2")
+    val accent by animateColorAsState(parseHex(accentHex), dev.efah.nextbox.ui.Motion.slow(), label = "accent")
+    val second by animateColorAsState(accent2Hex?.let { parseHex(it) } ?: lerp(accent, Color.White, 0.3f), dev.efah.nextbox.ui.Motion.slow(), label = "accent2")
     val nb = tokens(dark, accent, if (accent2Hex != null) second else null)
     val scheme = if (dark) {
         darkColorScheme(

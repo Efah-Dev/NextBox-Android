@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.efah.nextbox.ui.Chip
 import dev.efah.nextbox.ui.LocalBottomInset
+import dev.efah.nextbox.ui.nbItem
 import dev.efah.nextbox.ui.NbField
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.T
@@ -290,7 +291,7 @@ fun AppChooser(
         }
         if (list != null && reading) {
             item(key = "reading") {
-                Row(Modifier.padding(start = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(nbItem().padding(start = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(12.dp))
                     Text(T("正在更新应用列表"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 8.dp))
                 }
@@ -298,7 +299,7 @@ fun AppChooser(
         }
         if (list == null) {
             item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
+                Box(nbItem().fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
             }
             return@LazyColumn
         }
@@ -306,7 +307,8 @@ fun AppChooser(
             val checked = a.pkg in selected
             val toggle = { onChange(if (checked) selected - a.pkg else selected + a.pkg) }
             Row(
-                Modifier
+                // the list fades in once it is read, and a ticked app moves to the top instead of jumping there
+                nbItem()
                     .fillMaxWidth()
                     .heightIn(min = 60.dp)
                     .alpha(if (enabled) 1f else 0.45f)

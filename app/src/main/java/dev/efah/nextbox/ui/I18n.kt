@@ -53,6 +53,26 @@ object Lang {
 fun wording(text: String): String =
     if (text.contains("分组代理") || text.contains("分組代理")) text.replace("分组代理", "代理组").replace("分組代理", "代理組") else text
 
+/**
+ * A message of failure in words a person can act on, as the toast shows it: what failed, then why
+ * and what to try. The core knows the faults everybody meets (no answer in time, a name that
+ * does not resolve, a server that says 403) and says them the way NextBox for Windows does; any
+ * other message stays as it is, and so does one of several lines.
+ */
+fun explained(text: String): String {
+    if (text.isEmpty() || text.contains('\n')) return text
+    return runCatching {
+        val told = org.json.JSONObject(Nbcore.explainError(text))
+        val title = told.optString("title")
+        val detail = told.optString("detail")
+        when {
+            title.isEmpty() -> text
+            detail.isEmpty() -> title
+            else -> title + (if (Lang.current == "en") ": " else "：") + detail
+        }
+    }.getOrDefault(text)
+}
+
 /** Translates a Simplified Chinese source string into the current UI language. */
 fun T(s: String): String = wording(Lang.translate(s))
 

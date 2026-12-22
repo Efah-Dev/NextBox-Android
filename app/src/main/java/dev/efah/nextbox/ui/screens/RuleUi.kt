@@ -1,20 +1,9 @@
 package dev.efah.nextbox.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.PolicyView
 import dev.efah.nextbox.data.Rule
 import dev.efah.nextbox.ui.T
-import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbColors
 
 /** A ready-made group of websites (and the IP ranges some apps connect to directly). */
@@ -235,13 +224,4 @@ object RuleUi {
         for (r in rules) if (r.kind == kind && r.target != target) r.values.filter { it in want }.forEach { out[it] = r.target }
         return out
     }
-}
-
-@Composable
-fun TargetPill(target: String, policies: List<PolicyView>, modifier: Modifier = Modifier, label: String? = null) {
-    val (bg, fg) = RuleUi.targetColors(target, Nb.c)
-    Text(
-        label ?: RuleUi.targetLabel(target, policies), color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
-    )
 }

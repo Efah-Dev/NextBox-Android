@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
@@ -100,6 +99,7 @@ import dev.efah.nextbox.ui.screens.SettingsScreen
 import dev.efah.nextbox.ui.screens.UsageScreen
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NextBoxTheme
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -217,6 +217,11 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         forward = false
         if (stack.isNotEmpty()) saved.removeState(stack.removeAt(stack.lastIndex).toString())
     }
+    /** Back to the tabs from whatever pages are open: they leave the way Back leaves them. */
+    fun closeAll() {
+        forward = false
+        stack.clear()
+    }
     var subDialog by remember { mutableStateOf<dev.efah.nextbox.data.Classified?>(null) }
     var notifyGuide by remember { mutableStateOf(false) }
     var externalImport by remember { mutableStateOf<String?>(null) }
@@ -271,7 +276,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         scope.launch {
             Repo.importText(text).onSuccess { msg ->
                 Repo.takeSkipped()?.let { s -> toast.ok(msg, T("查看")) { Repo.showSkipped(s) } } ?: toast.ok(msg)
-                stack.clear(); tab = Tab.Nodes
+                closeAll(); tab = Tab.Nodes
             }.onFailure { toast.error(it.message ?: T("导入失败")) }
         }
     }
@@ -292,7 +297,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         when (what.kind) {
             "subscription" -> if (what.likelyProxy) subDialog = what else {
                 Repo.addAuto(what.url, what.name)
-                stack.clear()
+                closeAll()
                 tab = Tab.Nodes
             }
             "nodes" -> importNodes(text)
@@ -335,7 +340,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                 }
             }
             when (intent.getStringExtra(MainActivity.EXTRA_TAB)) {
-                "nodes" -> { stack.clear(); tab = Tab.Nodes }
+                "nodes" -> { closeAll(); tab = Tab.Nodes }
             }
             if (intent.getBooleanExtra(MainActivity.EXTRA_CONNECT, false)) connect()
         }
@@ -356,7 +361,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         Core.clearLookupHint()
         val g = Repo.state.value.groups.firstOrNull { it.id == gid } ?: return@LaunchedEffect
         toast.error(T("无法解析节点地址 %s。有的机场要求用它自己的 DNS 解析节点，可以给“%s”单独设置节点域名 DNS。", host, g.displayName), T("设置")) {
-            stack.clear()
+            closeAll()
             tab = Tab.Nodes
             Repo.requestEditGroup(gid)
         }
@@ -510,6 +515,12 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                             }
                             GlassNavBar(
                                 Tab.entries[pager.currentPage], backdrop, onSelect = { tab = it },
+                                // the highlight goes with the pages while a finger moves them; a tap
+                                // sends it straight to the tab tapped
+                                place = {
+                                    if (pager.isScrollInProgress && !jumping) NavPlace(true, pager.currentPage + pager.currentPageOffsetFraction)
+                                    else NavPlace(false, (if (jumping) tab.ordinal else pager.currentPage).toFloat())
+                                },
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(start = 16.dp, end = 16.dp, bottom = navInset + 10.dp),
@@ -535,11 +546,13 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                 },
                 confirmButton = {
                     NbButton(T("导入"), {
-                        externalImport = null
-                        import(text)
+                        close {
+                            externalImport = null
+                            import(text)
+                        }
                     })
                 },
-                dismissButton = { NbButton(T("取消"), { externalImport = null }, kind = BtnKind.Secondary) },
+                dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
 
@@ -549,7 +562,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             subDialog = null
             // no name typed: the subscription's own, else asked after downloading
             if (name.isEmpty()) Repo.addAuto(sub.url, "") else Repo.addInBackground(name, sub.url)
-            stack.clear()
+            closeAll()
             tab = Tab.Nodes
         } }
         val nameAsk by Repo.nameAsk.collectAsState()
@@ -564,12 +577,14 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                 onDismissRequest = { Core.clearNoNode() },
                 title = { Text(T("没有可用的节点")) },
                 text = { Text(msg) },
-                confirmButton = { NbButton(T("知道了"), { Core.clearNoNode() }) },
+                confirmButton = { NbButton(T("知道了"), { dismiss() }) },
                 dismissButton = {
                     NbButton(T("去节点页"), {
-                        Core.clearNoNode()
-                        stack.clear()
-                        tab = Tab.Nodes
+                        close {
+                            Core.clearNoNode()
+                            closeAll()
+                            tab = Tab.Nodes
+                        }
                     }, kind = BtnKind.Secondary)
                 },
             )
@@ -582,21 +597,25 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
 
         if (notifyGuide) {
             NbAlertDialog(
-                onDismissRequest = {},
+                onDismissRequest = {}, locked = true,
                 title = { Text(T("在通知栏查看网速")) },
                 text = { Text(T("允许 NextBox 发送通知后，连接时通知栏会常驻显示实时网速和今日、本月的流量，还可以在通知里直接断开或切换节点。")) },
                 confirmButton = {
                     NbButton(T("允许通知"), {
-                        notifyGuide = false
-                        Prefs.markShown("notify_guide")
-                        notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        close {
+                            notifyGuide = false
+                            Prefs.markShown("notify_guide")
+                            notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     })
                 },
                 dismissButton = {
                     NbButton(T("以后再说"), {
-                        notifyGuide = false
-                        Prefs.markShown("notify_guide")
-                        connectNow()
+                        close {
+                            notifyGuide = false
+                            Prefs.markShown("notify_guide")
+                            connectNow()
+                        }
                     }, kind = BtnKind.Secondary)
                 },
             )
@@ -604,11 +623,23 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     }
 }
 
-/** The floating glass navigation bar with a highlight that slides to the selected tab. */
+/** Where the bar's highlight is: with the pages ([follow], at a place between two tabs) or on its way to a tab. */
+private data class NavPlace(val follow: Boolean, val at: Float)
+
+/**
+ * The floating glass navigation bar with a highlight that slides to the selected tab. [place]
+ * is read outside composition: the highlight moves with a swipe without the bar being built again.
+ */
 @Composable
-private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, place: () -> NavPlace) {
     val c = Nb.c
     val shape = RoundedCornerShape(32.dp)
+    val at = remember { androidx.compose.animation.core.Animatable(tab.ordinal.toFloat()) }
+    LaunchedEffect(Unit) {
+        snapshotFlow(place).collectLatest { p ->
+            if (p.follow) at.snapTo(p.at) else at.animateTo(p.at, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -617,10 +648,9 @@ private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, m
             .glass(backdrop, radius = 32.dp),
     ) {
         val w = maxWidth / Tab.entries.size
-        val x by animateDpAsState(w * tab.ordinal, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "nav")
         Box(
             Modifier
-                .offset(x = x)
+                .offset { androidx.compose.ui.unit.IntOffset((w.toPx() * at.value).toInt(), 0) }
                 .width(w)
                 .fillMaxHeight()
                 .padding(5.dp)
@@ -630,7 +660,8 @@ private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, m
         Row(Modifier.fillMaxSize()) {
             Tab.entries.forEach { t ->
                 val sel = t == tab
-                val color by animateColorAsState(if (sel) c.accentInk else c.muted, label = "navc")
+                val color by animateColorAsState(if (sel) c.accentInk else c.muted, Motion.base(), label = "navc")
+                val ink = selColor(sel, c.text, c.muted)
                 Column(
                     Modifier
                         .weight(1f)
@@ -645,7 +676,7 @@ private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, m
                 ) {
                     Icon(t.icon, null, tint = color, modifier = Modifier.size(22.dp))
                     Text(
-                        T(t.label), color = if (sel) c.text else c.muted, fontSize = 11.sp, maxLines = 1,
+                        T(t.label), color = ink, fontSize = 11.sp, maxLines = 1,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
@@ -670,8 +701,8 @@ private fun SubscriptionNameDialog(ask: Repo.NameAsk, onDismiss: () -> Unit, onA
                 )
             }
         },
-        confirmButton = { NbButton(T("添加"), { onAdd(name.trim().ifEmpty { ask.suggest }) }) },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
+        confirmButton = { NbButton(T("添加"), { close { onAdd(name.trim().ifEmpty { ask.suggest }) } }) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 
@@ -680,7 +711,8 @@ private fun SubscriptionNameDialog(ask: Repo.NameAsk, onDismiss: () -> Unit, onA
 private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss: () -> Unit, onAsNode: () -> Unit, onAdd: (String) -> Unit) {
     val c = Nb.c
     var name by remember { mutableStateOf(sub.name) }
-    dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss) {
+    val sheet = rememberCloser()
+    dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss, closer = sheet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
                 Icon(NbIcons.Rss, null, tint = c.accentInk, modifier = Modifier.size(22.dp))
@@ -700,11 +732,11 @@ private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss:
             modifier = Modifier.padding(top = 8.dp, start = 4.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NbButton(T("取消"), onDismiss, Modifier.weight(1f), kind = BtnKind.Secondary)
-            NbButton(T("添加订阅"), { onAdd(name.trim()) }, Modifier.weight(1f))
+            NbButton(T("取消"), { sheet.dismiss() }, Modifier.weight(1f), kind = BtnKind.Secondary)
+            NbButton(T("添加订阅"), { sheet.close { onAdd(name.trim()) } }, Modifier.weight(1f))
         }
         if (sub.likelyProxy) {
-            NbButton(T("这是一个 HTTP 代理，作为单个节点导入"), onAsNode, Modifier.fillMaxWidth().padding(top = 8.dp), kind = BtnKind.Text)
+            NbButton(T("这是一个 HTTP 代理，作为单个节点导入"), { sheet.close(onAsNode) }, Modifier.fillMaxWidth().padding(top = 8.dp), kind = BtnKind.Text)
         }
     }
 }

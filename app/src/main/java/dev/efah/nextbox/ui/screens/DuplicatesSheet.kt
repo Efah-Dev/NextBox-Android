@@ -63,12 +63,15 @@ fun DuplicatesSheet(onDismiss: () -> Unit) {
     // copies in a subscription come back with its next update when the kept node is elsewhere
     val comeBack = sets.orEmpty().any { d -> d.drop.any { groups[it.groupId]?.isSubscription == true && it.groupId != d.keep.groupId } }
 
+    val sheet = dev.efah.nextbox.ui.rememberCloser()
     // the list scrolls by itself (the rest fits): no second scroll around it
-    NbSheet(onDismiss, scroll = false) {
+    NbSheet(onDismiss, scroll = false, closer = sheet) {
         Text(T("删除重复节点"), style = NbType.big, color = c.text, modifier = Modifier.padding(bottom = 10.dp))
-        when {
-            sets == null -> Text(T("正在查找…"), style = NbType.small, color = c.muted, modifier = Modifier.padding(vertical = 16.dp))
-            sets!!.isEmpty() -> {
+        // looking, nothing found, or the list: one fades into the other
+        dev.efah.nextbox.ui.NbSwap(if (sets == null) 0 else if (sets!!.isEmpty()) 1 else 2) { found -> Column {
+        when (found) {
+            0 -> Text(T("正在查找…"), style = NbType.small, color = c.muted, modifier = Modifier.padding(vertical = 16.dp))
+            1 -> {
                 Text(T("没有重复的节点"), style = NbType.bodyBold, color = c.text)
                 Text(T("所有分组里的节点都各不相同。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             }
@@ -79,7 +82,7 @@ fun DuplicatesSheet(onDismiss: () -> Unit) {
                 )
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(max = sheetListHeight(0.45f, 420.dp))) {
                     LazyColumn(Modifier.staysInSheet(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(sets!!, key = { it.keep.id }) { d ->
+                        items(sets.orEmpty(), key = { it.keep.id }) { d ->
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, c.line, RoundedCornerShape(14.dp))) {
                                 DupRow(d.keep, if (d.running) T("正在使用") else T("保留"), keep = true, group = groups[d.keep.groupId]?.displayName.orEmpty())
                                 d.drop.forEach { p ->
@@ -102,14 +105,15 @@ fun DuplicatesSheet(onDismiss: () -> Unit) {
                 }
             }
         }
+        } }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NbButton(if (sets.isNullOrEmpty()) T("关闭") else T("取消"), onDismiss, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
+            NbButton(if (sets.isNullOrEmpty()) T("关闭") else T("取消"), { sheet.dismiss() }, Modifier.weight(1f).height(48.dp), kind = BtnKind.Secondary)
             if (!sets.isNullOrEmpty()) {
                 NbButton(T("删除 %d 个", drops), {
                         busy = true
                         scope.launch {
                             Repo.deleteDuplicates()
-                                .onSuccess { toast.ok(T("已删除 %d 个重复节点", it.toInt())); onDismiss() }
+                                .onSuccess { toast.ok(T("已删除 %d 个重复节点", it.toInt())); sheet.dismiss() }
                                 .onFailure { toast.error(it.message ?: T("删除失败")) }
                             busy = false
                         }

@@ -54,7 +54,8 @@ fun UnlockSheet(nodeId: Long, onDismiss: () -> Unit) {
     val running by Repo.unlockRun.collectAsState()
     val node = all.firstOrNull { it.id == nodeId } ?: return
     val checking = nodeId in running
-    NbSheet(onDismiss) {
+    val sheet = dev.efah.nextbox.ui.rememberCloser()
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("%s · 解锁检测", node.name), style = NbType.big, color = c.text, maxLines = 2)
         Text(
             if (node.unlockAt != 0L) T("%s检测 · 结果仅供参考，服务会调整检测方式", fmtAgo(node.unlockAt)) else T("还没有检测过"),
@@ -82,7 +83,7 @@ fun UnlockSheet(nodeId: Long, onDismiss: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NbButton(if (checking) T("检测中…") else T("重新检测"), { Repo.checkUnlock(listOf(nodeId)) }, Modifier.weight(1f), kind = BtnKind.Secondary, enabled = running.isEmpty())
-            NbButton(T("好的"), onDismiss, Modifier.weight(1f))
+            NbButton(T("好的"), { sheet.dismiss() }, Modifier.weight(1f))
         }
     }
 }

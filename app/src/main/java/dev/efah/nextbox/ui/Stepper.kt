@@ -97,8 +97,8 @@ fun NbStepper(
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
-            confirmButton = { NbButton(T("确定"), { if (ok) { onChange(n); typing = false } }, enabled = ok) },
-            dismissButton = { NbButton(T("取消"), { typing = false }, kind = BtnKind.Secondary) },
+            confirmButton = { NbButton(T("确定"), { if (ok) close { onChange(n); typing = false } }, enabled = ok) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }

@@ -77,8 +77,10 @@ fun ColumnScope.KeepGroups(onScan: () -> Unit, open: (content: String, password:
         davState = Keep.webdavState()
     }
     LaunchedEffect(Unit) { reload() }
+    // Android 17 asks before the app may talk to other devices on the local network
+    val lan = rememberLanAccess()
 
-    fun receive(text: String) {
+    fun receive(text: String) = lan {
         receiving = true
         scope.launch {
             Keep.receive(text).onSuccess { open(it, "") }.onFailure { toast.error(it.message ?: T("接收失败")) }
@@ -133,9 +135,9 @@ fun ColumnScope.KeepGroups(onScan: () -> Unit, open: (content: String, password:
 
     // ---- 局域网分享 ----
     SetGroup(T("和电脑之间传送"), foot = T("两台设备连同一个 Wi-Fi，不经过服务器。")) {
-        SetNav(T("分享到电脑"), icon = NbIcons.Send) { dialog = "share" }
+        SetNav(T("分享到电脑"), icon = NbIcons.Send) { lan { dialog = "share" } }
         SetLine()
-        SetNav(T("从电脑接收"), icon = NbIcons.Download) { dialog = "receive" }
+        SetNav(T("从电脑接收"), icon = NbIcons.Download) { lan { dialog = "receive" } }
         SetLine()
         SetNav(if (receiving) T("正在接收…") else T("扫码接收"), icon = NbIcons.Qr, sub = T("另一台手机上的分享二维码"), enabled = !receiving, onClick = onScan)
     }
@@ -178,13 +180,13 @@ private fun RemoteList(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                     else -> LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(l, key = { it.name }) { f ->
                             val at = runCatching { java.time.OffsetDateTime.parse(f.modified).toLocalDateTime().toString().replace('T', ' ').take(16) }.getOrDefault(f.name)
-                            PickRow(at, f.device.replace('_', ' ') + " · " + fmtSize(f.size)) { onPick(f.name) }
+                            PickRow(at, f.device.replace('_', ' ') + " · " + fmtSize(f.size)) { close { onPick(f.name) } }
                         }
                     }
                 }
             }
         },
-        confirmButton = { NbButton(T("关闭"), onDismiss, kind = BtnKind.Text) },
+        confirmButton = { NbButton(T("关闭"), { dismiss() }, kind = BtnKind.Text) },
     )
 }
 
@@ -235,12 +237,12 @@ private fun WebDAVDialog(start: Keep.WebDAV, onDismiss: () -> Unit, onSaved: (Ke
                 NbField(d.backupPassword, { d = d.copy(backupPassword = it) }, Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true, label = { Text(T("备份密码（可选）")) }, visualTransformation = pw, supportingText = { Text(T("备份里有订阅链接，建议加密。恢复时需要这个密码，Windows 版也能打开。")) })
             }
         },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Text) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Text) },
         confirmButton = {
             NbButton(if (busy) T("正在连接…") else T("保存"), {
                 busy = true
                 scope.launch {
-                    Keep.saveWebDAV(d).onSuccess { toast.ok(T("连接成功")); onSaved(d) }.onFailure { toast.error(it.message ?: T("连接失败")) }
+                    Keep.saveWebDAV(d).onSuccess { toast.ok(T("连接成功")); close { onSaved(d) } }.onFailure { toast.error(it.message ?: T("连接失败")) }
                     busy = false
                 }
             }, enabled = !busy && d.url.isNotBlank())
@@ -287,10 +289,14 @@ private fun ShareDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Segmented(listOf(T("全部配置"), T("只要订阅和节点")), if (all) 0 else 1, { all = it == 0 })
-                val s = share
-                if (s == null) {
+                // getting ready, waiting with the code, or over: one fades into the other
+                val shareLast = dev.efah.nextbox.ui.rememberLast(share)
+                dev.efah.nextbox.ui.NbSwap(if (share == null) 0 else if (status != "waiting") 1 else 2, contentAlignment = Alignment.TopCenter) { step ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val s = share ?: shareLast
+                if (step == 0 || s == null) {
                     Text(T("正在准备…"), style = NbType.small, color = c.muted)
-                } else if (status != "waiting") {
+                } else if (step == 1) {
                     Text(
                         when (status) {
                             "done" -> T("已发送到电脑")
@@ -308,9 +314,11 @@ private fun ShareDialog(onDismiss: () -> Unit) {
                     Text(T("%s 后失效 · 另一台手机也可以扫码", "%d:%02d".format(left / 60, left % 60)), style = NbType.small, color = c.muted)
                     Text(T("只在同一个局域网可用，传完一次就关闭。"), style = NbType.small, color = c.muted, textAlign = TextAlign.Center)
                 }
+                }
+                }
             }
         },
-        confirmButton = { NbButton(if (status == "waiting") T("停止分享") else T("关闭"), onDismiss, kind = BtnKind.Text) },
+        confirmButton = { NbButton(if (status == "waiting") T("停止分享") else T("关闭"), { dismiss() }, kind = BtnKind.Text) },
     )
 }
 
@@ -327,6 +335,7 @@ internal fun ReceiveDialog(onDismiss: () -> Unit, onReceived: (String) -> Unit) 
     var status by remember { mutableStateOf("waiting") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val dialog = dev.efah.nextbox.ui.rememberCloser()
     androidx.compose.runtime.DisposableEffect(Unit) {
         val wifi = ctx.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
         val lock = runCatching { wifi?.createMulticastLock("NextBox receive")?.apply { setReferenceCounted(false); acquire() } }.getOrNull()
@@ -344,21 +353,24 @@ internal fun ReceiveDialog(onDismiss: () -> Unit, onReceived: (String) -> Unit) 
             if (st.isNotEmpty()) status = st
             if (st == "done") {
                 val got = Keep.takeReceived()
-                if (got.isNotEmpty()) onReceived(got)
+                // the dialog pops out, then what came is shown
+                if (got.isNotEmpty()) dialog.close { onReceived(got) }
                 break
             }
             if (st.isNotEmpty() && st != "waiting") break
         }
     }
     NbAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismiss, closer = dialog,
         title = { Text(T("从电脑接收")) },
         text = {
+            val shareLast = dev.efah.nextbox.ui.rememberLast(share)
+            dev.efah.nextbox.ui.NbSwap(if (share == null) 0 else if (status != "waiting") 1 else 2, contentAlignment = Alignment.TopCenter) { step ->
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val s = share
+                val s = share ?: shareLast
                 when {
-                    s == null -> Text(T("正在准备…"), style = NbType.small, color = c.muted)
-                    status != "waiting" -> Text(
+                    step == 0 || s == null -> Text(T("正在准备…"), style = NbType.small, color = c.muted)
+                    step == 1 -> Text(
                         if (status == "failed") T("配对码输错太多次，这次分享已作废") else T("分享已结束"),
                         style = NbType.bodyBold, color = c.muted, modifier = Modifier.padding(vertical = 24.dp),
                     )
@@ -372,7 +384,8 @@ internal fun ReceiveDialog(onDismiss: () -> Unit, onReceived: (String) -> Unit) 
                     }
                 }
             }
+            }
         },
-        confirmButton = { NbButton(if (status == "waiting") T("停止") else T("关闭"), onDismiss, kind = BtnKind.Text) },
+        confirmButton = { NbButton(if (status == "waiting") T("停止") else T("关闭"), { dismiss() }, kind = BtnKind.Text) },
     )
 }

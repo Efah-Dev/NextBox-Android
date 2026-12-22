@@ -101,9 +101,14 @@ object Route {
         else -> "proxy"
     }
 
-    /** The steps the "hide steps that are off" switch hides: ad blocking and scenes while off. */
+    /**
+     * The steps the path does not show: the scenes the phone has no use for, and ad blocking
+     * while it is off and the "hide steps that are off" switch is on. Bypassing mainland China
+     * always shows (3.0.3): it is the one scene here, and hidden while off there was no way left
+     * to switch it on from the path — off, its step is greyed and offers 启用.
+     */
     fun hidden(s: Settings, r: Rule): Boolean =
-        hiddenStep(r) || s.routeHideOff && ((r.kind == "ads" && !s.blockAds) || (r.kind == "scene" && !sceneOn(s, r.values.firstOrNull().orEmpty())))
+        hiddenStep(r) || s.routeHideOff && r.kind == "ads" && !s.blockAds
 
     /** The rules where a new one goes: before "bypass mainland China", so that it applies. */
     fun insertAt(rules: List<Rule>): Int =

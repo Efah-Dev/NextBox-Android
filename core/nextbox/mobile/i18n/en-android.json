@@ -1257,5 +1257,8 @@
   "备用远程 DNS: %w": "Backup remote DNS: %w",
   "备用远程 DNS": "Backup remote DNS",
   "远程 DNS 没有回答时改问它": "Asked when the remote DNS gives no answer",
-  "留空自动选择（现在是 %s）": "Empty: chosen automatically (now %s)"
+  "留空自动选择（现在是 %s）": "Empty: chosen automatically (now %s)",
+  "需要本地网络权限": "Local network access needed",
+  "和电脑传送要访问局域网。请在系统设置里允许 NextBox 使用「附近的设备」权限。": "Sending to and receiving from a computer uses the local network. Allow the “Nearby devices” permission for NextBox in the system settings.",
+  "去设置": "Open settings"
 }

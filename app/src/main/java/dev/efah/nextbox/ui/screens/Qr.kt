@@ -267,8 +267,8 @@ fun QrDialog(name: String, link: String, details: List<Pair<String, String>> = e
                 }
             }
         },
-        confirmButton = { NbButton(T("复制链接"), { copyToClipboard(link); toast.ok(T("已复制链接")); onDismiss() }) },
-        dismissButton = { NbButton(T("关闭"), onDismiss, kind = BtnKind.Secondary) },
+        confirmButton = { NbButton(T("复制链接"), { copyToClipboard(link); toast.ok(T("已复制链接")); dismiss() }) },
+        dismissButton = { NbButton(T("关闭"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 

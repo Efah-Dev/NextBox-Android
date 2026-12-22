@@ -70,16 +70,20 @@ fun RowScope.PackageClipActions(selected: Set<String>, onApply: (Set<String>) ->
             },
             confirmButton = {
                 NbButton(T("添加到已选"), {
-                    pasted = null
-                    onApply(selected + names)
-                    toast.ok(T("已添加 %d 个", (names - selected).size))
+                    close {
+                        pasted = null
+                        onApply(selected + names)
+                        toast.ok(T("已添加 %d 个", (names - selected).size))
+                    }
                 })
             },
             dismissButton = {
                 NbButton(T("替换已选"), {
-                    pasted = null
-                    onApply(names.toSet())
-                    toast.ok(T("已替换为 %d 个", names.size))
+                    close {
+                        pasted = null
+                        onApply(names.toSet())
+                        toast.ok(T("已替换为 %d 个", names.size))
+                    }
                 }, kind = BtnKind.Secondary)
             },
         )

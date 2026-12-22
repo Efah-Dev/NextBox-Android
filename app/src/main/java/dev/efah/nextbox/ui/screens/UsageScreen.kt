@@ -1,8 +1,6 @@
 package dev.efah.nextbox.ui.screens
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +46,7 @@ import dev.efah.nextbox.ui.GlassScreen
 import dev.efah.nextbox.ui.NbAlertDialog
 import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbCard
+import dev.efah.nextbox.ui.nbItem
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.SectionTitle
 import dev.efah.nextbox.ui.T
@@ -76,6 +75,10 @@ fun UsageScreen(inside: PaddingValues? = null) {
             delay(if (status == Status.Started) 5000 else 60000)
         }
     }
+    // the day bars grow in once when the page opens (kept here: in the list's item they grew
+    // again every time the chart was scrolled back into view)
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, dev.efah.nextbox.ui.Motion.slow()) }
     // 3.0: shown inside 活动 (inside = that page's padding), where the page has its own bar;
     // clearing the figures is then a line at the end of the list
     val body: @Composable (PaddingValues) -> Unit = { pad ->
@@ -95,7 +98,7 @@ fun UsageScreen(inside: PaddingValues? = null) {
                 NbCard {
                     Text(T("最近 30 天"), style = NbType.section, color = c.muted)
                     Spacer(Modifier.height(12.dp))
-                    DayBars(report, Modifier.fillMaxWidth().height(120.dp))
+                    DayBars(report, Modifier.fillMaxWidth().height(120.dp)) { grow.value }
                     Spacer(Modifier.height(6.dp))
                     Row {
                         Text(report.days.firstOrNull()?.date?.drop(5).orEmpty(), style = NbType.small, color = c.muted, modifier = Modifier.weight(1f))
@@ -107,11 +110,11 @@ fun UsageScreen(inside: PaddingValues? = null) {
                 SectionTitle(T("节点用量"), Modifier.padding(top = 4.dp))
             }
             if (report.nodes.isEmpty()) {
-                item(key = "nodes-empty") { EmptyHint(T("还没有节点用量"), T("连接后，这里会显示每个节点用了多少流量")) }
+                item(key = "nodes-empty") { EmptyHint(T("还没有节点用量"), T("连接后，这里会显示每个节点用了多少流量"), nbItem()) }
             }
             val max = report.nodes.maxOfOrNull { it.total }?.coerceAtLeast(1) ?: 1
             items(report.nodes, key = { it.id }) { n ->
-                NbCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), modifier = Modifier.animateItem()) {
+                NbCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), modifier = nbItem()) {
                     Row {
                         Column(Modifier.weight(1f)) {
                             Text(flagged(n.name, n.region), style = NbType.bodyBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -160,44 +163,14 @@ fun UsageScreen(inside: PaddingValues? = null) {
             text = { Text(T("每日统计和所有节点的流量记录都会清零。")) },
             confirmButton = {
                 NbButton(T("清空"), {
-                    confirmReset = false
-                    scope.launch { Repo.resetUsage(); reload++ }
+                    close {
+                        confirmReset = false
+                        scope.launch { Repo.resetUsage(); reload++ }
+                    }
                 }, kind = BtnKind.Danger)
             },
-            dismissButton = { NbButton(T("取消"), { confirmReset = false }, kind = BtnKind.Secondary) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
-    }
-}
-
-/**
- * 3.0, at the top of 活动: today's and this period's traffic and the last fourteen days,
- * in one card. A tap opens the whole of it (the 用量 part of that page).
- */
-@Composable
-fun UsageSummary(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Nb.c
-    val status by Core.status.collectAsState()
-    val billingDay by Prefs.billingDay.collectAsState()
-    var report by remember { mutableStateOf(UsageReport()) }
-    val pageActive = dev.efah.nextbox.ui.LocalPageActive.current
-    LaunchedEffect(status, billingDay, pageActive) {
-        while (pageActive) {
-            report = Repo.usage()
-            kotlinx.coroutines.delay(5000)
-        }
-    }
-    NbCard(modifier, onClick = onOpen, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(T("今日"), style = NbType.small, color = c.muted, maxLines = 1)
-                Text(fmtBytes(report.today.total), style = NbType.bodyBold.copy(fontSize = 17.sp), color = c.text, maxLines = 1)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(if (billingDay == 1) T("本月") else T("本期（%s 起）", report.periodFrom.drop(5)), style = NbType.small, color = c.muted, maxLines = 1)
-                Text(fmtBytes(report.period.total), style = NbType.bodyBold.copy(fontSize = 17.sp), color = c.text, maxLines = 1)
-            }
-            DayBars(report.copy(days = report.days.takeLast(14)), Modifier.weight(1.3f).height(40.dp))
-        }
     }
 }
 
@@ -212,12 +185,10 @@ private fun TotalCard(label: String, total: Long, up: Long, down: Long, modifier
     }
 }
 
-/** One bar per day; today in the accent color. Bars grow in when shown. */
+/** One bar per day; today in the accent color. [grow] (0 to 1, read while drawing) is how far the bars have grown in. */
 @Composable
-private fun DayBars(report: UsageReport, modifier: Modifier) {
+private fun DayBars(report: UsageReport, modifier: Modifier, grow: () -> Float = { 1f }) {
     val c = Nb.c
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
     Canvas(modifier) {
         val days = report.days
         if (days.isEmpty()) return@Canvas
@@ -225,7 +196,7 @@ private fun DayBars(report: UsageReport, modifier: Modifier) {
         val gap = 4.dp.toPx()
         val w = (size.width - gap * (days.size - 1)) / days.size
         days.forEachIndexed { i, d ->
-            val h = (d.total / max) * size.height * grow.value
+            val h = (d.total / max) * size.height * grow()
             val x = i * (w + gap)
             val color = if (i == days.lastIndex) c.accent else c.accentSoft
             if (d.total > 0) {

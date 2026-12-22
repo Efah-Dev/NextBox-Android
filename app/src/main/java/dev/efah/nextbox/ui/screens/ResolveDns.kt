@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,11 +59,6 @@ object ResolveDns {
         "remote" -> T("接管 DNS")
         else -> T("智能解析")
     }
-    fun hint(value: String) = when (value) {
-        "direct" -> T("能认出国内 CDN，被封锁的网站可能解析出错")
-        "remote" -> T("经代理用远程 DNS 解析，不会被污染")
-        else -> T("先问直连 DNS，是国内地址就用它，否则改用远程 DNS")
-    }
     fun desc(value: String): String = when (value) {
         "direct" -> T("用直连 DNS 解析，能认出国内 CDN 网站；但被封锁的网站可能拿到错误的地址，导致打不开。")
         "remote" -> T("用远程 DNS 经代理解析，不会被污染；部分国内 CDN 网站可能被当成境外而走代理。")
@@ -93,8 +89,8 @@ private fun ResolveDnsPicker(value: String, content: @Composable (Int, (Int) -> 
                     T("直连 DNS 可能把被封锁的网站解析成错误的地址，表现为已连接却打不开网页（已知的境外网站不受影响）。只在国内网站被误判走代理、又确实需要直连时使用。"),
                 )
             },
-            confirmButton = { NbButton(T("仍然使用"), { warn = false; save("direct") }, kind = BtnKind.Danger) },
-            dismissButton = { NbButton(T("取消"), { warn = false }, kind = BtnKind.Secondary) },
+            confirmButton = { NbButton(T("仍然使用"), { close { warn = false; save("direct") } }, kind = BtnKind.Danger) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }
@@ -107,7 +103,8 @@ fun ResolveDnsChoice(value: String) {
     ResolveDnsPicker(value) { selected, pick ->
         Segmented(ResolveDns.labels(), selected, onSelect = pick, modifier = Modifier.padding(top = 8.dp), height = 38.dp)
     }
-    Text(ResolveDns.desc(value), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+    // what the choice means: it fades into the next one's
+    dev.efah.nextbox.ui.NbSwap(value) { v -> Text(ResolveDns.desc(v), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 6.dp)) }
 }
 
 /**
@@ -136,11 +133,13 @@ private fun ResolveDnsSheet(value: String, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     // the direct DNS waits for the second tap, below its warning
     var pendingDirect by remember { mutableStateOf(false) }
-    fun save(v: String) {
+    val sheet = dev.efah.nextbox.ui.rememberCloser()
+    // the sheet slides away, then the choice is saved
+    fun save(v: String) = sheet.close {
         scope.launch { Repo.updateSettings(buildJsonObject { put("bypassResolve", v) }) }
         onDismiss()
     }
-    NbSheet(onDismiss) {
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("绕过中国大陆 · 解析方式"), style = NbType.bodyBold.copy(fontSize = 17.sp), color = c.text)
         Text(T("只影响既不在国内网站名单、也不在境外网站名单里的网站"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
         val shown = if (pendingDirect) "direct" else value
@@ -148,8 +147,8 @@ private fun ResolveDnsSheet(value: String, onDismiss: () -> Unit) {
             val on = shown == v
             Box(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp))
-                    .border(1.5.dp, if (on) c.accentStrong else c.line, RoundedCornerShape(14.dp))
-                    .background(if (on) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+                    .border(1.5.dp, dev.efah.nextbox.ui.selColor(on, c.accentStrong, c.line), RoundedCornerShape(14.dp))
+                    .background(dev.efah.nextbox.ui.selColor(on, c.accentSoft, c.accentSoft.copy(alpha = 0f)))
                     .clickable {
                         when {
                             v == "direct" && value != "direct" -> pendingDirect = true
@@ -169,7 +168,9 @@ private fun ResolveDnsSheet(value: String, onDismiss: () -> Unit) {
                 }
             }
         }
-        if (pendingDirect) {
+        // the warning and its two buttons take the place of 完成, and give it back
+        dev.efah.nextbox.ui.NbSwap(pendingDirect) { pending -> Column {
+        if (pending) {
             Text(
                 T("被封锁的网站可能拿到错误的地址，表现为已连接却打不开网页。只有国内网站被误判走代理、又确实需要直连时再用。"),
                 style = NbType.small.copy(fontSize = 13.sp), color = c.text,
@@ -178,7 +179,8 @@ private fun ResolveDnsSheet(value: String, onDismiss: () -> Unit) {
             NbButton(T("仍然使用直连"), { save("direct") }, Modifier.fillMaxWidth().padding(top = 12.dp))
             NbButton(T("取消"), { pendingDirect = false }, Modifier.fillMaxWidth().padding(top = 8.dp), kind = BtnKind.Secondary)
         } else {
-            NbButton(T("完成"), onDismiss, Modifier.fillMaxWidth(), kind = BtnKind.Secondary)
+            NbButton(T("完成"), { sheet.dismiss() }, Modifier.fillMaxWidth(), kind = BtnKind.Secondary)
         }
+        } }
     }
 }

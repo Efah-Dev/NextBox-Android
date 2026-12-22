@@ -157,6 +157,8 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
                 TargetChips(target, policies) { target = it }
             }
+            // (one block: the pasting field opens and closes under its line)
+            Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(T("内容"), style = NbType.bodyBold.copy(fontSize = 14.sp), color = c.text)
                 InfoIcon(
@@ -170,7 +172,7 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
                     modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { bulkOpen = !bulkOpen }.padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
-            if (bulkOpen) {
+            dev.efah.nextbox.ui.NbReveal(bulkOpen) { Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 NbField(
                     bulk, { bulk = it }, minLines = 4,
                     label = { Text(T("每行一个")) },
@@ -179,6 +181,7 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 NbButton(T("加入"), ::applyBulk, Modifier.fillMaxWidth(), enabled = bulk.isNotBlank())
+            } }
             }
 
             kinds.forEach { kind ->

@@ -55,19 +55,21 @@ fun DeadNodesDialog(g: Group, onDismiss: () -> Unit) {
                 }
             }
         },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Text) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Text) },
         confirmButton = {
             if (i.count > 0) {
                 NbButton(T("删除 %d 个", i.count), {
-                    onDismiss()
-                    scope.launch {
-                        Repo.deleteDeadNodes(g.id, exclude)
-                            .onSuccess { toast.ok(T("已删除 %d 个节点", it)) }
-                            .onFailure { toast.error(it.message ?: T("删除失败")) }
+                    close {
+                        onDismiss()
+                        scope.launch {
+                            Repo.deleteDeadNodes(g.id, exclude)
+                                .onSuccess { toast.ok(T("已删除 %d 个节点", it)) }
+                                .onFailure { toast.error(it.message ?: T("删除失败")) }
+                        }
                     }
                 }, kind = BtnKind.Danger)
             } else {
-                NbButton(T("知道了"), onDismiss, kind = BtnKind.Text)
+                NbButton(T("知道了"), { dismiss() }, kind = BtnKind.Text)
             }
         },
     )

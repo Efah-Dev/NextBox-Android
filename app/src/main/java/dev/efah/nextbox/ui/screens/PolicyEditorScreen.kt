@@ -57,6 +57,8 @@ import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.NbField
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.Segmented
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
@@ -100,7 +102,8 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             Text(T("从哪些节点里选"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             val matches = listOf("manual", "country", "keyword")
             Segmented(listOf(T("手动挑选"), T("按地区"), T("按关键字")), matches.indexOf(p.match).coerceAtLeast(0), onSelect = { p = p.copy(match = matches[it]) })
-            when (p.match) {
+            NbSwap(p.match) { match -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            when (match) {
                 "country" -> {
                     // the regions the nodes (of the chosen group) are in, most nodes first;
                     // every other region is one tap further, in a searchable list
@@ -135,13 +138,14 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                 else -> NbButton(if (p.members.isEmpty()) T("选择节点") else T("已选 %d 个节点，点击修改", p.members.size), { pickNodes = true }, Modifier.fillMaxWidth())
             }
 
-            if (p.match != "manual") {
+            if (match != "manual") {
                 Text(T("只在这个订阅或分组里找"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(T("所有分组"), p.groupId == 0L, onClick = { p = p.copy(groupId = 0) })
                     state.groups.forEach { g -> Chip(g.displayName, p.groupId == g.id, onClick = { p = p.copy(groupId = g.id) }) }
                 }
             }
+            } }
 
             Text(T("怎么选"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             val modes = listOf("auto", "speed", "fallback", "select")
@@ -150,11 +154,12 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                 // 下载最快 tests at 21:00 each day unless told otherwise
                 p = if (m == "speed" && p.mode != "speed" && p.schedule != "daily") p.copy(mode = m, schedule = "daily", times = p.times.ifEmpty { listOf("21:00") }) else p.copy(mode = m)
             })
-            if (p.mode == "select") {
+            NbSwap(p.mode) { mode -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (mode == "select") {
                 Text(T("在下面的列表里点一个节点。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             } else {
                 Text(
-                    when (p.mode) {
+                    when (mode) {
                         "speed" -> T("测下载速度，用下载最快的节点。测下载会用掉一些流量，建议每天测一两次。")
                         "fallback" -> T("用排在最前、可用的节点；前面的节点恢复后自动换回去（同 Clash 的 fallback）。")
                         else -> T("测延迟，用延迟最低的节点；当前节点不可用时立即换掉。")
@@ -187,12 +192,12 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                         style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
                     )
                 } else {
-                    val min = if (p.mode == "speed") 30 else 1
+                    val min = if (mode == "speed") 30 else 1
                     val every = maxOf(min, if (p.interval > 0) p.interval else 10)
                     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(T("测试间隔"), style = NbType.section, color = c.muted, modifier = Modifier.weight(1f))
                         dev.efah.nextbox.ui.NbStepper(
-                            every, steps = if (p.mode == "speed") listOf(30, 60, 120, 180, 360, 720) else listOf(3, 5, 10, 15, 30, 60), range = min..1440,
+                            every, steps = if (mode == "speed") listOf(30, 60, 120, 180, 360, 720) else listOf(3, 5, 10, 15, 30, 60), range = min..1440,
                             label = { T("%d 分钟", it) }, inputTitle = T("间隔（分钟）"),
                             onChange = { p = p.copy(interval = it) },
                         )
@@ -202,7 +207,7 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                         style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
                     )
                 }
-                if (p.mode == "speed") {
+                if (mode == "speed") {
                     // a download test takes the members with the lowest latency
                     val top = if (p.speedTop > 0) p.speedTop else 5
                     val perNode = remember { Repo.speedLimits().second }
@@ -220,6 +225,7 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                     )
                 }
             }
+            } }
 
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(T("现在的节点 · %d 个", preview.size), style = NbType.section.copy(fontWeight = FontWeight.Bold), color = c.text)
@@ -237,7 +243,7 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(flagged(n.name, n.region), style = NbType.body.copy(fontSize = 14.sp), color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (chosen) {
+                            dev.efah.nextbox.ui.NbPop(chosen) {
                                 Text(
                                     T("正在用"), color = c.accentInk, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(7.dp)).background(c.accentSoft).padding(horizontal = 7.dp, vertical = 2.dp),
@@ -284,11 +290,13 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             },
             confirmButton = {
                 NbButton(T("删除"), {
-                    confirmDelete = false
-                    scope.launch { Repo.deletePolicy(id).onSuccess { onClose() } }
+                    close {
+                        confirmDelete = false
+                        scope.launch { Repo.deletePolicy(id).onSuccess { onClose() } }
+                    }
                 }, kind = BtnKind.Danger)
             },
-            dismissButton = { NbButton(T("取消"), { confirmDelete = false }, kind = BtnKind.Secondary) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }
@@ -304,15 +312,15 @@ private fun RegionGrid(codes: List<String>, names: Map<String, String>, counts: 
                     val on = code == selected
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                            .background(if (on) c.accentSoft else c.card)
-                            .border(if (on) 1.5.dp else 1.dp, if (on) c.accent else c.cardBorder, RoundedCornerShape(16.dp))
+                            .background(selColor(on, c.accentSoft, c.card))
+                            .border(if (on) 1.5.dp else 1.dp, selColor(on, c.accent, c.cardBorder), RoundedCornerShape(16.dp))
                             .clickable { onPick(code) }.padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         dev.efah.nextbox.ui.FlagText(flagOf(code).ifEmpty { code }, fontSize = 26.sp)
                         Text(
                             names[code] ?: code, style = NbType.body.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            color = selColor(on, c.accentInk, c.text), fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier.padding(top = 2.dp),
                         )
                         Text(
@@ -336,7 +344,9 @@ private fun RegionPage(selected: String, onDismiss: () -> Unit, onPick: (String)
     val q = query.trim().lowercase()
     val shown = Repo.places.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.code.lowercase().contains(q) }
     // a page of its own: a long list in a bottom sheet fights the sheet over every swipe
-    PickerPage(T("选择地区"), 0, onDone = onDismiss, onDismiss = onDismiss) {
+    // (a tap picks: the page slides away, then the region is taken)
+    val page = dev.efah.nextbox.ui.rememberCloser()
+    PickerPage(T("选择地区"), 0, onDone = onDismiss, onDismiss = onDismiss, closer = page) {
         NbField(
             query, { query = it }, singleLine = true, placeholder = { Text(T("搜索地区，例如 日本 或 JP")) },
             leadingIcon = { Icon(NbIcons.Search, null, tint = c.muted) },
@@ -349,7 +359,7 @@ private fun RegionPage(selected: String, onDismiss: () -> Unit, onPick: (String)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
                             .background(if (on) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { onPick(pl.code) }.padding(horizontal = 10.dp),
+                            .clickable { page.close { onPick(pl.code) } }.padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         dev.efah.nextbox.ui.FlagText(flagOf(pl.code), Modifier.padding(end = 12.dp), fontSize = 22.sp)

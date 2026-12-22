@@ -1,10 +1,6 @@
 package dev.efah.nextbox.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -58,7 +55,14 @@ import dev.efah.nextbox.ui.BtnKind
 import dev.efah.nextbox.ui.Chip
 import dev.efah.nextbox.ui.flagged
 import dev.efah.nextbox.ui.GlowBackground
+import dev.efah.nextbox.ui.inert
 import dev.efah.nextbox.ui.LocalToast
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.NbCloser
+import dev.efah.nextbox.ui.NbPop
+import dev.efah.nextbox.ui.selColor
+import dev.efah.nextbox.ui.rememberCloser
+import dev.efah.nextbox.ui.rememberOverlayExit
 import dev.efah.nextbox.ui.NbAlertDialog
 import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbField
@@ -73,6 +77,11 @@ import dev.efah.nextbox.ui.TopBar
  * scrolls by itself, with no bottom sheet around it to drag along (a sheet
  * that fills the screen jerked while scrolling), and it has the whole screen.
  * [actions] sit in its bar, [bottom] under the content.
+ *
+ * It slides in from the right and out again, like the pages over the tabs. The back arrow
+ * and the system's back leave it that way by themselves; what else closes it (a row that
+ * picks, a button) goes through [closer]: `page.close { open = false; … }` (see [NbCloser]).
+ * [onBack], when given, is what back does instead of leaving (a page that asks first).
  */
 @Composable
 fun FullPage(
@@ -80,10 +89,15 @@ fun FullPage(
     onDismiss: () -> Unit,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     bottom: (@Composable () -> Unit)? = null,
+    closer: NbCloser = rememberCloser(),
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Nb.c
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val exit = rememberOverlayExit(closer, onDismiss)
+    val asked by rememberUpdatedState(onBack)
+    val back = { asked?.invoke() ?: closer.dismiss() }
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         LaunchedEffect(c.dark) {
             (view.parent as? DialogWindowProvider)?.window?.let { w ->
@@ -94,12 +108,11 @@ fun FullPage(
                 }
             }
         }
-        val shown = remember { MutableTransitionState(false) }.apply { targetState = true }
-        AnimatedVisibility(shown, enter = slideInVertically(dev.efah.nextbox.ui.Motion.slow()) { it / 10 } + dev.efah.nextbox.ui.Motion.fadeIn()) {
-            Box(Modifier.fillMaxSize().background(c.bg)) {
+        AnimatedVisibility(exit.visible, enter = Motion.slideIn(1), exit = Motion.slideOut(-1), label = "page") {
+            Box(Modifier.fillMaxSize().inert(exit.leaving).background(c.bg)) {
                 GlowBackground(strength = 0.6f)
                 Column(Modifier.fillMaxSize().imePadding()) {
-                    TopBar(title, leading = { BarIcon(NbIcons.Back, T("返回"), onDismiss) }, actions = actions)
+                    TopBar(title, leading = { BarIcon(NbIcons.Back, T("返回"), back) }, actions = actions)
                     Column(Modifier.weight(1f).fillMaxWidth(), content = content)
                     bottom?.invoke()
                 }
@@ -108,16 +121,23 @@ fun FullPage(
     }
 }
 
-/** A full page for picking from a long list (apps, regions, services), with a 完成 button. */
+/**
+ * A full page for picking from a long list (apps, regions, services), with a 完成 button:
+ * the page slides away, then [onDone] runs (where the caller takes the choice and drops the
+ * state that shows the page).
+ */
 @Composable
 fun PickerPage(
     title: String, count: Int, onDone: () -> Unit, onDismiss: () -> Unit,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    closer: NbCloser = rememberCloser(),
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val done by rememberUpdatedState(onDone)
     FullPage(title, onDismiss, actions, bottom = {
-        NbButton(if (count == 0) T("完成") else T("完成（%d 个）", count), onDone, Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp).fillMaxWidth().height(50.dp))
-    }, content = content)
+        NbButton(if (count == 0) T("完成") else T("完成（%d 个）", count), { closer.close { done() } }, Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp).fillMaxWidth().height(50.dp))
+    }, closer = closer, onBack = onBack, content = content)
 }
 
 private val packageName = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
@@ -156,12 +176,14 @@ fun AppPicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss: ()
                     if (!packageName.matches(v)) {
                         toast.error(T("包名格式不对，例如 com.example.app"))
                     } else {
-                        picked = picked + v
-                        manual = false
+                        close {
+                            picked = picked + v
+                            manual = false
+                        }
                     }
                 })
             },
-            dismissButton = { NbButton(T("取消"), { manual = false }, kind = BtnKind.Secondary) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }
@@ -222,8 +244,8 @@ fun ServicePicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss
                             val on = s.id in picked
                             Row(
                                 Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(if (on) c.accentSoft else c.card)
-                                    .border(1.dp, if (on) c.accentInk.copy(alpha = 0.45f) else c.cardBorder, RoundedCornerShape(14.dp))
+                                    .background(selColor(on, c.accentSoft, c.card))
+                                    .border(1.dp, selColor(on, c.accentInk.copy(alpha = 0.45f), c.cardBorder), RoundedCornerShape(14.dp))
                                     .clickable { picked = if (on) picked - s.id else picked + s.id }
                                     .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -232,13 +254,13 @@ fun ServicePicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss
                                 Spacer(Modifier.size(10.dp))
                                 Text(
                                     T(s.label), style = NbType.body.copy(fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
-                                    color = if (on) c.accentInk else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                                    color = selColor(on, c.accentInk, c.text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
                                 )
                                 Box(
-                                    Modifier.size(20.dp).clip(CircleShape).background(if (on) c.accentStrong else androidx.compose.ui.graphics.Color.Transparent)
-                                        .border(1.5.dp, if (on) c.accentStrong else c.line, CircleShape),
+                                    Modifier.size(20.dp).clip(CircleShape).background(selColor(on, c.accentStrong, c.accentStrong.copy(alpha = 0f)))
+                                        .border(1.5.dp, selColor(on, c.accentStrong, c.line), CircleShape),
                                     contentAlignment = Alignment.Center,
-                                ) { if (on) Icon(NbIcons.Check, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(12.dp)) }
+                                ) { NbPop(on) { Icon(NbIcons.Check, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(12.dp)) } }
                             }
                         }
                         if (list.chunked(2)[row].size == 1) Spacer(Modifier.weight(1f))

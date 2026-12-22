@@ -36,7 +36,8 @@ val SkippedInk = Color(0xFFD39A16)
 fun SkippedSheet(info: Skipped, onDismiss: () -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
-    NbSheet(onDismiss) {
+    val sheet = dev.efah.nextbox.ui.rememberCloser()
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("有 %d 个节点没有导入", info.count), style = NbType.big, color = c.text)
         Text(
             T("这些节点用到了内核不支持的协议或选项，其余节点已正常导入。"),
@@ -58,7 +59,7 @@ fun SkippedSheet(info: Skipped, onDismiss: () -> Unit) {
                 copyToClipboard(info.items.joinToString("\n") { (if (it.name.isNotEmpty()) it.name + "：" else "") + it.reason })
                 toast.ok(T("已复制"))
             }, Modifier.weight(1f), kind = BtnKind.Secondary)
-            NbButton(T("知道了"), onDismiss, Modifier.weight(1f))
+            NbButton(T("知道了"), { sheet.dismiss() }, Modifier.weight(1f))
         }
     }
 }

@@ -42,7 +42,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.PolicyView
+import androidx.compose.animation.animateContentSize
+import dev.efah.nextbox.ui.animColor
+import dev.efah.nextbox.ui.fadeInOnChange
 import dev.efah.nextbox.ui.FlagText
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.selColor
+import dev.efah.nextbox.ui.selWidth
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.Sorting
 import dev.efah.nextbox.ui.fmtSpeed
@@ -108,20 +115,24 @@ fun PolicyUseCard(
         onClick = onUse,
         onLongClick = onLongPress,
         padding = PaddingValues(0.dp),
-        color = if (picked) c.accentSoft else c.card,
-        border = if (used && !picking) c.accent.copy(alpha = 0.6f) else c.cardBorder,
+        // the card's tint, line and mark follow the pick and the use over a moment
+        color = animColor(if (picked) c.accentSoft else dev.efah.nextbox.ui.cardSurface()),
+        border = animColor(if (used && !picking) c.accent.copy(alpha = 0.6f) else c.cardBorder),
     ) {
         Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             dev.efah.nextbox.ui.SelectTick(picking, picked)
-            if (!picking) {
-                Box(
-                    Modifier.size(22.dp).clip(CircleShape)
-                        .border(if (used) 6.dp else 2.dp, if (used) c.accent else c.line, CircleShape),
-                )
-                Spacer(Modifier.width(12.dp))
+            // the round mark gives way to the tick while picking
+            androidx.compose.animation.AnimatedVisibility(!picking, enter = Motion.revealAcross(), exit = Motion.concealAcross()) {
+                Row {
+                    Box(
+                        Modifier.size(22.dp).clip(CircleShape)
+                            .border(selWidth(used, 6.dp, 2.dp), selColor(used, c.accent, c.line), CircleShape),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
             }
             Column(Modifier.weight(1f)) {
-                Text(p.name, style = NbType.bodyBold.copy(fontSize = 16.sp), color = if (used) c.accentInk else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name, style = NbType.bodyBold.copy(fontSize = 16.sp), color = selColor(used, c.accentInk, c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // how it chooses (or that a member is fixed), and the node it goes through now
                 Text(
                     listOfNotNull(
@@ -131,13 +142,24 @@ fun PolicyUseCard(
                     style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            when {
-                p.nodes.isEmpty() -> Text(T("没有可用节点"), style = NbType.small, color = c.bad, modifier = Modifier.padding(end = 6.dp))
-                pinned != 0L && !picking -> Text(
-                    T("恢复自动"), style = NbType.small.copy(fontWeight = FontWeight.Bold), color = c.accentInk,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.accentSoft).clickable { onPick(0L) }.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                used -> Text(T("正在使用"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk, modifier = Modifier.padding(end = if (onToggle == null) 6.dp else 0.dp))
+            // what the card says at its end: one fades into the other
+            NbSwap(
+                when {
+                    p.nodes.isEmpty() -> "empty"
+                    pinned != 0L && !picking -> "pinned"
+                    used -> "used"
+                    else -> ""
+                },
+                contentAlignment = Alignment.CenterEnd,
+            ) { badge ->
+                when (badge) {
+                    "empty" -> Text(T("没有可用节点"), style = NbType.small, color = c.bad, modifier = Modifier.padding(end = 6.dp))
+                    "pinned" -> Text(
+                        T("恢复自动"), style = NbType.small.copy(fontWeight = FontWeight.Bold), color = c.accentInk,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.accentSoft).clickable { onPick(0L) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    "used" -> Text(T("正在使用"), style = NbType.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk, modifier = Modifier.padding(end = if (onToggle == null) 6.dp else 0.dp))
+                }
             }
             // A1: fold the card to one line of figures
             if (onToggle != null && p.nodes.isNotEmpty() && !picking) {
@@ -157,8 +179,8 @@ fun PolicyUseCard(
                 Modifier
                     .widthIn(max = 200.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (on) c.accentSoft else c.card)
-                    .border(1.dp, if (on) c.accent else c.line, RoundedCornerShape(50))
+                    .background(selColor(on, c.accentSoft, c.card))
+                    .border(1.dp, selColor(on, c.accent, c.line), RoundedCornerShape(50))
                     .then(if (!picking) Modifier.clickable { onPick(n.id) } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -219,7 +241,7 @@ fun PolicyUseCard(
             val prof = profileOf(n.id)
             val ms = lat(n.id)
             val speed = speedOf(n.id)
-            Column(Modifier.fillMaxWidth().background(if (on) c.accentSoft else Color.Transparent)) {
+            Column(Modifier.fillMaxWidth().background(selColor(on, c.accentSoft, c.accentSoft.copy(alpha = 0f)))) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
                 Row(
                     Modifier.fillMaxWidth().height(56.dp)
@@ -231,7 +253,7 @@ fun PolicyUseCard(
                     Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) { if (f.isNotEmpty()) FlagText(f, fontSize = 14.sp) }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            name, fontSize = 14.sp, lineHeight = 19.sp, color = if (on) c.accentInk else c.text,
+                            name, fontSize = 14.sp, lineHeight = 19.sp, color = selColor(on, c.accentInk, c.text),
                             fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         val transport = prof?.let { dev.efah.nextbox.ui.transportLabel(it.type, it.outbound) }.orEmpty()
@@ -261,8 +283,8 @@ fun PolicyUseCard(
         ) {
             val on = dir.isNotEmpty()
             Row(
-                modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) c.accentSoft else c.line.copy(alpha = if (c.dark) 0.5f else 0.7f))
-                    .then(if (on) Modifier.border(1.5.dp, c.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)) else Modifier)
+                modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(selColor(on, c.accentSoft, c.line.copy(alpha = if (c.dark) 0.5f else 0.7f)))
+                    .border(1.5.dp, selColor(on, c.accent.copy(alpha = 0.55f), c.accent.copy(alpha = 0f)), RoundedCornerShape(14.dp))
                     .clickable(onClick = onSort).padding(start = 4.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
             ) {
@@ -272,7 +294,7 @@ fun PolicyUseCard(
                 ) {
                     androidx.compose.material3.Icon(
                         if (busy) NbIcons.Close else icon, actionLabel,
-                        tint = if (enabled || busy) c.accentInk else c.muted.copy(alpha = 0.5f), modifier = Modifier.size(18.dp),
+                        tint = selColor(enabled || busy, c.accentInk, c.muted.copy(alpha = 0.5f)), modifier = Modifier.size(18.dp).fadeInOnChange(busy),
                     )
                 }
                 Column(Modifier.padding(start = 2.dp)) {
@@ -286,7 +308,8 @@ fun PolicyUseCard(
         }
         var showAll by remember(p.id) { mutableStateOf(false) }
         androidx.compose.animation.AnimatedVisibility(!folded && p.nodes.isNotEmpty(), enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal()) {
-          Column {
+          // 显示全部 / 收起: the card grows and shrinks to its rows
+          Column(Modifier.animateContentSize(Motion.settle())) {
             val members = when (sort.by) {
                 "latency" -> Sorting.byLatency(p.nodes, sort.dir) { lat(it.id) }
                 "speed" -> Sorting.bySpeed(p.nodes, sort.dir) { speedOf(it.id) }

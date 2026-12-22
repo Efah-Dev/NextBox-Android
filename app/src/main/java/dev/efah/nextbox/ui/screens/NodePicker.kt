@@ -44,6 +44,9 @@ import dev.efah.nextbox.data.Repo
 import dev.efah.nextbox.ui.BtnKind
 import dev.efah.nextbox.ui.Chip
 import dev.efah.nextbox.ui.dragSelect
+import dev.efah.nextbox.ui.fadeInOnChange
+import dev.efah.nextbox.ui.nbItem
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.flagged
 import dev.efah.nextbox.ui.label
 import dev.efah.nextbox.ui.LocalToast
@@ -117,9 +120,10 @@ fun NodePicker(
     }
 
     // leaving with changes asks first
-    val leave = { if (picked != initial) leaving = true else onDismiss() }
+    val page = dev.efah.nextbox.ui.rememberCloser()
+    val leave = { if (picked != initial) leaving = true else page.dismiss() }
 
-    PickerPage(title, picked.size, onDone = { onDone(picked) }, onDismiss = leave) {
+    PickerPage(title, picked.size, onDone = { onDone(picked) }, onDismiss = onDismiss, closer = page, onBack = leave) {
         NbField(
             query, { query = it }, singleLine = true,
             placeholder = { Text(T("搜索节点")) },
@@ -203,16 +207,16 @@ fun NodePicker(
             items(shown, key = { it.id }) { p ->
                 val n = picked.indexOf(p.id)
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (n >= 0) c.accentSoft.copy(alpha = 0.5f) else Color.Transparent)
+                    nbItem().fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(14.dp))
+                        .background(selColor(n >= 0, c.accentSoft.copy(alpha = 0.5f), c.accentSoft.copy(alpha = 0f)))
                         .clickable { toggle(p.id) }.padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // a numbered circle for a chain's order, a tick otherwise
                     Box(
                         Modifier.padding(end = 10.dp).size(24.dp).clip(CircleShape)
-                            .background(if (n >= 0) c.accentStrong else Color.Transparent)
-                            .border(1.5.dp, if (n >= 0) c.accentStrong else c.muted, CircleShape),
+                            .background(selColor(n >= 0, c.accentStrong, c.accentStrong.copy(alpha = 0f)))
+                            .border(1.5.dp, selColor(n >= 0, c.accentStrong, c.muted), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (n >= 0) {
@@ -234,10 +238,12 @@ fun NodePicker(
                             style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (p.id in testing) {
-                        CircularProgressIndicator(Modifier.padding(end = 4.dp).size(14.dp), strokeWidth = 2.dp, color = c.accent)
-                    } else {
-                        LatencyText(latencyOf(p))
+                    Box(Modifier.fadeInOnChange(p.id in testing)) {
+                        if (p.id in testing) {
+                            CircularProgressIndicator(Modifier.padding(end = 4.dp).size(14.dp), strokeWidth = 2.dp, color = c.accent)
+                        } else {
+                            LatencyText(latencyOf(p))
+                        }
                     }
                 }
             }
@@ -249,8 +255,9 @@ fun NodePicker(
             onDismissRequest = { leaving = false },
             title = { Text(T("放弃这次的选择？")) },
             text = { Text(T("刚才勾选的变化不会保存。")) },
-            confirmButton = { NbButton(T("放弃"), { leaving = false; onDismiss() }, kind = BtnKind.Danger) },
-            dismissButton = { NbButton(T("继续选择"), { leaving = false }, kind = BtnKind.Secondary) },
+            // the question goes, then the page slides away
+            confirmButton = { NbButton(T("放弃"), { close { leaving = false; page.dismiss() } }, kind = BtnKind.Danger) },
+            dismissButton = { NbButton(T("继续选择"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }

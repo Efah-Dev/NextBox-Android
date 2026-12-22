@@ -1,10 +1,6 @@
 package dev.efah.nextbox.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -91,17 +87,13 @@ fun <K> Selection<K>.LeaveWhenEmpty(size: Int) {
 @Composable
 fun SelectTick(picking: Boolean, on: Boolean, modifier: Modifier = Modifier) {
     val c = Nb.c
-    AnimatedVisibility(
-        picking,
-        enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
-        exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
-    ) {
+    AnimatedVisibility(picking, enter = Motion.revealAcross(), exit = Motion.concealAcross()) {
         Box(
-            modifier.padding(end = 12.dp).size(22.dp).clip(CircleShape).background(if (on) c.accentStrong else Color.Transparent)
-                .border(1.5.dp, if (on) c.accentStrong else c.muted, CircleShape),
+            modifier.padding(end = 12.dp).size(22.dp).clip(CircleShape).background(selColor(on, c.accentStrong, c.accentStrong.copy(alpha = 0f)))
+                .border(1.5.dp, selColor(on, c.accentStrong, c.muted), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (on) Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp))
+            NbPop(on) { Icon(NbIcons.Check, T("已选中"), tint = Color.White, modifier = Modifier.size(14.dp)) }
         }
     }
 }

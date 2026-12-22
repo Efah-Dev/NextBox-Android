@@ -61,6 +61,10 @@ import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.NbField
 import dev.efah.nextbox.ui.NbIcons
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.NbReveal
+import dev.efah.nextbox.ui.rememberLast
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
@@ -185,14 +189,14 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
 
             // 3.0: the last addresses tried, on one line, with a way to forget them
             // (the fixed list of common sites is gone)
-            if (recent.isNotEmpty()) {
+            NbReveal(recent.isNotEmpty()) {
                 Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(T("最近"), style = NbType.small.copy(fontWeight = FontWeight.Bold), color = c.muted, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         recent.forEach { h ->
                             Text(
-                                h, style = NbType.small.copy(fontSize = 13.sp), color = if (h == input) c.accentInk else c.text, maxLines = 1,
-                                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (h == input) c.accentSoft else c.card)
+                                h, style = NbType.small.copy(fontSize = 13.sp), color = selColor(h == input, c.accentInk, c.text), maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(selColor(h == input, c.accentSoft, c.card))
                                     .clickable { input = h }.padding(horizontal = 12.dp, vertical = 7.dp),
                             )
                         }
@@ -206,7 +210,8 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                     ) { Icon(NbIcons.Trash, T("清除最近记录"), tint = c.muted, modifier = Modifier.size(18.dp)) }
                 }
             }
-            if (r == null) {
+            // the hint closes when there is a result, and opens again without one
+            NbReveal(r == null) {
                 NbCard(padding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
@@ -221,14 +226,16 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                 }
             }
             // the result: which step, where it goes out, what matched
-            androidx.compose.animation.AnimatedVisibility(
-                landed,
-                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
-                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
-            ) { if (r != null) {
+            // (while it closes, it still shows the result it had)
+            val resLast = rememberLast(r)
+            val hitLast = rememberLast(hit.takeIf { r != null })
+            NbReveal(landed) {
+                val res = r ?: resLast
+                val at = if (r != null) hit else hitLast ?: 0
+                if (res != null) {
                 val exitTarget = when {
-                    r.target == "final" -> if (direct) "direct" else "proxy"
-                    else -> r.target
+                    res.target == "final" -> if (direct) "direct" else "proxy"
+                    else -> res.target
                 }
                 val exit = when {
                     exitTarget == "proxy" -> node
@@ -240,23 +247,23 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                     else -> RuleUi.targetLabel(exitTarget, policies)
                 }
                 val what = when {
-                    r.step == "lan" -> T("局域网地址")
-                    r.step == "final" -> T("前面都没有匹配到")
-                    r.kind == "package" -> T("应用「%s」", apps.firstOrNull { it.pkg == r.value }?.label ?: r.value)
-                    r.kind == "geosite" -> T("网站分类 %s", RuleUi.services.firstOrNull { r.value in it.geosite }?.let { T(it.label) } ?: r.value)
-                    r.value.isNotEmpty() -> r.value
-                    r.step == "ads" -> T("广告域名列表")
-                    else -> steps.getOrNull(hit)?.title.orEmpty()
+                    res.step == "lan" -> T("局域网地址")
+                    res.step == "final" -> T("前面都没有匹配到")
+                    res.kind == "package" -> T("应用「%s」", apps.firstOrNull { it.pkg == res.value }?.label ?: res.value)
+                    res.kind == "geosite" -> T("网站分类 %s", RuleUi.services.firstOrNull { res.value in it.geosite }?.let { T(it.label) } ?: res.value)
+                    res.value.isNotEmpty() -> res.value
+                    res.step == "ads" -> T("广告域名列表")
+                    else -> steps.getOrNull(at)?.title.orEmpty()
                 }
                 // what the step is about, when that needs a word
                 val note = listOfNotNull(
                     when {
-                        r.step == "final" && s.routeMode == "direct" -> T("现在是全部直连。")
-                        r.step == "final" && s.routeMode == "global" -> T("现在是全局代理，规则不生效，走首页选中的节点。")
-                        r.kind == "package" -> T("这个应用的所有连接都按这条走，不看网址。")
+                        res.step == "final" && s.routeMode == "direct" -> T("现在是全部直连。")
+                        res.step == "final" && s.routeMode == "global" -> T("现在是全局代理，规则不生效，走首页选中的节点。")
+                        res.kind == "package" -> T("这个应用的所有连接都按这条走，不看网址。")
                         else -> null
                     },
-                    r.note.ifEmpty { null },
+                    res.note.ifEmpty { null },
                 ).joinToString("\n")
                 val (pillBg, pillFg) = RuleUi.targetColors(exitTarget, c)
                 NbCard(padding = PaddingValues(16.dp)) {
@@ -264,10 +271,10 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                         Box(
                             Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c.accent, if (c.duo) c.accent2 else c.accentStrong))),
                             contentAlignment = Alignment.Center,
-                        ) { Text("${hit + 1}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("${at + 1}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(T("在第 %d 步被接住", hit + 1), style = NbType.small, color = c.muted, maxLines = 1)
-                            Text(steps.getOrNull(hit)?.title.orEmpty(), fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(T("在第 %d 步被接住", at + 1), style = NbType.small, color = c.muted, maxLines = 1)
+                            Text(steps.getOrNull(at)?.title.orEmpty(), fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(
                             when (exitTarget) { "direct" -> T("直连"); "block" -> T("屏蔽"); else -> T("代理") },
@@ -286,7 +293,7 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                         }
                         Line(T("从哪里出去"), if (exitTarget == "block") T("不出去，直接拦下") else exit, bold = true, first = true)
                         Line(T("命中的是"), what)
-                        Line(T("解析到"), r.resolved.ifEmpty { T("没有解析（按域名匹配）") })
+                        Line(T("解析到"), res.resolved.ifEmpty { T("没有解析（按域名匹配）") })
                     }
                     if (note.isNotEmpty()) Text(note, style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 10.dp))
                     Row(
@@ -309,11 +316,11 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                     val isHit = landed && i == hit
                     val passed = r != null && i < hit && i <= lit
                     val after = r != null && i > hit
-                    val rowBg by animateColorAsState(if (isHit) c.accentSoft else Color.Transparent, label = "bg")
+                    val rowBg by animateColorAsState(if (isHit) c.accentSoft else c.accentSoft.copy(alpha = 0f), Motion.base(), label = "bg")
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
                     Row(Modifier.fillMaxWidth().height(44.dp).background(rowBg).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(22.dp).clip(CircleShape).background(if (isHit) c.accent else c.line),
+                            Modifier.size(22.dp).clip(CircleShape).background(selColor(isHit, c.accent, c.line)),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (isHit) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
@@ -349,12 +356,12 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                 Box(Modifier.fillMaxWidth().height(420.dp)) {
                     AppChooser(
                         selected = setOfNotNull(pkg.ifEmpty { null }),
-                        onChange = { sel -> pkg = (sel - pkg).firstOrNull() ?: ""; pickApp = false },
+                        onChange = { sel -> close { pkg = (sel - pkg).firstOrNull() ?: ""; pickApp = false } },
                         showBulkActions = false, padding = PaddingValues(0.dp),
                     )
                 }
             },
-            confirmButton = { NbButton(T("不指定应用"), { pkg = ""; pickApp = false }) },
+            confirmButton = { NbButton(T("不指定应用"), { close { pkg = ""; pickApp = false } }) },
         )
     }
     adding?.let { d -> AddRuleSheet(d, onDismiss = { adding = null }) }

@@ -64,8 +64,10 @@ fun TargetPickerPage(
     var pickNode by remember { mutableStateOf(false) }
     val q = query.trim().lowercase()
     val shown = policies.filter { q.isEmpty() || it.name.lowercase().contains(q) }
-    val pick = { t: String -> onPick(t); onDismiss() }
-    FullPage(title, onDismiss) {
+    // a tap picks: the page slides away, then the choice is taken
+    val page = dev.efah.nextbox.ui.rememberCloser()
+    val pick = { t: String -> page.close { onPick(t); onDismiss() } }
+    FullPage(title, onDismiss, closer = page) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             if (sub != null) item("sub") {
                 Text(sub, style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
@@ -144,7 +146,7 @@ private fun TargetRow(icon: ImageVector, title: String, sub: String?, on: Boolea
         } else {
             Box(
                 Modifier.size(20.dp).clip(CircleShape)
-                    .border(if (on) 6.dp else 2.dp, if (on) c.accent else c.line, CircleShape),
+                    .border(dev.efah.nextbox.ui.selWidth(on, 6.dp, 2.dp), dev.efah.nextbox.ui.selColor(on, c.accent, c.line), CircleShape),
             )
         }
     }

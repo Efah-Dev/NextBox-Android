@@ -63,7 +63,6 @@ import dev.efah.nextbox.ui.NbField
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.RowDivider
 import dev.efah.nextbox.ui.Segmented
-import dev.efah.nextbox.ui.SettingsGroup
 import dev.efah.nextbox.ui.SwitchRow
 import dev.efah.nextbox.ui.T
 import dev.efah.nextbox.ui.theme.Nb
@@ -297,7 +296,7 @@ private fun TestUrlDialog(current: String, onDismiss: () -> Unit, onConfirm: (St
                         }
                     }
                 }
-                if (choice == "custom") {
+                dev.efah.nextbox.ui.NbReveal(choice == "custom") {
                     NbField(custom, { custom = it }, singleLine = true, placeholder = { Text("https://") }, modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -305,10 +304,10 @@ private fun TestUrlDialog(current: String, onDismiss: () -> Unit, onConfirm: (St
         confirmButton = {
             NbButton(T("保存"), {
                 val url = testUrls.firstOrNull { it.first == choice }?.second ?: custom.trim()
-                if (url.startsWith("http://") || url.startsWith("https://")) onConfirm(url) else onDismiss()
+                close { if (url.startsWith("http://") || url.startsWith("https://")) onConfirm(url) else onDismiss() }
             })
         },
-        dismissButton = { NbButton(T("取消"), onDismiss, kind = BtnKind.Secondary) },
+        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
     )
 }
 
@@ -381,9 +380,9 @@ private fun ColumnScope.NotifyStylePage() {
     @Composable
     fun Option(value: String, title: String, sub: String) {
         val on = style == value
-        NbCard(onClick = { Prefs.setNotifyStyle(value) }, padding = PaddingValues(14.dp), border = if (on) c.accent else c.cardBorder) {
+        NbCard(onClick = { Prefs.setNotifyStyle(value) }, padding = PaddingValues(14.dp), border = dev.efah.nextbox.ui.selColor(on, c.accent, c.cardBorder)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(20.dp).clip(CircleShape).border(if (on) 6.dp else 2.dp, if (on) c.accent else c.line, CircleShape))
+                Box(Modifier.size(20.dp).clip(CircleShape).border(dev.efah.nextbox.ui.selWidth(on, 6.dp, 2.dp), dev.efah.nextbox.ui.selColor(on, c.accent, c.line), CircleShape))
                 Column(Modifier.padding(start = 10.dp).weight(1f)) {
                     Text(title, fontWeight = FontWeight.Bold, color = c.text)
                     Text(sub, style = NbType.small, color = c.muted)

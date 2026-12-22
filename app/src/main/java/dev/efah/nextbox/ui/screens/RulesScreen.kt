@@ -69,6 +69,13 @@ import dev.efah.nextbox.ui.dragRow
 import dev.efah.nextbox.ui.GlassScreen
 import dev.efah.nextbox.ui.LocalBottomInset
 import dev.efah.nextbox.ui.LocalToast
+import dev.efah.nextbox.ui.animColor
+import dev.efah.nextbox.ui.Motion
+import dev.efah.nextbox.ui.NbReveal
+import dev.efah.nextbox.ui.NbSwap
+import dev.efah.nextbox.ui.rememberCloser
+import dev.efah.nextbox.ui.rememberLast
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.NbField
@@ -175,11 +182,13 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 6.dp, bottom = LocalBottomInset.current + 24.dp),
         ) {
-            if (s.routeMode != "rule") {
+            // the mode the banner is about (kept while the banner closes)
+            val bannerMode = rememberLast(s.routeMode.takeIf { it != "rule" })
+            NbReveal(s.routeMode != "rule") {
                 // what this mode does, and the way to the mode the path is for
                 NbCard(Modifier.fillMaxWidth().padding(bottom = 12.dp), padding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), color = c.accentSoft.copy(alpha = 0.6f)) {
                     Text(
-                        if (s.routeMode == "global") T("全局代理：除局域网和广告拦截外，全部流量经当前节点；以下步骤暂不生效。")
+                        if (bannerMode == "global") T("全局代理：除局域网和广告拦截外，全部流量经当前节点；以下步骤暂不生效。")
                         else T("全部直连：不经过代理；以下步骤暂不生效。"),
                         style = NbType.small.copy(fontSize = 13.sp, lineHeight = 19.sp), color = c.text,
                     )
@@ -191,7 +200,9 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                 }
             }
 
-            if (textMode) {
+            // 文本 ↔ 卡片: one fades into the other
+            NbSwap(textMode) { asText -> Column {
+            if (asText) {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         T("文本模式 · 每行一条规则"),
@@ -215,8 +226,13 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Prefs.setRuleTextMode(true) }.padding(horizontal = 6.dp, vertical = 4.dp),
                     )
                 }
+                val shown = rules.indices.filter { !Route.hidden(s, rules[it]) }
+                val keys = Route.keys(rules)
+                val shownKeys = shown.map { keys[it] }
+                // 简约 ↔ 详细: the whole path fades from one look into the other
+                NbSwap(detailed) { full -> Column {
                 // where connections come from (with the detailed cards; the list starts at step 1)
-                if (detailed) {
+                if (full) {
                 val start = when {
                     routeScope != Prefs.SCOPE_APPS -> T("手机上所有应用")
                     appMode == Prefs.APPS_EXCLUDE -> T("除了排除的 %d 个应用", apps.size)
@@ -237,30 +253,31 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
 
                 // 1: LAN, fixed
                 StepCard(
-                    number = 1, active = true, last = false, fixed = true, detailed = detailed,
+                    number = 1, active = true, last = false, fixed = true, detailed = full,
                     title = T("局域网和本机地址"), tag = null, sub = T("192.168.x.x、10.x.x.x、127.0.0.1 等"),
                     exit = T("直连"), exitTarget = "direct",
                 )
 
-                val shown = rules.indices.filter { !Route.hidden(s, rules[it]) }
-                val keys = Route.keys(rules)
-                val shownKeys = shown.map { keys[it] }
                 // keyed: a moved step keeps its own composition (and the drag
                 // gesture running in it), instead of the slot it moved out of
-                shown.forEachIndexed { k, i -> key(keys[i]) {
+                // (every step that can show: ad blocking that is off and hidden stays in the
+                // column, folded, so that it opens and closes instead of popping in and out)
+                rules.indices.filter { !Route.hiddenStep(rules[it]) }.forEach { i -> key(keys[i]) {
                     val r = rules[i]
                     val key = keys[i]
+                    // the steps shown before this one: its number on the path, after the fixed first
+                    val k = shown.count { it < i }
                     val on = Route.active(s, r)
                     val target = Route.target(s, r)
-                    val handle = Modifier.longPressReorder(drag, key, shownKeys, gap = if (detailed) 6.dp else 0.dp) { from, to ->
+                    val handle = Modifier.longPressReorder(drag, key, shownKeys, gap = if (full) 6.dp else 0.dp) { from, to ->
                         local = Route.move(local ?: s.rules, (local ?: s.rules).indices.filter { !Route.hidden(s, (local ?: s.rules)[it]) }, from, to)
                     }
                     // only the card moves: the numbers and the line stay where they are
                     val card = Modifier.dragRow(drag, key)
                     Box(Modifier.dragAbove(drag, key)) {
                         when {
-                            r.kind == "ads" -> StepCard(
-                                number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = detailed,
+                            r.kind == "ads" -> NbReveal(!Route.hidden(s, r)) { StepCard(
+                                number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = full,
                                 title = T("屏蔽广告"), tag = T("内置"),
                                 sub = when {
                                     !s.blockAds -> T("已关闭")
@@ -273,11 +290,11 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                                 checked = s.blockAds,
                                 onToggle = { v -> scope.launch { Repo.updateSettings(buildJsonObject { put("blockAds", v) }) } },
                                 onClick = { adsSheet = true },
-                            )
+                            ) }
                             r.kind == "scene" -> {
                                 val id = r.values.firstOrNull().orEmpty()
                                 StepCard(
-                                    number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = detailed,
+                                    number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = full,
                                     title = Route.sceneTitle(id), tag = T("内置"),
                                     sub = when {
                                         !Route.sceneOn(s, id) -> T("已关闭")
@@ -291,11 +308,13 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                                     onOption = if (id == "cn") ({ sceneSheet = id }) else null,
                                     checked = Route.sceneOn(s, id),
                                     onToggle = { v -> scope.launch { Repo.saveRules(s.rules, s.scenes.map { if (it.id == id) it.copy(enabled = v) else it }) } },
+                                    // off, the step stays on the path and is switched on right there, as on the home page
+                                    onEnable = if (id == "cn" && !Route.sceneOn(s, id)) ({ scope.launch { Repo.setBypass(true) } }) else null,
                                     onClick = { sceneSheet = id },
                                 )
                             }
                             else -> StepCard(
-                                number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = detailed,
+                                number = k + 2, active = on, last = false, reorder = handle, cardModifier = card, detailed = full,
                                 title = Route.title(r, appLabel), tag = if (r.isSet) T("规则集") else null,
                                 sub = when {
                                     r.kind == "process" -> T("电脑程序，只在 Windows 版生效")
@@ -318,12 +337,13 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                 // last: everything else, fixed; in rule mode it goes where the user says
                 val finalTarget = Route.finalTarget(s, policies)
                 StepCard(
-                    number = shown.size + 2, active = true, last = true, fixed = true, detailed = detailed,
+                    number = shown.size + 2, active = true, last = true, fixed = true, detailed = full,
                     title = T("其余流量"), tag = null, sub = T("上面都没有命中的"),
                     exit = exitLabel(finalTarget), exitTarget = finalTarget,
                     onExitClick = if (s.routeMode == "rule") ({ finalSheet = true }) else null,
                     onClick = if (s.routeMode == "rule") ({ finalSheet = true }) else null,
                 )
+                } }
 
                 var addMenu by remember { mutableStateOf(false) }
                 val dash = c.muted.copy(alpha = 0.55f)
@@ -344,12 +364,14 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                     }
                     // 3.0: a short panel from the bottom (three fixed rows, nothing to scroll)
                     // instead of a menu that opened at the button's left edge
-                    if (addMenu) NbSheet(onDismiss = { addMenu = false }, scroll = false) {
+                    val addPanel = rememberCloser()
+                    // the panel slides away, then what was chosen opens
+                    if (addMenu) NbSheet(onDismiss = { addMenu = false }, scroll = false, closer = addPanel) {
                         Text(T("添加到路由路径"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AddWay(NbIcons.Plus, T("一条规则"), T("一个域名、一个应用或一段 IP，直接指定怎么走")) { addMenu = false; adding = RuleDraft() }
-                            AddWay(NbIcons.Layers, T("规则集"), T("把很多条规则收成一步，整组一起指定去向")) { addMenu = false; onEditSet(-1) }
-                            AddWay(NbIcons.Apps, T("按服务添加"), T("从常用服务里选：YouTube、Telegram、OpenAI…")) { addMenu = false; pickService = true }
+                            AddWay(NbIcons.Plus, T("一条规则"), T("一个域名、一个应用或一段 IP，直接指定怎么走")) { addPanel.close { addMenu = false; adding = RuleDraft() } }
+                            AddWay(NbIcons.Layers, T("规则集"), T("把很多条规则收成一步，整组一起指定去向")) { addPanel.close { addMenu = false; onEditSet(-1) } }
+                            AddWay(NbIcons.Apps, T("按服务添加"), T("从常用服务里选：YouTube、Telegram、OpenAI…")) { addPanel.close { addMenu = false; pickService = true } }
                         }
                     }
                 }
@@ -378,7 +400,9 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onTest(tryHost.trim()) }),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )
-                    tryHit?.let { m ->
+                    val hitLast = rememberLast(tryHit)
+                    NbReveal(tryHit != null) {
+                        val m = tryHit ?: hitLast ?: return@NbReveal
                         fun at(i: Int) = shown.indexOf(i).takeIf { it >= 0 }
                         val (n, title) = when (m.step) {
                             "lan" -> 1 to T("局域网和本机地址")
@@ -400,6 +424,7 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                     }
                 }
             }
+            } }
 
             if (onClose != null) {
             // 分组代理: groups of nodes a rule or a scene can send traffic to (as in the Windows settings)
@@ -410,7 +435,7 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
             )
             // 多选 (long press a group): test or delete several
             val policyIds = policies.map { it.id }
-            androidx.compose.animation.AnimatedVisibility(policySel.active) {
+            NbReveal(policySel.active) {
                 dev.efah.nextbox.ui.SelectionBar(
                     policySel.count, policySel.all(policyIds), { policySel.toggleAll(policyIds) }, { policySel.stop() },
                     Modifier.padding(bottom = 8.dp),
@@ -436,13 +461,13 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                     )
                     dev.efah.nextbox.ui.RowDivider()
                 }
-                if (!policySel.active) Row(
+                NbReveal(!policySel.active) { Row(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onEditPolicy(0) }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(NbIcons.Plus, null, tint = c.accentInk, modifier = Modifier.size(18.dp))
                     Text(T("新建分组代理"), color = c.accentInk, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
-                }
+                } }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -467,14 +492,16 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
             text = { Text(T("确定删除选中的 %d 个分组代理吗？用到它们的规则会改走当前节点。", ids.size)) },
             confirmButton = {
                 NbButton(T("删除"), {
-                    deletingPolicies = false
-                    scope.launch {
-                        for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) }
-                        policySel.stop()
+                    close {
+                        deletingPolicies = false
+                        scope.launch {
+                            for (id in ids) Repo.deletePolicy(id).onFailure { toast.error(it.message ?: T("删除失败")) }
+                            policySel.stop()
+                        }
                     }
                 }, kind = BtnKind.Danger)
             },
-            dismissButton = { NbButton(T("取消"), { deletingPolicies = false }, kind = BtnKind.Secondary) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
     adding?.let { d -> AddRuleSheet(d, onDismiss = { adding = null }) }
@@ -538,12 +565,14 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
             text = { Text(T("会删除你添加的所有规则和规则集，步骤顺序恢复成刚安装时的样子，并开启「绕过中国大陆」。路由模式、屏蔽广告和分组代理不变。")) },
             confirmButton = {
                 NbButton(T("恢复默认"), {
-                    confirmReset = false
-                    val (r, sc) = Route.defaults()
-                    scope.launch { Repo.saveRules(r, sc).onSuccess { toast.ok(T("已恢复默认分流规则")) } }
+                    close {
+                        confirmReset = false
+                        val (r, sc) = Route.defaults()
+                        scope.launch { Repo.saveRules(r, sc).onSuccess { toast.ok(T("已恢复默认分流规则")) } }
+                    }
                 }, kind = BtnKind.Danger)
             },
-            dismissButton = { NbButton(T("取消"), { confirmReset = false }, kind = BtnKind.Secondary) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }
@@ -568,7 +597,8 @@ private fun RulesText(s: Settings, policies: List<PolicyView>) {
         minLines = 12,
         modifier = Modifier.fillMaxWidth(),
     )
-    if (errors.isNotEmpty()) {
+    NbSwap(errors.isNotEmpty()) { bad -> Column {
+    if (bad) {
         errors.take(5).forEach { Text(it, style = NbType.small, color = c.bad, modifier = Modifier.padding(top = 4.dp)) }
     } else {
         Text(
@@ -576,6 +606,7 @@ private fun RulesText(s: Settings, policies: List<PolicyView>) {
             style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 6.dp, start = 4.dp),
         )
     }
+    } }
 }
 
 @Composable
@@ -651,11 +682,15 @@ fun StepCard(
     onOption: (() -> Unit)? = null,
     /** On the card only (see dragRow): the dot and the line stay in place. */
     cardModifier: Modifier = Modifier,
+    /** 简约: the step is off and can be switched on right here — 启用 takes the exit's place (详细 has the switch). */
+    onEnable: (() -> Unit)? = null,
 ) {
     val c = Nb.c
     val (bg, fg) = RuleUi.targetColors(exitTarget, c)
     // a dot takes the colours of the step that moves into its place
-    val anim = androidx.compose.animation.core.tween<Color>(220)
+    val anim = Motion.base<Color>()
+    // 1 while the step takes part, 0 while it is off: it greys and lights up over a moment
+    val live by androidx.compose.animation.core.animateFloatAsState(if (active || highlight) 1f else 0f, Motion.base(), label = "live")
     val dotFill by animateColorAsState(if (highlight) fg else if (active) c.card else c.line.copy(alpha = 0.4f), anim, label = "dotFill")
     val dotRing by animateColorAsState(if (active || highlight) fg else c.line, anim, label = "dotRing")
     val dotText by animateColorAsState(if (active) fg else c.muted, anim, label = "dotText")
@@ -668,25 +703,28 @@ fun StepCard(
             bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
         )
         Column(
-            Modifier.fillMaxWidth().then(cardModifier).then(reorder ?: Modifier).clip(shape).background(if (highlight) bg else c.card)
+            Modifier.fillMaxWidth().then(cardModifier).then(reorder ?: Modifier).clip(shape).background(animColor(if (highlight) bg else c.card))
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         ) {
             if (number > 1) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+            // a step that takes no part is greyed, each piece by itself: 启用 keeps its full colour
+            val dim = Modifier.alpha(0.55f + 0.45f * live)
             Row(
-                Modifier.heightIn(min = 58.dp).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp).alpha(if (active || highlight) 1f else 0.55f),
+                Modifier.heightIn(min = 58.dp).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(if (highlight) fg else c.line), contentAlignment = Alignment.Center) {
+                Box(dim.size(24.dp).clip(CircleShape).background(if (highlight) fg else c.line), contentAlignment = Alignment.Center) {
                     if (highlight) Icon(NbIcons.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
                     else Text("$number", color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Column(Modifier.weight(1f).padding(start = 12.dp).then(dim)) {
                     StepTitle(null, title)
                     Text(sub, style = NbType.small.copy(fontSize = 12.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                ExitPill(exit, active || highlight, bg, fg, onExitClick, Modifier.padding(start = 8.dp).widthIn(max = 104.dp), arrow = false)
+                if (onEnable != null) EnablePill(onEnable, Modifier.padding(start = 8.dp))
+                else ExitPill(exit, active || highlight, bg, fg, onExitClick, Modifier.padding(start = 8.dp).widthIn(max = 104.dp).then(dim), arrow = false)
                 if (reorder != null) {
-                    Icon(NbIcons.Grip, T("拖动排序"), tint = c.muted.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp, end = 4.dp).size(18.dp))
+                    Icon(NbIcons.Grip, T("拖动排序"), tint = c.muted.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp, end = 4.dp).size(18.dp).then(dim))
                 } else {
                     Spacer(Modifier.width(28.dp))
                 }
@@ -705,14 +743,14 @@ fun StepCard(
             }
         }
         NbCard(
-            Modifier.weight(1f).padding(bottom = 6.dp).then(cardModifier).then(reorder ?: Modifier).alpha(if (active || highlight) 1f else 0.7f)
-                .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)),
+            Modifier.weight(1f).padding(bottom = 6.dp).then(cardModifier).then(reorder ?: Modifier).alpha(0.7f + 0.3f * live)
+                .animateContentSize(Motion.settle()),
             onClick = onClick,
             // the title row is centred on the dot (DotTop + DotSize / 2 from the top)
             padding = PaddingValues(start = 14.dp, end = if (detailed) 8.dp else 10.dp, top = 10.dp, bottom = 10.dp),
             radius = 16.dp,
             color = if (highlight) bg else if (active) c.card else c.card.copy(alpha = 0.5f),
-            border = if (highlight) fg else c.cardBorder,
+            border = animColor(if (highlight) fg else c.cardBorder),
         ) {
             // A1: 简约 ↔ 详细 crossfades while the card changes height
             androidx.compose.animation.AnimatedContent(
@@ -773,9 +811,9 @@ fun StepCard(
 private fun TargetQuick(label: String, on: Boolean, onClick: () -> Unit) {
     val c = Nb.c
     Text(
-        label, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) c.accentInk else c.text,
-        modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(if (on) c.accentSoft else c.text.copy(alpha = 0.05f))
-            .border(1.dp, if (on) c.accent.copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(9.dp))
+        label, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = selColor(on, c.accentInk, c.text),
+        modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(selColor(on, c.accentSoft, c.text.copy(alpha = 0.05f)))
+            .border(1.dp, selColor(on, c.accent.copy(alpha = 0.5f), c.accent.copy(alpha = 0f)), RoundedCornerShape(9.dp))
             .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 6.dp),
     )
 }
@@ -816,17 +854,27 @@ private fun ExitPill(exit: String, lit: Boolean, bg: Color, fg: Color, onClick: 
     val c = Nb.c
     Row(
         modifier.clip(RoundedCornerShape(8.dp))
-            .background(if (lit) bg else c.line.copy(alpha = 0.4f))
+            .background(animColor(if (lit) bg else c.line.copy(alpha = 0.4f)))
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(start = 8.dp, end = if (onClick != null) 4.dp else 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (arrow) "→ $exit" else exit, color = if (lit) fg else c.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            if (arrow) "→ $exit" else exit, color = animColor(if (lit) fg else c.muted), fontSize = 12.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
         if (onClick != null) Icon(NbIcons.ChevronDown, null, tint = fg, modifier = Modifier.padding(start = 2.dp).size(16.dp))
     }
+}
+
+/** 启用, where a step that is off would show its exit: a tap switches the step on. */
+@Composable
+private fun EnablePill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Nb.c
+    Text(
+        T("启用"), color = c.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(c.accentSoft).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /** A switch in a card of its own, at the top of a step's sheet. */
@@ -863,12 +911,14 @@ private fun RuleEditSheet(index: Int, onDismiss: () -> Unit) {
         else -> text.split('\n', ',', '，', ' ').map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    fun save(next: List<Rule>, msg: String) {
+    val sheet = rememberCloser()
+    // the sheet slides away, then the rules are saved
+    fun save(next: List<Rule>, msg: String) = sheet.close {
         onDismiss()
         scope.launch { Repo.saveRules(next).onSuccess { toast.ok(msg) }.onFailure { toast.error(it.message ?: T("保存失败")) } }
     }
 
-    NbSheet(onDismiss) {
+    NbSheet(onDismiss, closer = sheet) {
         Text(T("编辑规则"), style = NbType.big, color = c.text)
         Text(Route.kindLabel(rule.kind), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
         if (rule.kind != "process") {
@@ -981,12 +1031,12 @@ fun TargetChips(selected: String, policies: List<PolicyView>, withBlock: Boolean
             }
             Box(
                 Modifier.height(38.dp).clip(RoundedCornerShape(19.dp))
-                    .background(if (on) bg else Color.Transparent)
-                    .border(1.dp, if (on) fg.copy(alpha = 0.5f) else c.line, RoundedCornerShape(19.dp))
+                    .background(selColor(on, bg, bg.copy(alpha = 0f)))
+                    .border(1.dp, selColor(on, fg.copy(alpha = 0.5f), c.line), RoundedCornerShape(19.dp))
                     .clickable { if (t == "more") page = true else onPick(t) }.padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (on) fg else c.muted, fontSize = 13.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(label, color = selColor(on, fg, c.muted), fontSize = 13.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }

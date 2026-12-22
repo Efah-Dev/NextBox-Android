@@ -41,7 +41,13 @@ import dev.efah.nextbox.ui.NavRow
 import dev.efah.nextbox.ui.NbButton
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.NbLabeledField
+import dev.efah.nextbox.ui.NbPop
+import dev.efah.nextbox.ui.NbReveal
+import dev.efah.nextbox.ui.NbSwap
 import dev.efah.nextbox.ui.NbSwitch
+import dev.efah.nextbox.ui.rememberCloser
+import dev.efah.nextbox.ui.rememberLast
+import dev.efah.nextbox.ui.selColor
 import dev.efah.nextbox.ui.NbTextButton
 import dev.efah.nextbox.ui.Segmented
 import dev.efah.nextbox.ui.T
@@ -105,18 +111,23 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
             Repo.updateSettings(buildJsonObject { put("dnsOverrides", js) }).onFailure { toast.error(it.message ?: T("保存失败")) }
         }
     }
-    NbSheet(onDismiss) {
-        if (editing != -2) {
-            DnsOverrideEditor(list.getOrNull(editing), { editing = -2 }) { o ->
+    val sheet = rememberCloser()
+    // the entry the editor is about (kept while the editor fades out)
+    val editingShown = rememberLast(editing.takeIf { it != -2 }) ?: -1
+    NbSheet(onDismiss, closer = sheet) {
+        // the list and, in its place, the editor: one fades into the other
+        NbSwap(editing != -2) { edit -> Column {
+        if (edit) {
+            DnsOverrideEditor(list.getOrNull(editingShown), { editing = -2 }) { o ->
                 save(if (editing < 0) list + o else list.mapIndexed { j, x -> if (j == editing) o else x })
                 editing = -2
             }
-            return@NbSheet
+            return@Column
         }
         SheetHead(T("DNS 复写"), T("优先于远程 / 直连 DNS。机场提供的解锁 DNS 一般需要「经代理查询」。"))
         // 多选 (long press a row): turn several on or off, or delete them
         val indexes = list.indices.toList()
-        androidx.compose.animation.AnimatedVisibility(sel.active) {
+        NbReveal(sel.active) {
             val ids = sel.picked.orEmpty()
             dev.efah.nextbox.ui.SelectionBar(sel.count, sel.all(indexes), { sel.toggleAll(indexes) }, { sel.stop() }, Modifier.padding(bottom = 8.dp)) {
                 dev.efah.nextbox.ui.NbTextButton(T("启用"), { save(list.mapIndexed { j, x -> if (j in ids) x.copy(disabled = false) else x }) })
@@ -131,7 +142,7 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
             if (i > 0) HorizontalDivider(color = c.line, thickness = 0.5.dp)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (sel.has(i)) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+                    .background(selColor(sel.has(i), c.accentSoft, c.accentSoft.copy(alpha = 0f)))
                     .combinedClickable(
                         onClick = { if (sel.active) sel.toggle(i) else editing = i },
                         onLongClick = { if (!sel.active && list.size > 1) sel.start(i) },
@@ -147,12 +158,15 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
                     val n = hits.getOrNull(i)?.count ?: 0
                     if (n > 0 && !o.disabled) Text(T("含 %d 个节点", n), style = NbType.small, color = c.good)
                 }
-                if (!sel.active) IconButton(onClick = { save(list.filterIndexed { j, _ -> j != i }) }) {
-                    Icon(NbIcons.Trash, T("删除"), tint = c.muted, modifier = Modifier.size(18.dp))
+                NbPop(!sel.active) {
+                    IconButton(onClick = { save(list.filterIndexed { j, _ -> j != i }) }) {
+                        Icon(NbIcons.Trash, T("删除"), tint = c.muted, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
-        SheetButtons(T("添加"), { editing = -1 }, T("完成"), onDismiss)
+        SheetButtons(T("添加"), { editing = -1 }, T("完成")) { sheet.dismiss() }
+        } }
     }
     if (deleting) {
         val ids = sel.picked.orEmpty()
@@ -162,12 +176,14 @@ private fun DnsOverridesSheet(initial: List<DnsOverride>, onDismiss: () -> Unit)
             text = { Text(T("确定删除选中的 %d 条 DNS 复写吗？", ids.size)) },
             confirmButton = {
                 NbButton(T("删除"), {
-                    deleting = false
-                    save(list.filterIndexed { j, _ -> j !in ids })
-                    sel.start() // still picking among the rest (LeaveWhenEmpty ends it when none are left)
+                    close {
+                        deleting = false
+                        save(list.filterIndexed { j, _ -> j !in ids })
+                        sel.start() // still picking among the rest (LeaveWhenEmpty ends it when none are left)
+                    }
                 }, kind = BtnKind.Danger)
             },
-            dismissButton = { NbButton(T("取消"), { deleting = false }, kind = BtnKind.Secondary) },
+            dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
         )
     }
 }
@@ -199,13 +215,15 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
             placeholder = if (kind == 0) "netflix.com" else "nas.home.arpa", hint = T("每行一个，也可以用逗号分开"),
             error = domainError, singleLine = false, minLines = 2,
         )
-        if (kind == 0) {
-            NbLabeledField(
-                T("DNS 服务器"), server, { server = it }, placeholder = "10.8.0.53", error = serverError, mono = true,
-                hint = T("填 rcode://success 表示这些域名不解析（等于拦截）"),
-            )
-        } else {
-            NbLabeledField("IP", ips, { ips = it }, placeholder = "192.168.1.20", hint = T("每行一个，也可以用逗号分开"), error = ipError, singleLine = false, mono = true)
+        NbSwap(kind) { k ->
+            if (k == 0) {
+                NbLabeledField(
+                    T("DNS 服务器"), server, { server = it }, placeholder = "10.8.0.53", error = serverError, mono = true,
+                    hint = T("填 rcode://success 表示这些域名不解析（等于拦截）"),
+                )
+            } else {
+                NbLabeledField("IP", ips, { ips = it }, placeholder = "192.168.1.20", hint = T("每行一个，也可以用逗号分开"), error = ipError, singleLine = false, mono = true)
+            }
         }
     }
     // which nodes it also looks up the server name of, as it is typed
@@ -216,8 +234,9 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
         draftHits = if (d.isEmpty()) null
         else Repo.overrideHits(listOf(if (kind == 0) DnsOverride(domains = d, server = "-") else DnsOverride(domains = d, ips = split(ips)))).firstOrNull()
     }
-    androidx.compose.animation.AnimatedVisibility((draftHits?.count ?: 0) > 0) {
-        val h = draftHits ?: return@AnimatedVisibility
+    val hitsShown = rememberLast(draftHits?.takeIf { it.count > 0 })
+    NbReveal((draftHits?.count ?: 0) > 0) {
+        val h = hitsShown ?: return@NbReveal
         Column(
             Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(10.dp))
                 .background(Nb.c.good.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -227,7 +246,7 @@ private fun ColumnScope.DnsOverrideEditor(initial: DnsOverride?, onCancel: () ->
             if (kind == 0 && viaProxy) Text(T("解析节点地址时直接查询，不经代理：这时节点还没连上。"), style = NbType.small, color = Nb.c.muted)
         }
     }
-    if (kind == 0) {
+    NbReveal(kind == 0) {
         // lined up with the fields (a SwitchRow is indented for cards)
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable { viaProxy = !viaProxy }.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -276,13 +295,18 @@ private fun SubscriptionDnsSheet(subs: List<Group>, onDismiss: () -> Unit) {
         d.remote.takeIf { it.isNotEmpty() }?.let { T("远程 %s", it) },
         d.resolver.takeIf { it.isNotEmpty() }?.let { T("节点域名 %s", it) },
     )
-    NbSheet(onDismiss) {
-        editing?.let { g ->
+    val sheet = rememberCloser()
+    val editingShown = rememberLast(editing)
+    NbSheet(onDismiss, closer = sheet) {
+        // the list and, in its place, the editor of one subscription: one fades into the other
+        NbSwap(editing != null) { edit -> Column {
+        if (edit) {
+            val g = editing ?: editingShown ?: return@Column
             SubscriptionDnsEditor(g, { editing = null }) { remote, resolver ->
                 editing = null
                 scope.launch { Repo.setGroupDns(g.id, remote, resolver).onFailure { toast.error(it.message ?: T("保存失败")) } }
             }
-            return@NbSheet
+            return@Column
         }
         SheetHead(T("订阅专属 DNS"), T("添加或更新订阅时会自动识别。只用于这个订阅的节点，不影响其他订阅。"))
         if (subs.isEmpty()) Text(T("还没有添加订阅"), style = NbType.body, color = c.muted, modifier = Modifier.padding(vertical = 12.dp))
@@ -314,7 +338,8 @@ private fun SubscriptionDnsSheet(subs: List<Group>, onDismiss: () -> Unit) {
                 }
             }
         }
-        NbButton(T("完成"), onDismiss, Modifier.fillMaxWidth().padding(top = 16.dp))
+        NbButton(T("完成"), { sheet.dismiss() }, Modifier.fillMaxWidth().padding(top = 16.dp))
+        } }
     }
 }
 

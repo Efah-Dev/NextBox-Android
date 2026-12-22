@@ -223,27 +223,43 @@ fun GlowBackground(modifier: Modifier = Modifier, strength: Float = 1f) {
     }
 }
 
+/** The window of the dialog or bottom sheet [view] is drawn in. */
+private fun dialogWindowOf(view: View): android.view.Window? {
+    var v: Any? = view
+    while (v is View) {
+        (v as? DialogWindowProvider)?.window?.let { return it }
+        v = v.parent
+    }
+    return null
+}
+
 /**
  * Blurs what is behind the dialog (or bottom sheet) window this is composed
- * in. Android 12+; elsewhere the dialog just dims as usual.
+ * in. Android 12+; elsewhere the dialog just dims as usual. The blur and the
+ * dimming come and go with [shown] (false while the dialog plays its exit)
+ * instead of all at once.
  */
 @Composable
-fun WindowBlurBehind() {
+fun WindowBlurBehind(shown: Boolean = true) {
     if (!LocalGlass.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val view = LocalView.current
-    DisposableEffect(view) {
-        var v: Any? = view
-        var window: android.view.Window? = null
-        while (v is View && window == null) {
-            window = (v as? DialogWindowProvider)?.window
-            v = v.parent
+    val amount = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(view) {
+        val window = dialogWindowOf(view) ?: return@LaunchedEffect
+        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        var radius = -1
+        androidx.compose.runtime.snapshotFlow { amount.value }.collect { v ->
+            // the window is laid out again for each change: only for a radius that differs
+            val r = (48 * v).toInt()
+            if (r != radius) {
+                radius = r
+                window.attributes = window.attributes.apply { blurBehindRadius = r }
+                window.setDimAmount(0.22f * v)
+            }
         }
-        window?.let {
-            it.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            it.attributes = it.attributes.apply { blurBehindRadius = 48 }
-            it.setDimAmount(0.22f)
-        }
-        onDispose {}
+    }
+    androidx.compose.runtime.LaunchedEffect(shown) {
+        if (shown) amount.animateTo(1f, Motion.base()) else amount.animateTo(0f, Motion.fast())
     }
 }
 
@@ -257,14 +273,8 @@ fun WindowBlurBehind() {
 fun KeyboardResizesWindow() {
     val view = LocalView.current
     DisposableEffect(view) {
-        var v: Any? = view
-        var window: android.view.Window? = null
-        while (v is View && window == null) {
-            window = (v as? DialogWindowProvider)?.window
-            v = v.parent
-        }
         @Suppress("DEPRECATION")
-        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialogWindowOf(view)?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         onDispose {}
     }
 }
