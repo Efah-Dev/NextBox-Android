@@ -61,28 +61,35 @@ func policyMembers(s *store.Store, p store.Policy) []store.Profile {
 		out = append(out, n)
 		return len(out) < store.MaxPolicyMembers
 	}
-	if p.Match == store.PolicyManual {
+	switch p.Match {
+	case store.PolicyManual:
 		for _, n := range s.ProfilesByIDs(p.Members) {
 			if !add(n) {
 				break
 			}
 		}
 		return out
+	case store.PolicyAll:
+		// the whole of one group, however many nodes it has; not what a
+		// subscription lists that is no node (its usage, its web address)
+		if p.GroupID == 0 {
+			return nil
+		}
+		for _, n := range s.Profiles(p.GroupID) {
+			if !n.Info && chainError(s, n) == nil {
+				out = append(out, n)
+			}
+		}
+		return out
 	}
-	keywords := p.Keywords()
+	keyword := p.KeywordMatcher()
 	for _, n := range s.Profiles(p.GroupID) {
 		match := false
 		switch p.Match {
 		case store.PolicyCountry:
 			match = p.Country != "" && regionOf(n) == p.Country
 		case store.PolicyKeyword:
-			name := strings.ToLower(n.Name)
-			for _, k := range keywords {
-				if strings.Contains(name, k) {
-					match = true
-					break
-				}
-			}
+			match = keyword.Match(n.Name, regionOf(n))
 		}
 		if match && !add(n) {
 			break
@@ -183,12 +190,16 @@ func SavePolicy(js string) (string, error) {
 			return "", errors.New(i18n.T("请选择地区"))
 		}
 	case store.PolicyKeyword:
-		if len(p.Keywords()) == 0 {
+		if len(p.KeywordTerms()) == 0 {
 			return "", errors.New(i18n.T("请填写关键词"))
 		}
 	case store.PolicyManual:
 		if len(p.Members) == 0 {
 			return "", errors.New(i18n.T("请至少选择一个节点"))
+		}
+	case store.PolicyAll:
+		if _, ok := s.Group(p.GroupID); !ok {
+			return "", errors.New(i18n.T("请选择分组"))
 		}
 	default:
 		return "", errors.New(i18n.T("未知的筛选方式"))
@@ -199,6 +210,59 @@ func SavePolicy(js string) (string, error) {
 		return "", err
 	}
 	return marshal(saved)
+}
+
+// PolicyForGroup returns, as JSON (store.Policy), the policy group that is
+// the whole of a group (its match is "all"), for a rule that is to use "this
+// subscription"; it is made when there is none (named after the group, lowest
+// latency).
+func PolicyForGroup(groupID int64) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	p, err := s.PolicyForGroup(groupID)
+	if err != nil {
+		return "", err
+	}
+	return marshal(p)
+}
+
+// DuplicatePolicies lists, as JSON, the policy groups that are there several
+// times under one name (the copies that importing a backup again used to
+// make): [{"name", "count", "keep", "drop": [ids], "used"}], keep being the
+// one MergeDuplicatePolicies leaves (the one in use, else the first). "[]"
+// when there are none.
+func DuplicatePolicies() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	return marshal(s.DuplicatePolicies())
+}
+
+type policiesMerged struct {
+	Removed int `json:"removed"`
+	// Rerouted: rules, the last step or the connection used one of the copies
+	// that went and use the one that stays now; a running core has to be
+	// reloaded for that.
+	Rerouted bool `json:"rerouted"`
+}
+
+// MergeDuplicatePolicies removes those copies; what used one (rules, the
+// last step, the connection) uses the one that stays. The answer is JSON:
+// {"removed": how many went, "rerouted": whether a running core must be
+// reloaded}.
+func MergeDuplicatePolicies() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	n, rerouted, err := s.MergeDuplicatePolicies()
+	if err != nil {
+		return "", err
+	}
+	return marshal(policiesMerged{Removed: n, Rerouted: rerouted})
 }
 
 // DeletePolicy removes a policy group; its rules go to the selected node.

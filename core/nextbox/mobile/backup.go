@@ -50,7 +50,7 @@ var appearanceSettings = []string{
 var portableSettings = []string{
 	"remoteDns", "directDns", "dnsOverrides", "enableIpv6", "sniff",
 	"testUrl", "testTimeout", "testConcurrency", "testMode",
-	"subUserAgent", "subUpdateByProxy", "subAutoUpdate", "subUpdateHours",
+	"subUserAgent", "subUpdateByProxy", "subAutoUpdate", "subUpdateHours", "keepDuplicates",
 	"countrySource", "autoCheckUpdate", "updateMode", "sortAfterTest",
 	"speedTestUrl", "speedTestSeconds", "speedTestMb",
 }
@@ -270,17 +270,19 @@ func ImportBackup(content, options string) (string, error) {
 	if encrypted && o.Password == "" {
 		return "", errors.New(i18n.T("请输入备份密码"))
 	}
-	var done []string
+	var done []string // the parts taken besides the node list
+	nodes := ""       // what happened to the node list
 	var res importResult
 	var ids store.IDMap
+	imported := false
 	if o.Nodes && len(doc.Profiles) > 0 {
 		m, err := s.ImportData(doc.Profiles, o.Replace)
 		if err != nil {
 			return "", fmt.Errorf(i18n.T("导入节点失败: %w"), err)
 		}
-		ids = m
+		ids, imported = m, true
 		sum, _ := store.SummarizeData(doc.Profiles)
-		done = append(done, fmt.Sprintf(i18n.T("%d 个节点"), sum.Nodes+sum.Chains))
+		nodes = ids.Stats.Told(sum.Nodes + sum.Chains)
 	}
 	if len(doc.Settings) > 0 {
 		// only the parts the backup has: a backup of the other settings must
@@ -298,15 +300,25 @@ func ImportBackup(content, options string) (string, error) {
 		o.Settings = o.Settings && has["settings"]
 	}
 	if (o.Rules || o.Appearance || o.Settings) && len(doc.Settings) > 0 {
-		next, err := mergeSettings(s.Settings(), doc.Settings, importKeys(doc, o), o.Rules)
+		keys := importKeys(doc, o)
+		next, err := mergeSettings(s.Settings(), doc.Settings, keys, o.Rules)
 		if err != nil {
 			return "", err
 		}
 		if o.Rules && doc.Platform == backupPlatform && doc.Route < routeOrdered {
 			next = migrateRules(next, legacyDirectOnly(doc.Android))
 		}
-		next.RemapTargets(ids)
-		next.RemapGroups(ids)
+		// the rules of the backup are in its IDs: what those are here comes
+		// from the import of its node list, or, when that was not imported,
+		// from finding its policy groups and nodes here (none for a backup
+		// without a node list: its rules then go to the selected node, as
+		// they always did). Rules that stayed are right as they are, unless
+		// the list under them was replaced.
+		theirs := ids
+		if !imported && len(doc.Profiles) > 0 {
+			theirs, _ = s.MatchData(doc.Profiles)
+		}
+		store.RemapImported(&next, theirs, ids, o.Rules, slices.Contains(keys, "trayHiddenGroups"))
 		if o.Rules {
 			foldScenes(&next)
 		}
@@ -330,12 +342,20 @@ func ImportBackup(content, options string) (string, error) {
 		if (o.Appearance || o.Settings) && len(doc.Android) > 0 && json.Valid(doc.Android) {
 			res.Android = doc.Android
 		}
+	} else if imported {
+		// only the node list: the routing here stays, and has to find its
+		// policy groups and nodes again when the list under it was replaced
+		if set := s.Settings(); store.RemapImported(&set, ids, ids, false, false) {
+			if err := s.SaveSettings(set); err != nil {
+				return "", err
+			}
+		}
 	}
-	if len(done) == 0 {
+	if nodes == "" && len(done) == 0 {
 		return "", errors.New(i18n.T("备份里没有选中的内容"))
 	}
 	s.Flush()
-	res.Message = i18n.T("已导入：") + strings.Join(done, i18n.T("、"))
+	res.Message = store.ImportMessage(nodes, done, ids.Stats)
 	return marshal(res)
 }
 

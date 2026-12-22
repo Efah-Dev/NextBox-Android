@@ -1,6 +1,7 @@
 package nbcore
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"nextbox/internal/clash"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +33,8 @@ var ruleSetMu sync.Mutex
 //
 // Rule-sets that are not on disk yet are installed (bundled ones) or
 // downloaded; when that fails the affected rules are skipped, so connecting
-// never fails because of a missing rule-set.
+// never fails because of a missing rule-set. RuleSetsUnused says afterwards
+// which were left out.
 //
 // options is JSON with Android-only switches (see androidOptions).
 func BuildConfig(ruleSetDir, options string) (string, error) {
@@ -58,12 +59,13 @@ func BuildConfig(ruleSetDir, options string) (string, error) {
 	}
 	in.RuleSetDir, in.SkipMissingRuleSets = ruleSetDir, true
 	in.Probe = newProbe() // the exit check's own way in, straight to the node (exit.go)
-	var skipped []string
-	in.SkippedDNS = &skipped
+	var skipped, unusedSets []string
+	in.SkippedDNS, in.UnusedRuleSets = &skipped, &unusedSets
 	cfg, err := config.Build(in)
 	if err != nil {
 		return "", err
 	}
+	setRuleSetsUnused(set, unusedSets)
 	dnsSkipMu.Lock()
 	dnsSkipped = skipped
 	dnsSkipMu.Unlock()
@@ -372,7 +374,9 @@ func fetchRuleSets(dir string, set store.Settings, names []string, proxy string)
 		dest := filepath.Join(dir, name+".srs")
 		if config.IsURLRuleSet(name) {
 			if u, ok := urls[name]; ok {
-				if err := fetchURLRuleSet(client, u, dest); err != nil {
+				_, err := fetchURLRuleSet(client, u, dest, false)
+				noteRuleSet(name, err)
+				if err != nil {
 					errs = append(errs, fmt.Errorf("%s: %w", u, err))
 				}
 			}
@@ -388,7 +392,14 @@ func fetchRuleSets(dir string, set store.Settings, names []string, proxy string)
 		if m == store.LocalRuleSetMirror || m == "" {
 			m = store.RemoteRuleSetMirror
 		}
-		if err := download(client, config.RuleSetURL(m, name), dest); err != nil {
+		err := download(client, config.RuleSetURL(m, name), dest)
+		if err == nil || !ruleset.Known(name) {
+			// (a name that does not exist is said as that, not as a failed download)
+			noteRuleSet(name, nil)
+		} else {
+			noteRuleSet(name, fmt.Errorf(i18n.T("下载失败: %w"), err))
+		}
+		if err != nil {
 			if _, statErr := os.Stat(dest); statErr != nil && ruleset.Has(name) {
 				ruleset.Install(name, dest)
 			}
@@ -426,8 +437,9 @@ func download(client *http.Client, rawURL, dest string) error {
 // The sing-box side (package nbtest) compiles a source rule-set (JSON) into
 // a binary one; nbcore itself does not link sing-box.
 var (
-	compilerMu      sync.Mutex
-	ruleSetCompiler func(src, dest string) error
+	compilerMu        sync.Mutex
+	ruleSetCompiler   func(src, dest string) error
+	ruleSetDecompiler func(path string) (string, error)
 )
 
 func SetRuleSetCompilerFunc(f func(src, dest string) error) {
@@ -436,62 +448,99 @@ func SetRuleSetCompilerFunc(f func(src, dest string) error) {
 	compilerMu.Unlock()
 }
 
-// fetchURLRuleSet downloads a sing-box rule-set that a rule set names by its
-// address. A binary rule-set (.srs) is kept as it is; a source rule-set
-// (.json) is compiled into one, which also checks it. Anything else (a Clash
-// rule provider, a web page) is refused.
-func fetchURLRuleSet(client *http.Client, u, dest string) error {
-	resp, err := client.Get(u)
+// SetRuleSetDecompilerFunc gives the way to read a binary rule-set back into
+// its source (JSON), the way `sing-box rule-set decompile` does: with it,
+// InspectRuleSetURL counts what a binary rule-set holds (and refuses one
+// that cannot be read). Without it those counts are -1.
+func SetRuleSetDecompilerFunc(f func(path string) (string, error)) {
+	compilerMu.Lock()
+	ruleSetDecompiler = f
+	compilerMu.Unlock()
+}
+
+// fetchURLRuleSet downloads the rule-set that a rule set names by its
+// address, looks at what came (ruleset.Read: a web page or any other text is
+// refused) and writes it as dest. A binary rule-set (.srs) is kept as it is;
+// a source rule-set (.json) is compiled into one, which also checks it; a
+// Clash rule provider is converted into a source rule-set first. With count,
+// a binary rule-set is read back to say how much is in it, when the sing-box
+// side gave a way to (SetRuleSetDecompilerFunc). A file written this way is
+// marked as looked at (ruleset.MarkValid).
+func fetchURLRuleSet(client *http.Client, u, dest string, count bool) (ruleset.Info, error) {
+	body, contentType, err := ruleset.Download(context.Background(), client, u)
 	if err != nil {
-		return err
+		return ruleset.Info{URL: u}, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	info, source, err := ruleset.Read(body, contentType)
+	info.URL = u
 	if err != nil {
-		return err
-	}
-	if len(b) >= 3 && string(b[:3]) == "SRS" { // the magic of binary rule-sets
-		tmp := dest + ".tmp"
-		if err := os.WriteFile(tmp, b, 0o644); err != nil {
-			return err
-		}
-		return os.Rename(tmp, dest)
+		return info, err
 	}
 	compilerMu.Lock()
-	compile := ruleSetCompiler
+	compile, decompile := ruleSetCompiler, ruleSetDecompiler
 	compilerMu.Unlock()
-	if compile == nil {
-		return errors.New("no rule-set compiler")
-	}
-	src := dest + ".json"
-	if err := os.WriteFile(src, b, 0o644); err != nil {
-		return err
-	}
-	defer os.Remove(src)
-	if err := compile(src, dest); err != nil {
-		// not a sing-box rule-set: a Clash rule provider?
-		if conv, cerr := clash.ProviderToSource(b); cerr == nil {
-			if cerr = os.WriteFile(src, conv, 0o644); cerr == nil {
-				if cerr = compile(src, dest); cerr == nil {
-					return nil
-				}
+	fresh := dest + ".new"
+	defer os.Remove(fresh)
+	if info.Format == ruleset.Binary {
+		if err := os.WriteFile(fresh, body, 0o644); err != nil {
+			return info, err
+		}
+		if count && decompile != nil {
+			decompiled, err := decompile(fresh)
+			switch {
+			case err == nil:
+				info.Count([]byte(decompiled))
+			case ruleset.Uncountable(err):
+				// a good rule-set that has no source form: its counts stay -1
+			default:
+				return info, errors.New(i18n.T("这个文件不是规则集") + ": " + err.Error())
 			}
 		}
-		return errors.New(i18n.T("不是 sing-box 规则集（.srs 或 .json），也不是 Clash 规则源: ") + err.Error())
+	} else {
+		if compile == nil {
+			return info, errors.New("no rule-set compiler")
+		}
+		src := dest + ".json"
+		defer os.Remove(src)
+		if err := os.WriteFile(src, source, 0o644); err != nil {
+			return info, err
+		}
+		if err := compile(src, fresh); err != nil {
+			return info, errors.New(i18n.T("这个文件不是规则集") + ": " + err.Error())
+		}
 	}
-	return nil
+	if err := os.Rename(fresh, dest); err != nil {
+		return info, err
+	}
+	tag := strings.TrimSuffix(filepath.Base(dest), ".srs")
+	return info, ruleset.MarkValid(filepath.Dir(dest), tag, info)
 }
 
 // CheckRuleSetURL downloads the rule-set at u right away, so that the rule
 // set editor can say whether it works. proxy is an optional
 // "http://127.0.0.1:port" (the VPN covers the app itself otherwise).
+// InspectRuleSetURL is the same and also says what it found.
 func CheckRuleSetURL(ruleSetDir, u, proxy string) error {
-	u = store.NormalizeValue(store.KindURL, u)
+	_, err := InspectRuleSetURL(ruleSetDir, u, proxy)
+	return err
+}
+
+// InspectRuleSetURL downloads the rule-set at u right away (as
+// CheckRuleSetURL) and says what it is, as JSON: {"url": the address really
+// used (the page of a file on GitHub becomes the address of the file),
+// "rewritten": whether that is another one than was given, "format":
+// "binary" | "source" | "clash", "domains", "ips", "other": how many entries
+// it matches domains, IP ranges and anything else by, "skipped": lines of a
+// Clash rule provider that were left out, "skippedKinds": their rule types
+// (["GEOIP","IP-ASN"])}. The three counts are -1 for a binary rule-set while
+// the sing-box side gives no way to read one back
+// (SetRuleSetDecompilerFunc). An address that answers with a web page, or
+// with anything else that is no rule-set, fails with the reason.
+func InspectRuleSetURL(ruleSetDir, u, proxy string) (string, error) {
+	given := strings.TrimSpace(u)
+	u = store.NormalizeValue(store.KindURL, given)
 	if u == "" {
-		return errors.New(i18n.T("请输入以 http:// 或 https:// 开头的规则集地址"))
+		return "", errors.New(i18n.T("请输入以 http:// 或 https:// 开头的规则集地址"))
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if proxy != "" {
@@ -499,12 +548,23 @@ func CheckRuleSetURL(ruleSetDir, u, proxy string) error {
 			transport.Proxy = http.ProxyURL(pu)
 		}
 	}
+	tag := config.URLRuleSetTag(u)
 	ruleSetMu.Lock()
-	defer ruleSetMu.Unlock()
-	if err := os.MkdirAll(ruleSetDir, 0o755); err != nil {
-		return err
+	err := os.MkdirAll(ruleSetDir, 0o755)
+	var info ruleset.Info
+	if err == nil {
+		info, err = fetchURLRuleSet(&http.Client{Transport: transport, Timeout: 20 * time.Second}, u, filepath.Join(ruleSetDir, tag+".srs"), true)
 	}
-	return fetchURLRuleSet(&http.Client{Transport: transport, Timeout: 20 * time.Second}, u, filepath.Join(ruleSetDir, config.URLRuleSetTag(u)+".srs"))
+	ruleSetMu.Unlock()
+	noteRuleSet(tag, err)
+	if err != nil {
+		return "", err
+	}
+	info.URL, info.Rewritten = u, u != given
+	if info.SkippedKinds == nil {
+		info.SkippedKinds = []string{}
+	}
+	return marshal(info)
 }
 
 var (

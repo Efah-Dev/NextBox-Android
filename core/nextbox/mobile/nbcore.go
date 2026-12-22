@@ -122,7 +122,16 @@ func SaveSettings(js string) error {
 	if err != nil {
 		return err
 	}
-	set := s.Settings()
+	// The changes are read into a copy that shares nothing with the settings
+	// in use: read straight into those, a list (the rules) would be written
+	// over in place, before anything was checked.
+	old := s.Settings()
+	var set store.Settings
+	if b, err := json.Marshal(old); err != nil {
+		return err
+	} else if err := json.Unmarshal(b, &set); err != nil {
+		return err
+	}
 	backupBefore := set.RemoteDNSBackup
 	if err := json.Unmarshal([]byte(js), &set); err != nil {
 		return err
@@ -133,6 +142,10 @@ func SaveSettings(js string) error {
 		}
 	}
 	set.TunEnabled = true // the phone always runs as a VPN (3.0)
+	// a site category or an IP region that does not exist is refused, by name
+	if err := config.CheckRuleNames(old, set); err != nil {
+		return err
+	}
 	if err := s.SaveSettings(set); err != nil {
 		return err
 	}
@@ -177,7 +190,10 @@ func EditGroup(id int64, name, url, userAgent string) error {
 	if !ok {
 		return errors.New(i18n.T("分组不存在"))
 	}
-	g.Name = strings.TrimSpace(name)
+	if name = strings.TrimSpace(name); name != g.Name {
+		// a name of the user's own: updates leave it alone from now on
+		g.Name, g.AutoName = name, false
+	}
 	g.URL = strings.TrimSpace(url)
 	g.UserAgent = strings.TrimSpace(userAgent)
 	return s.UpdateGroup(g)
@@ -213,7 +229,12 @@ func DeleteGroup(id int64) error {
 }
 
 // AddSubscription adds a subscription group and downloads it. proxy is an
-// optional "http://127.0.0.1:port" used when the core is running.
+// optional "http://127.0.0.1:port" used when the core is running. name is
+// the name the user typed or the link itself carries (Classify's "named");
+// with none, the subscription is called what its server calls it, else by
+// the host of its address, and that name follows the server from then on
+// (store.Group.AutoName). A download that fails leaves the group, which can
+// then be updated again.
 func AddSubscription(name, rawURL, proxy string) (string, error) {
 	s, err := current()
 	if err != nil {
@@ -223,34 +244,37 @@ func AddSubscription(name, rawURL, proxy string) (string, error) {
 	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 		return "", errors.New(i18n.T("订阅地址必须以 http:// 或 https:// 开头"))
 	}
-	if strings.TrimSpace(name) == "" {
-		name = i18n.T("新订阅")
+	g := store.Group{Name: strings.TrimSpace(name), URL: rawURL}
+	if g.Name == "" {
+		// the host for now: the update below renames it when the server sends a title
+		g.Name, g.AutoName = hostName(rawURL), true
 	}
-	// downloaded a moment ago by AddSubscriptionAuto, which asked for the name
-	pending := pendingSub.Take(rawURL)
-	g, err := s.AddGroup(store.Group{Name: strings.TrimSpace(name), URL: rawURL})
+	g, err = s.AddGroup(g)
 	if err != nil {
 		return "", err
 	}
 	s.SetCurrentGroup(g.ID)
-	if pending != nil {
-		return applySubscription(s, g.ID, pending)
-	}
 	return UpdateSubscription(g.ID, proxy)
 }
 
-// pendingSub is a subscription downloaded while the user names it.
-var pendingSub sub.Pending
+// hostName is the name of a subscription nothing names: its host, or the
+// placeholder when the address has none to show.
+func hostName(rawURL string) string {
+	if h := store.HostName(rawURL); h != "" {
+		return h
+	}
+	return i18n.T("新订阅")
+}
 
 type subscriptionAdd struct {
-	Message  string `json:"message,omitempty"`
-	NeedName bool   `json:"needName,omitempty"` // download kept: AddSubscription(name, url) adds it
-	Suggest  string `json:"suggest,omitempty"`  // the host, to start the name with
+	Message string `json:"message,omitempty"`
 }
 
 // AddSubscriptionAuto adds a subscription found in the clipboard (or
-// scanned, or shared): named by the link (name), else by its server; with
-// neither it is downloaded, kept, and the answer (JSON) asks for a name.
+// scanned, or shared). Its name is the one given (typed, or the link's own),
+// else the one its server sends, else the host of its address: nobody is
+// asked. Without a name it is downloaded first, so that an address that does
+// not answer adds nothing. The answer is JSON ({"message"}).
 func AddSubscriptionAuto(rawURL, name, proxy string) (string, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if strings.TrimSpace(name) != "" {
@@ -271,11 +295,7 @@ func AddSubscriptionAuto(rawURL, name, proxy string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if name = sub.AutoName("", res); name == "" {
-		pendingSub.Keep(rawURL, res)
-		return marshal(subscriptionAdd{NeedName: true, Suggest: link.Classify(rawURL).Name})
-	}
-	g, err := s.AddGroup(store.Group{Name: name, URL: rawURL})
+	g, err := s.AddGroup(store.Group{Name: hostName(rawURL), AutoName: true, URL: rawURL})
 	if err != nil {
 		return "", err
 	}
@@ -354,15 +374,20 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 	for _, n := range res.Nodes {
 		profiles = append(profiles, store.Profile{Name: n.Name, Type: n.Type(), Outbound: n.Outbound})
 	}
-	// copies within one subscription are left out, as on Windows
-	all := len(profiles)
-	profiles = store.DedupeList(profiles)
+	// copies within one subscription are left out, as on Windows, unless the
+	// user keeps them
+	var gone *store.Deduped
+	if !s.Settings().KeepDuplicates {
+		profiles, gone = store.Dedupe(profiles)
+	}
 	// the nodes keep their order; new ones are added at the end
 	if err := s.ReplaceGroupProfiles(groupID, profiles, true); err != nil {
 		return "", err
 	}
 	g, _ := s.Group(groupID)
 	g.UpdatedAt = time.Now().Unix()
+	// a name nobody typed follows what the server calls the subscription
+	g.FollowTitle(res.Title)
 	if res.Usage != nil {
 		g.Usage, g.UsageAt = res.Usage, g.UpdatedAt
 	}
@@ -379,9 +404,7 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 		return "", err
 	}
 	msg := fmt.Sprintf(i18n.T("“%s”更新完成：%d 个节点"), g.Name, len(profiles))
-	if n := all - len(profiles); n > 0 {
-		msg += fmt.Sprintf(i18n.T("（去掉了 %d 个重复节点）"), n)
-	}
+	msg += dedupeNote(g, gone)
 	msg += skipNote(res.Skipped)
 	if res.Clash != nil {
 		setClashExtras(groupID, res.Clash)
@@ -392,6 +415,48 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 		}
 	}
 	return msg, nil
+}
+
+// What the last update of each subscription left out as duplicates, by group
+// ID; 0 is the last of any group.
+var (
+	dedupedMu sync.Mutex
+	deduped   = map[int64]*store.Deduped{}
+)
+
+// dedupeNote keeps what an update left out as duplicates (nil: nothing) for
+// Deduped, and returns the suffix for the result message.
+func dedupeNote(g store.Group, gone *store.Deduped) string {
+	dedupedMu.Lock()
+	defer dedupedMu.Unlock()
+	// what an earlier update of the group left out is no longer true
+	delete(deduped, g.ID)
+	if last := deduped[0]; last != nil && last.GroupID == g.ID {
+		delete(deduped, 0)
+	}
+	if gone == nil {
+		return ""
+	}
+	gone.Group, gone.GroupID = g.Name, g.ID
+	deduped[g.ID], deduped[0] = gone, gone
+	return fmt.Sprintf(i18n.T("（去掉了 %d 个重复节点）"), gone.Count)
+}
+
+// Deduped returns the duplicate nodes the last update of a subscription left
+// out (groupID 0: the last update of any that left some out), as JSON
+// {"group", "groupId", "count", "items": [{"name", "same"}]}: each node that
+// went with the node it is a copy of, the first 200. "" when there are none:
+// the update left nothing out, duplicates are kept (the keepDuplicates
+// setting), or the group has not been updated since the app started.
+func Deduped(groupID int64) string {
+	dedupedMu.Lock()
+	defer dedupedMu.Unlock()
+	d := deduped[groupID]
+	if d == nil {
+		return ""
+	}
+	b, _ := json.Marshal(d)
+	return string(b)
 }
 
 // FindDuplicates lists the nodes of all groups that connect the same way as

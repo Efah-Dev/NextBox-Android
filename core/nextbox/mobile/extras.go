@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"nextbox/internal/config"
+	"nextbox/internal/ruleset"
 	"nextbox/internal/store"
 	"nextbox/internal/unlock"
 	"nextbox/internal/warp"
@@ -216,10 +218,12 @@ func AddWarpMASQUETo(proxy string, groupID int64) (string, error) {
 func AdBlockSources() (string, error) { return marshal(config.AdBlockSources) }
 
 // RefreshRuleSets downloads again the rule-sets given by address (the chosen
-// ad-blocking list among them) that are a day old or missing, through proxy
-// when given. The core reloads a rule-set file when it changes, but a list
-// that was missing was left out of the config (the built-in ad list stood in):
-// it returns how many of those are there now, for the caller to reload.
+// ad-blocking list among them) that are a day old or missing, and asks again
+// for the rule-sets the config last built went without (RuleSetsUnused),
+// through proxy when given. The core reloads a rule-set file when it changes,
+// but a rule-set that was missing was left out of the config (for the ad
+// list, the built-in one stood in): it returns how many of those are there
+// now, for the caller to reload.
 func RefreshRuleSets(ruleSetDir, proxy string) (int32, error) {
 	s, err := current()
 	if err != nil {
@@ -228,12 +232,24 @@ func RefreshRuleSets(ruleSetDir, proxy string) (int32, error) {
 	set := s.Settings()
 	var stale, missing []string
 	for tag := range config.URLRuleSets(set) {
+		// (a file an earlier version wrote without looking at it is not there)
 		info, err := os.Stat(filepath.Join(ruleSetDir, tag+".srs"))
-		if err != nil {
+		if err != nil || !config.HasRuleSet(ruleSetDir, tag) {
 			missing = append(missing, tag)
-		}
-		if err != nil || time.Since(info.ModTime()) > 24*time.Hour {
 			stale = append(stale, tag)
+		} else if time.Since(info.ModTime()) > 24*time.Hour {
+			stale = append(stale, tag)
+		}
+	}
+	// what the config last built went without is asked for again (not names
+	// that do not exist)
+	ruleSetNoteMu.Lock()
+	unused := ruleSetsUnused
+	ruleSetNoteMu.Unlock()
+	for _, m := range unused {
+		if !slices.Contains(stale, m.Tag) && ruleset.Known(m.Tag) && !config.HasRuleSet(ruleSetDir, m.Tag) {
+			missing = append(missing, m.Tag)
+			stale = append(stale, m.Tag)
 		}
 	}
 	if len(stale) == 0 {
@@ -241,10 +257,10 @@ func RefreshRuleSets(ruleSetDir, proxy string) (int32, error) {
 	}
 	ruleSetMu.Lock()
 	defer ruleSetMu.Unlock()
-	err = fetchRuleSets(ruleSetDir, set, stale, proxy)
+	err = fetchRuleSets(ruleSetDir, phoneSettings(set), stale, proxy)
 	var added int32
 	for _, tag := range missing {
-		if _, e := os.Stat(filepath.Join(ruleSetDir, tag+".srs")); e == nil {
+		if config.HasRuleSet(ruleSetDir, tag) {
 			added++
 		}
 	}

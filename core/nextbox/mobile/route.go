@@ -69,6 +69,10 @@ func SaveRules(js, scenes string) error {
 		}
 		set.Scenes = sc
 	}
+	// a site category or an IP region that does not exist is refused, by name
+	if err := config.CheckRuleNames(s.Settings(), set); err != nil {
+		return err
+	}
 	return s.SaveSettings(set)
 }
 
@@ -333,6 +337,9 @@ func entryMatches(dir string, e config.Entry, host string, isDomain bool, addrs 
 		return strings.TrimPrefix(strings.TrimPrefix(set, "geosite-"), "geoip-")
 	}
 	for _, set := range e.RuleSetTags() {
+		if !config.HasRuleSet(dir, set) {
+			continue // as the core, which is started without it
+		}
 		path := filepath.Join(dir, set+".srs")
 		// a rule-set from an address may hold domains and IP ranges alike
 		if isDomain && !strings.HasPrefix(set, "geoip-") {
