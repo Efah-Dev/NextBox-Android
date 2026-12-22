@@ -129,11 +129,6 @@ func UnlockCheck(ids string, proxy TestProxy, h UnlockHandler) error {
 
 // ---------------------------------------------------------------- WARP
 
-// AddWarp creates a Cloudflare WARP device and adds it as a WireGuard node to
-// the "WARP" group (made when missing); proxy carries the request while
-// connected. It returns the node as JSON.
-func AddWarp(proxy string) (string, error) { return AddWarpTo(proxy, 0) }
-
 // warpGroup is the group a WARP node goes to: groupID when it names a group
 // the user can add nodes to (not a subscription, whose nodes an update
 // replaces), else the "WARP" group, made when missing.
@@ -157,8 +152,10 @@ func warpGroup(s *store.Store, groupID int64) (int64, error) {
 	return gid, nil
 }
 
-// AddWarpTo is AddWarp with the group the node goes to (3.0: the page that
-// makes a WARP node asks); 0 = the "WARP" group.
+// AddWarpTo creates a Cloudflare WARP device and adds it as a WireGuard node
+// to the group the page that makes it asked for (0 = the "WARP" group, made
+// when missing); proxy carries the request while connected. It returns the
+// node as JSON.
 func AddWarpTo(proxy string, groupID int64) (string, error) {
 	s, err := current()
 	if err != nil {
@@ -181,13 +178,11 @@ func AddWarpTo(proxy string, groupID int64) (string, error) {
 	return marshal(added[0])
 }
 
-// AddWarpMASQUE creates a Cloudflare WARP device for MASQUE and adds it to the
-// "WARP" group (made when missing) as two nodes, the same device both: over
-// HTTP/3 (QUIC), and over HTTP/2 for networks that let no UDP through. proxy
-// carries the requests while connected. It returns the first node as JSON.
-func AddWarpMASQUE(proxy string) (string, error) { return AddWarpMASQUETo(proxy, 0) }
-
-// AddWarpMASQUETo is AddWarpMASQUE with the group the nodes go to; 0 = the "WARP" group.
+// AddWarpMASQUETo creates a Cloudflare WARP device for MASQUE and adds it to
+// the group asked for (0 = the "WARP" group, made when missing) as two nodes,
+// the same device both: over HTTP/3 (QUIC), and over HTTP/2 for networks that
+// let no UDP through. proxy carries the requests while connected. It returns
+// the first node as JSON.
 func AddWarpMASQUETo(proxy string, groupID int64) (string, error) {
 	s, err := current()
 	if err != nil {

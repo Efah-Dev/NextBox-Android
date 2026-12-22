@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds app/libs/libbox.aar on Linux / macOS (the counterpart of
-# build-core.ps1): sing-box libbox + nbcore + nbtest in one gomobile bind.
+# build-core.ps1): NextBox-core's libbox + nbcore + nbtest in one gomobile
+# bind. What is compiled in and the version numbers are read from
+# build-core.ps1, so that the two scripts cannot drift apart.
 #
 #   core/build-core.sh                  # arm64 + armv7 + x86_64
 #   core/build-core.sh android/arm64
@@ -29,9 +31,14 @@ if ! ls -d "$ANDROID_HOME"/platforms/android-[0-9]* 2>/dev/null | grep -Eq 'andr
   export ANDROID_HOME="$shim"
 fi
 
-tags="with_gvisor,with_quic,with_utls,with_naive_outbound,badlinkname,tfogo_checklinkname0,ts_omit_logtail,ts_omit_ssh,ts_omit_drive,ts_omit_taildrop,ts_omit_webclient,ts_omit_doctor,ts_omit_capture,ts_omit_kube,ts_omit_aws,ts_omit_synology,ts_omit_bird"
-version="1.14.5"
-ldflags="-X github.com/sagernet/sing-box/constant.Version=$version -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid="
+# the lines `$tags = "…"`, `$version = "…"` and `$own = "…"` of build-core.ps1
+from_ps1() { sed -n "s/^\$$1 = \"\(.*\)\"\r\{0,1\}$/\1/p" "$here/build-core.ps1" | head -1; }
+tags="$(from_ps1 tags)"
+version="$(from_ps1 version)"
+own="$(from_ps1 own)"
+if [ -z "$tags" ] || [ -z "$version" ] || [ -z "$own" ]; then echo "could not read the tags and versions from build-core.ps1"; exit 1; fi
+echo "NextBox-core $own (sing-box $version)"
+ldflags="-X github.com/sagernet/sing-box/constant.Version=$version -X github.com/sagernet/sing-box/constant.NextBoxVersion=$own -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid="
 
 mkdir -p "$here/../app/libs"
 cd "$here"

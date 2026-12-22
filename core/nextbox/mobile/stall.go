@@ -115,10 +115,6 @@ func StallPause(paused bool) { stallMonitor().Pause(paused) }
 // StallLog takes a line of the core's log.
 func StallLog(line string) { stallMonitor().Log(time.Now().Format("15:04:05") + " " + line) }
 
-// StallCalm tells of something that explains a pause: another node, another
-// network.
-func StallCalm(text string) { stallMonitor().Calm(text) }
-
 // StallState is, as JSON, the stall going on (now) and the last one whose
 // card is not put away (last).
 func StallState() string {

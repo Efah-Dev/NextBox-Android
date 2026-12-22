@@ -164,50 +164,8 @@ func lowestLatency(latency map[int64]int) int64 {
 	return autotest.Choose(0, latency, nil)
 }
 
-// ---------------------------------------------------------------- daily backups
-
+// every part of a backup
 var allParts = `{"nodes":true,"rules":true,"appearance":true,"settings":true}`
-
-// LocalBackupDaily makes today's backup on the phone when there is none yet
-// (android: the Android preferences, as for ExportBackup). It returns the
-// file name, "" when nothing was due.
-func LocalBackupDaily(android string) (string, error) {
-	s, err := current()
-	if err != nil {
-		return "", err
-	}
-	if s.Settings().NoLocalBackup || !backups.HasData(s) || !backups.Due(s.Dir) {
-		return "", nil
-	}
-	plain, err := ExportBackup(allParts, android)
-	if err != nil {
-		return "", err
-	}
-	if err := backups.WriteDaily(s, s.Dir, []byte(plain)); err != nil {
-		return "", err
-	}
-	return backups.TodayName(), nil
-}
-
-// LocalBackups lists the daily backups (JSON), newest first.
-func LocalBackups() (string, error) {
-	s, err := current()
-	if err != nil {
-		return "", err
-	}
-	return marshal(backups.List(s.Dir))
-}
-
-// ReadLocalBackup gives a daily backup's document, for InspectBackup and
-// ImportBackup.
-func ReadLocalBackup(name string) (string, error) {
-	s, err := current()
-	if err != nil {
-		return "", err
-	}
-	b, err := backups.Read(s, s.Dir, name)
-	return string(b), err
-}
 
 // ---------------------------------------------------------------- WebDAV
 
@@ -488,15 +446,6 @@ func ReceiveShare(text, code string) (string, error) {
 		return "", errors.New(i18n.T("配对码不对"))
 	}
 	return string(b), err
-}
-
-// DeleteLocalBackup removes a daily backup ("" removes all of them).
-func DeleteLocalBackup(name string) error {
-	s, err := current()
-	if err != nil {
-		return err
-	}
-	return backups.Delete(s.Dir, name)
 }
 
 // ---------------------------------------------------------------- dead nodes
