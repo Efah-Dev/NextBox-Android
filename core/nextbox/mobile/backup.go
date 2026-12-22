@@ -409,7 +409,6 @@ func mergeSettings(cur store.Settings, imported json.RawMessage, keys []string, 
 	return next, nil
 }
 
-
 // routeOrdered marks backups whose rules are checked in their stored order.
 const routeOrdered = 3
 
@@ -450,8 +449,11 @@ func keepParts(raw []byte, o backupOptions) ([]byte, error) {
 }
 
 // importKeys lists the settings keys of a backup to apply for the parts o
-// asks for. From the other system only what means the same here is taken,
-// and the routing mode stays the home page's choice.
+// asks for. From the other system only what means the same here is taken:
+// the routing mode stays the home page's choice, and how the rules page
+// looks there (its view, steps that are off hidden) is not this page's look.
+// The path here shows fewer steps than the desktop's: with "hidden when off"
+// brought over, a step that is off could not be found to be turned on.
 func importKeys(doc backupDoc, o backupOptions) []string {
 	var in map[string]json.RawMessage
 	json.Unmarshal(doc.Settings, &in)
@@ -460,7 +462,7 @@ func importKeys(doc backupDoc, o backupOptions) []string {
 	for k := range in {
 		switch settingsPart(k) {
 		case "rules":
-			if o.Rules && (same || k != "routeMode") {
+			if o.Rules && (same || (k != "routeMode" && k != "routeView" && k != "routeHideOff")) {
 				keys = append(keys, k)
 			}
 		case "appearance":
