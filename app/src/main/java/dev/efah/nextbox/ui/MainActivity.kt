@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.repeatOnLifecycle
 import dev.efah.nextbox.App
 import dev.efah.nextbox.bg.Box as Core
 import dev.efah.nextbox.BuildConfig
@@ -160,7 +161,7 @@ class MainActivity : ComponentActivity() {
             }
             val state by Repo.state.collectAsState()
             NextBoxTheme(state.settings.theme, state.settings.accentColor, state.settings.accentColor2.takeIf { state.settings.themeStyle == "duo" }) {
-                NextBoxApp(pendingIntent)
+                AppStart(pendingIntent)
             }
         }
     }
@@ -172,7 +173,79 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_TAB = "tab"
-        const val EXTRA_CONNECT = "connect"
+        private const val EXTRA_CONNECT = "connect"
+
+        // This activity is exported (the launcher, share links, the tile's long press), so any
+        // app on the phone can start it with whatever extras it likes. Up to 3.0.2 the extra
+        // connect=true switched the VPN on or off with nothing asked: another app could cut the
+        // connection, or start it. The request to connect is the app's own (the tile sends it
+        // when it needs the app: the VPN permission, no node chosen, a service that did not
+        // start), so it now carries a random token made anew in every process, which never
+        // leaves the app: it is in no file, and an intent of ours is not readable by others.
+        // An intent from outside cannot hold it; it just opens the app. The token of an
+        // earlier process (an intent the system delivers again with a restored task) is as
+        // good as none.
+        private val connectToken: String = java.util.UUID.randomUUID().toString()
+
+        /** Opens the app and connects: for the app's own components only (see [connectToken]). */
+        fun connectIntent(context: android.content.Context): Intent =
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_CONNECT, connectToken)
+
+        /**
+         * Whether [intent] is the app's own request to connect. It is taken out of the intent:
+         * the activity built again (the screen turned) gets the same intent again, and would
+         * act on it a second time.
+         */
+        internal fun takeConnect(intent: Intent): Boolean {
+            // (extras from anyone: a value of another type, or one that cannot be read, is none)
+            val token = runCatching { intent.getStringExtra(EXTRA_CONNECT) }.getOrNull() ?: return false
+            runCatching { intent.removeExtra(EXTRA_CONNECT) }
+            return token == connectToken
+        }
+    }
+}
+
+/** How solid the cards are over a background picture (percent in the settings); 1 without one. */
+@Composable
+private fun cardAlpha(): Float {
+    val bgImage by Prefs.bgImage.collectAsState()
+    val bgOpacity by Prefs.bgOpacity.collectAsState()
+    return if (bgImage.isNotEmpty()) bgOpacity.coerceIn(30, 100) / 100f else 1f
+}
+
+/**
+ * What the activity shows: the app, and before it, once, the privacy notice (Privacy.kt): at
+ * the first start of a version that has it, for a new install and after an update alike. Until
+ * the notice is read nothing of the app is built: no page, no dialog, and what the start was
+ * for (a link to import, the tile asking to connect, "connect when the app opens") waits in
+ * [intents] and is done right after. Over both, first of all, the report of a crash last time.
+ */
+@Composable
+private fun AppStart(intents: MutableStateFlow<Intent?>) {
+    val seen by Prefs.privacySeen.collectAsState()
+    // read at an earlier start (every start but one): the app, with nothing around it
+    val asked = remember { !seen }
+    if (!asked) {
+        NextBoxApp(intents)
+    } else {
+        // read: the notice leaves and the app comes the way a page is opened
+        AnimatedContent(seen, transitionSpec = { Motion.slideIn(1) togetherWith Motion.slideOut(1) }, label = "start") { read ->
+            if (read) {
+                NextBoxApp(intents)
+            } else {
+                CompositionLocalProvider(LocalCardAlpha provides cardAlpha()) {
+                    dev.efah.nextbox.ui.screens.PrivacyNotice { Prefs.setPrivacySeen() }
+                }
+            }
+        }
+    }
+    // a serious error last time (the app, or its core): shown once, over everything
+    // (helps with reports from phones we cannot test on)
+    var crash by remember { mutableStateOf(dev.efah.nextbox.CrashLog.pending()) }
+    crash?.let { report ->
+        CompositionLocalProvider(LocalCardAlpha provides cardAlpha()) {
+            dev.efah.nextbox.ui.screens.CrashScreen(report) { dev.efah.nextbox.CrashLog.clear(); crash = null }
+        }
     }
 }
 
@@ -283,7 +356,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
 
     /**
      * Scanned codes, the clipboard and shared text: a subscription is added
-     * right away (named by its link or its server, else a name is asked);
+     * right away (named by its link, else by its server, else by its host);
      * an address that may be an HTTP proxy asks first.
      */
     fun import(text: String) {
@@ -296,7 +369,8 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         val what = Repo.classify(text)
         when (what.kind) {
             "subscription" -> if (what.likelyProxy) subDialog = what else {
-                Repo.addAuto(what.url, what.name)
+                // (a name only when the link carries one: the host is not a name, the server's title comes first)
+                Repo.addAuto(what.url, if (what.named) what.name else "")
                 closeAll()
                 tab = Tab.Nodes
             }
@@ -319,9 +393,6 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
         }
     }
 
-    // a crash last time: offer the details (helps with reports from phones we cannot test on)
-    var crash by remember { mutableStateOf(dev.efah.nextbox.CrashLog.pending()) }
-
     LaunchedEffect(Unit) {
         intents.collect { intent ->
             if (intent == null) return@collect
@@ -342,7 +413,34 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             when (intent.getStringExtra(MainActivity.EXTRA_TAB)) {
                 "nodes" -> { closeAll(); tab = Tab.Nodes }
             }
-            if (intent.getBooleanExtra(MainActivity.EXTRA_CONNECT, false)) connect()
+            // the tile asking to connect (only the app itself can ask: MainActivity.takeConnect);
+            // it never asks to disconnect, so a connection that is up or coming up is left alone
+            if (MainActivity.takeConnect(intent) && Core.status.value == dev.efah.nextbox.bg.Status.Stopped) connect()
+        }
+    }
+
+    // Policy groups of the same name, left by a backup restored several times (a restore now
+    // finds them by name): asked about once per install, here, where the app is on screen
+    // (after the privacy notice). How many names: 0 = nothing to ask.
+    var dupPolicies by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        if (!Repo.state.value.settings.dupPoliciesAsked) dupPolicies = Repo.duplicatePolicies()
+    }
+
+    // Rule-sets the connection went without (Repo.ruleSetsUnused): said once per connection,
+    // here in the app and only while it is in front (no notification; a connection made from
+    // the tile says it when the app is opened). 去看看: the rules page has the line with 重新下载.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            Repo.unusedNotice.collect { list ->
+                if (list.isNullOrEmpty()) return@collect
+                Repo.unusedNoticeShown()
+                toast(if (list.size == 1) T("规则集「%s」这次没有用上", list[0].name) else T("有 %d 个规则集这次没有用上", list.size), T("去看看")) {
+                    closeAll()
+                    tab = Tab.Rules
+                }
+            }
         }
     }
 
@@ -371,7 +469,13 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     LaunchedEffect(Unit) {
         Repo.notices.collect { n ->
             when (n.ok) {
-                true -> n.skipped?.let { s -> toast.ok(n.text, T("查看")) { Repo.showSkipped(s) } } ?: toast.ok(n.text)
+                // 查看: the duplicates the update left out (said nowhere else), else what it could
+                // not import (that stays on the group's card as well)
+                true -> when {
+                    n.deduped != null -> toast.ok(n.text, T("查看")) { Repo.showDeduped(n.deduped) }
+                    n.skipped != null -> toast.ok(n.text, T("查看")) { Repo.showSkipped(n.skipped) }
+                    else -> toast.ok(n.text)
+                }
                 false -> toast.error(n.text)
                 null -> toast(n.text)
             }
@@ -381,6 +485,9 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     // which nodes an import left out and why (the 查看 of its message, the mark on a group's card)
     val skippedShown by Repo.skippedShown.collectAsState()
     skippedShown?.let { dev.efah.nextbox.ui.screens.SkippedSheet(it) { Repo.showSkipped(null) } }
+    // which duplicate nodes an update left out (the 查看 of its message)
+    val dedupedShown by Repo.dedupedShown.collectAsState()
+    dedupedShown?.let { dev.efah.nextbox.ui.screens.DedupedPage(it) { Repo.showDeduped(null) } }
 
     BackHandler(enabled = overlay != null || tab != Tab.Home) {
         if (overlay != null) close() else tab = Tab.Home
@@ -389,10 +496,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barSpace = navInset + 64.dp + 22.dp
 
-    val bgImage by Prefs.bgImage.collectAsState()
-    val bgOpacity by Prefs.bgOpacity.collectAsState()
-    val cardAlpha = if (bgImage.isNotEmpty()) bgOpacity.coerceIn(30, 100) / 100f else 1f
-    CompositionLocalProvider(LocalToast provides toast, LocalGlass provides glassOn, LocalCardAlpha provides cardAlpha) {
+    CompositionLocalProvider(LocalToast provides toast, LocalGlass provides glassOn, LocalCardAlpha provides cardAlpha()) {
         Box(Modifier.fillMaxSize().background(c.bg)) {
             AnimatedContent(
                 targetState = overlay,
@@ -556,19 +660,41 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             )
         }
 
+        if (dupPolicies > 0) {
+            // answered either way, it is not asked again (the setting travels with the data)
+            fun answered() {
+                dupPolicies = 0
+                scope.launch { Repo.updateSettings(kotlinx.serialization.json.buildJsonObject { put("dupPoliciesAsked", kotlinx.serialization.json.JsonPrimitive(true)) }, reload = false) }
+            }
+            // (left by one of its two buttons only: a tap beside it is no answer)
+            NbAlertDialog(
+                onDismissRequest = { answered() }, locked = true,
+                title = { Text(T("发现 %d 组同名的分组代理", dupPolicies)) },
+                text = { Text(T("多次恢复备份留下的。合并后每组只保留规则正在使用的那一个，其余删除。")) },
+                confirmButton = {
+                    NbButton(T("合并"), {
+                        close {
+                            answered()
+                            scope.launch {
+                                Repo.mergeDuplicatePolicies()
+                                    .onSuccess { toast.ok(T("已合并，删除了 %d 个分组代理", it)) }
+                                    .onFailure { toast.error(it.message ?: T("保存失败")) }
+                            }
+                        }
+                    })
+                },
+                dismissButton = { NbButton(T("暂不处理"), { dismiss() }, kind = BtnKind.Secondary) },
+            )
+        }
+
         dev.efah.nextbox.ui.screens.UpdateDialogs()
 
         subDialog?.let { sub -> SubscriptionDialog(sub, onDismiss = { subDialog = null }, onAsNode = { subDialog = null; importNodes(sub.url) }) { name ->
             subDialog = null
-            // no name typed: the subscription's own, else asked after downloading
+            // no name typed: the subscription's own (what its server calls it), else its host
             if (name.isEmpty()) Repo.addAuto(sub.url, "") else Repo.addInBackground(name, sub.url)
             closeAll()
             tab = Tab.Nodes
-        } }
-        val nameAsk by Repo.nameAsk.collectAsState()
-        nameAsk?.let { ask -> SubscriptionNameDialog(ask, onDismiss = { Repo.clearNameAsk() }) { name ->
-            Repo.clearNameAsk()
-            Repo.addInBackground(name, ask.url)
         } }
         clashAsk?.let { (id, info) -> dev.efah.nextbox.ui.screens.ClashImportDialog(id, info) { Repo.clashAnswered() } }
 
@@ -588,11 +714,6 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                     }, kind = BtnKind.Secondary)
                 },
             )
-        }
-
-        // a serious error last time (the app, or its core): shown once, over everything
-        crash?.let { report ->
-            dev.efah.nextbox.ui.screens.CrashScreen(report) { dev.efah.nextbox.CrashLog.clear(); crash = null }
         }
 
         if (notifyGuide) {
@@ -685,32 +806,13 @@ private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, m
     }
 }
 
-/** A subscription downloaded without a name of its own: what to call it. */
-@Composable
-private fun SubscriptionNameDialog(ask: Repo.NameAsk, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    var name by remember { mutableStateOf(ask.suggest) }
-    NbAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(T("给这个订阅起个名字")) },
-        text = {
-            Column {
-                Text(T("订阅已经读取好了，但它没有提供名称。"), style = dev.efah.nextbox.ui.theme.NbType.small, color = Nb.c.muted)
-                dev.efah.nextbox.ui.NbField(
-                    name, { name = it }, singleLine = true, label = { Text(T("订阅名称")) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                )
-            }
-        },
-        confirmButton = { NbButton(T("添加"), { close { onAdd(name.trim().ifEmpty { ask.suggest }) } }) },
-        dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
-    )
-}
-
 /** A subscription address that may be an HTTP proxy, or a link shared by another app. */
 @Composable
 private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss: () -> Unit, onAsNode: () -> Unit, onAdd: (String) -> Unit) {
     val c = Nb.c
-    var name by remember { mutableStateOf(sub.name) }
+    // the link's own name to begin with; the host is no name (it shows as what an empty field stands for)
+    var name by remember { mutableStateOf(if (sub.named) sub.name else "") }
+    val host = remember(sub.url) { runCatching { android.net.Uri.parse(sub.url).host }.getOrNull().orEmpty() }
     val sheet = rememberCloser()
     dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss, closer = sheet) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -726,11 +828,7 @@ private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss:
             }
         }
         Spacer(Modifier.height(16.dp))
-        dev.efah.nextbox.ui.NbField(name, { name = it }, singleLine = true, label = { Text(T("订阅名称")) }, modifier = Modifier.fillMaxWidth())
-        Text(
-            T("名称可以留空：添加后用订阅自带的名称，没有再问你。"), style = dev.efah.nextbox.ui.theme.NbType.small, color = c.muted,
-            modifier = Modifier.padding(top = 8.dp, start = 4.dp),
-        )
+        dev.efah.nextbox.ui.NbLabeledField(T("订阅名称"), name, { name = it }, placeholder = host, hint = T("留空则使用订阅自带的名称"))
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NbButton(T("取消"), { sheet.dismiss() }, Modifier.weight(1f), kind = BtnKind.Secondary)
             NbButton(T("添加订阅"), { sheet.close { onAdd(name.trim()) } }, Modifier.weight(1f))

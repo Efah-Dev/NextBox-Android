@@ -677,6 +677,8 @@ fun TagInput(
     splitOn: String = "\n,，; ",
     keyboard: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
     label: (String) -> String = { it },
+    /** A value that is there but cannot stay (a name the lists do not have): its tag is red. */
+    wrong: (String) -> Boolean = { false },
 ) {
     val c = Nb.c
     fun commit(text: String) {
@@ -693,11 +695,12 @@ fun TagInput(
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 values.forEach { v ->
+                    val no = wrong(v)
                     Row(
-                        Modifier.clip(RoundedCornerShape(9.dp)).background(c.line).padding(start = 10.dp, end = 2.dp),
+                        Modifier.clip(RoundedCornerShape(9.dp)).background(if (no) c.bad.copy(alpha = 0.14f) else c.line).padding(start = 10.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(label(v), style = NbType.small.copy(fontSize = 12.5.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+                        Text(label(v), style = NbType.small.copy(fontSize = 12.5.sp), color = if (no) c.bad else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
                         Box(Modifier.size(28.dp).clip(CircleShape).clickable { onChange(values - v) }, contentAlignment = Alignment.Center) {
                             Icon(NbIcons.Close, T("删除"), tint = c.muted, modifier = Modifier.size(12.dp))
                         }

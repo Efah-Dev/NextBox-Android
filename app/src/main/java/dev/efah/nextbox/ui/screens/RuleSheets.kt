@@ -193,6 +193,8 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
     val policies by Repo.policies.collectAsState()
     var tab by remember { mutableIntStateOf(draft.tab) }
     var services by remember { mutableStateOf(draft.services) }
+    // site categories from the whole list (选择规则集), beside the common services
+    var categories by remember { mutableStateOf(emptyList<String>()) }
     var siteText by remember { mutableStateOf(if (draft.tab == 0) draft.text else "") }
     var siteKind by remember { mutableStateOf("suffix") }
     var apps by remember { mutableStateOf(draft.apps) }
@@ -212,7 +214,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
     fun changes(): List<Pair<String, List<String>>> = when (tab) {
         0 -> buildList {
             val chosen = RuleUi.services.filter { it.id in services }
-            chosen.flatMap { it.geosite }.takeIf { it.isNotEmpty() }?.let { add("geosite" to it) }
+            (chosen.flatMap { it.geosite } + categories).distinct().takeIf { it.isNotEmpty() }?.let { add("geosite" to it) }
             chosen.flatMap { it.cidrs }.takeIf { it.isNotEmpty() }?.let { add("cidr" to it) }
             chosen.flatMap { it.suffix }.takeIf { it.isNotEmpty() }?.let { add("suffix" to it) }
             val typed = lines(siteText).map { if (siteKind == "regex") it else hostOf(it) }.filter { it.isNotEmpty() }.distinct()
@@ -227,7 +229,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
     }
     val pending = changes()
     val total = when (tab) {
-        0 -> services.size + lines(siteText).size
+        0 -> services.size + categories.size + lines(siteText).size
         1 -> apps.size
         else -> lines(ipText).count { ipOrCidr.matches(it) } + countries.size
     }
@@ -298,7 +300,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
                     Text(T("整组加入，不用自己找域名"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 8.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                ServicesField(services) { services = it }
+                ServicesField(services, categories, { categories = it }) { services = it }
             }
             1 -> {
                 Text(T("选中的应用发起的连接都走这里"), style = NbType.small, color = c.muted, modifier = Modifier.padding(bottom = 8.dp))

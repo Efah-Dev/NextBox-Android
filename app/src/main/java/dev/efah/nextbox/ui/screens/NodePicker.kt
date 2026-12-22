@@ -102,10 +102,12 @@ fun NodePicker(
         .sortedWith(compareBy<Map.Entry<String, Int>>({ it.key.isEmpty() }, { -it.value }, { it.key }))
     // a region the chosen group does not have counts as "every region"
     val inRegion = region?.takeIf { r -> regions.any { it.key == r } }
-    val q = query.trim().lowercase()
+    // the search of the node page (NodeQuery: several terms, name, protocol, server and region), without its chips
+    val q = remember(query) { NodeQuery(query) }
     val latencyOf = { p: Profile -> measured[p.id] ?: p.latency }
-    val shown = inGroup.filter { (inRegion == null || it.region == inRegion) && (q.isEmpty() || it.name.lowercase().contains(q)) }
-        .let { Sorting.byLatency(it, sortDir, latencyOf) }
+    // (kept between two compositions: the page is composed again for every result of a test)
+    val matched = remember(nodes, group, inRegion, q) { inGroup.filter { (inRegion == null || it.region == inRegion) && q.matches(it, ::serverOf) } }
+    val shown = Sorting.byLatency(matched, sortDir, latencyOf)
     val busy = shown.any { it.id in testing }
 
     fun toggle(id: Long) {

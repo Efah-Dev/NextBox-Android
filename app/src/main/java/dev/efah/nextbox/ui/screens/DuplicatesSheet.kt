@@ -60,8 +60,10 @@ fun DuplicatesSheet(onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { sets = Repo.findDuplicates() }
     val groups = state.groups.associateBy { it.id }
     val drops = sets.orEmpty().sumOf { it.drop.size }
-    // copies in a subscription come back with its next update when the kept node is elsewhere
-    val comeBack = sets.orEmpty().any { d -> d.drop.any { groups[it.groupId]?.isSubscription == true && it.groupId != d.keep.groupId } }
+    // copies in a subscription come back with its next update when the kept node is elsewhere,
+    // and those beside the kept node as well when updates keep duplicates (设置 → 节点与订阅)
+    val keepsCopies = state.settings.keepDuplicates
+    val comeBack = sets.orEmpty().any { d -> d.drop.any { groups[it.groupId]?.isSubscription == true && (keepsCopies || it.groupId != d.keep.groupId) } }
 
     val sheet = dev.efah.nextbox.ui.rememberCloser()
     // the list scrolls by itself (the rest fits): no second scroll around it
@@ -99,7 +101,8 @@ fun DuplicatesSheet(onDismiss: () -> Unit) {
                 )
                 if (comeBack) {
                     Text(
-                        T("订阅里的节点在下次更新订阅时会重新出现。同一个订阅里的重复节点，更新时会自动去掉。"),
+                        if (keepsCopies) T("订阅里的节点在下次更新订阅时会重新出现。「更新订阅时去掉重复节点」已关闭，同一个订阅里的重复节点也会回来。")
+                        else T("订阅里的节点在下次更新订阅时会重新出现。同一个订阅里的重复节点，更新时会自动去掉。"),
                         style = NbType.small, color = c.mid, modifier = Modifier.padding(top = 6.dp),
                     )
                 }

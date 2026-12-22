@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,7 @@ import dev.efah.nextbox.ui.TagInput
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
 import dev.efah.nextbox.ui.TopBar
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -92,7 +94,15 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
     var bulkOpen by remember { mutableStateOf(false) }
     var bulk by remember { mutableStateOf("") }
     var pickApps by remember { mutableStateOf(false) }
-    val checks = remember { mutableStateMapOf<String, String>() } // url -> "" checking, "ok", or the error
+    // 网站分类: the names there are (RuleSets), and the page to pick them from
+    var pickSites by remember { mutableStateOf(false) }
+    val catalog = rememberRuleSetCatalog()
+    // what the rule set had when it was opened: only what is new in this edit is held against it
+    // (the core does the same when it saves)
+    val hadSites = remember { original?.items?.firstOrNull { it.kind == "geosite" }?.values.orEmpty().toSet() }
+    val hadUrls = remember { original?.items?.firstOrNull { it.kind == "url" }?.values.orEmpty().toSet() }
+    val checks = remember { mutableStateMapOf<String, UrlCheck>() } // what the check of each address found
+    var saving by remember { mutableStateOf(false) }
     val installed by produceState<List<AppItem>>(emptyList()) { value = InstalledApps.load(ctx) }
     LaunchedEffect(Unit) { Repo.loadPolicies() }
 
@@ -112,7 +122,28 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
         if (wrong.isEmpty()) { bulk = ""; bulkOpen = false } else { bulk = wrong.joinToString("\n"); bad(wrong) }
     }
 
+    /**
+     * Downloads one address and keeps what it holds, or why it cannot be used. The page of a
+     * file on GitHub is answered with the address of the file: that one takes its place in the
+     * list. Returns whether the address can be used.
+     */
+    suspend fun check(u: String): Boolean {
+        checks[u] = UrlCheck.Running
+        val r = Repo.inspectRuleSetUrl(u)
+        r.onSuccess { info ->
+            if (info.rewritten && info.url.isNotEmpty() && info.url != u) {
+                values["url"] = values["url"].orEmpty().map { if (it == u) info.url else it }.distinct()
+                checks.remove(u)
+                checks[info.url] = UrlCheck.Ok(info)
+            } else {
+                checks[u] = UrlCheck.Ok(info)
+            }
+        }.onFailure { checks[u] = UrlCheck.Failed(it.message ?: T("下载失败")) }
+        return r.isSuccess
+    }
+
     fun save() {
+        if (saving) return
         // what is still typed in a field counts too
         var wrong = emptyList<String>()
         drafts.forEach { (k, t) ->
@@ -122,14 +153,39 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
         }
         drafts.clear()
         if (wrong.isNotEmpty()) { bad(wrong); return }
-        val its = Route.setKinds.mapNotNull { k -> values[k]?.takeIf { it.isNotEmpty() }?.let { SetItem(k, it) } } +
-            (original?.items?.filter { it.kind == "process" } ?: emptyList()) // the desktop app's, kept
-        if (name.isBlank() || its.isEmpty()) { toast.error(T("需要名称和至少一项内容")); return }
-        val set = Rule(kind = "set", name = name.trim(), target = target, items = its, disabled = !enabled)
-        val rules = state.settings.rules.toMutableList()
-        if (original != null && index < rules.size) rules[index] = set else rules.add(Route.insertAt(rules), set)
+        // a site category the lists do not have, new in this edit: not saved (the core would refuse it)
+        val noSuch = values["geosite"].orEmpty().filter { it !in hadSites && catalog?.unknownSite(it) == true }
+        if (noSuch.isNotEmpty()) { toast.error(T("没有这个分类：%s", noSuch.take(3).joinToString(T("、")))); return }
+        if (name.isBlank() || Route.setKinds.none { values[it].orEmpty().isNotEmpty() } && original?.items?.none { it.kind == "process" } != false) {
+            toast.error(T("需要名称和至少一项内容"))
+            return
+        }
+        saving = true
         scope.launch {
-            Repo.saveRules(rules).onSuccess { toast.ok(T("已保存规则集「%s」", set.name)); onClose() }.onFailure { toast.error(it.message ?: T("保存失败")) }
+            try {
+                // The addresses: a new one that was never checked is checked now (one that was
+                // saved before is not downloaded again for every save: 检查 does that); one whose
+                // check failed is not saved.
+                kotlinx.coroutines.coroutineScope {
+                    values["url"].orEmpty().filter { it !in hadUrls && checks[it] == null }.forEach { u -> launch { check(u) } }
+                }
+                // (a check started with the button and still under way: waited for)
+                androidx.compose.runtime.snapshotFlow { checks.values.none { it is UrlCheck.Running } }.first { it }
+                val failed = values["url"].orEmpty().firstOrNull { checks[it] is UrlCheck.Failed }
+                if (failed != null) {
+                    toast.error(T("这个规则集地址不能用，请修改或删除：%s", failed.substringAfter("://")))
+                    return@launch
+                }
+                val its = Route.setKinds.mapNotNull { k -> values[k]?.takeIf { it.isNotEmpty() }?.let { SetItem(k, it) } } +
+                    (original?.items?.filter { it.kind == "process" } ?: emptyList()) // the desktop app's, kept
+                val set = Rule(kind = "set", name = name.trim(), target = target, items = its, disabled = !enabled)
+                val rules = state.settings.rules.toMutableList()
+                if (original != null && index < rules.size) rules[index] = set else rules.add(Route.insertAt(rules), set)
+                // (the core may still refuse: its words)
+                Repo.saveRules(rules).onSuccess { toast.ok(T("已保存规则集「%s」", set.name)); onClose() }.onFailure { toast.error(it.message ?: T("保存失败")) }
+            } finally {
+                saving = false
+            }
         }
     }
 
@@ -137,7 +193,7 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
         TopBar(if (original != null) T("编辑规则集") else T("新建规则集"), leading = { BarIcon(NbIcons.Back, T("返回"), onClose) }) {
             Text(
                 T("保存"), color = c.accentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = ::save).padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = !saving, onClick = ::save).padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
     }) { pad ->
@@ -223,10 +279,18 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
                                 splitOn = if (kind == "regex") "" else "\n,，; ",
                                 keyboard = if (kind == "url") KeyboardType.Uri else KeyboardType.Text,
                                 label = { v -> if (kind == "geosite") RuleUi.services.firstOrNull { v in it.geosite }?.let { T(it.label) } ?: v else v },
+                                // a category typed by hand that the lists do not have
+                                wrong = { v -> kind == "geosite" && catalog?.unknownSite(v) == true },
                             )
                             if (kind == "geosite") {
+                                val noSuch = list.filter { catalog?.unknownSite(it) == true }
+                                dev.efah.nextbox.ui.NbReveal(noSuch.isNotEmpty()) {
+                                    Text(T("没有这个分类：%s", noSuch.joinToString(T("、"))), style = NbType.small, color = c.bad, modifier = Modifier.padding(top = 6.dp))
+                                }
                                 Text(T("点一下加入整组域名"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    // every category there is, on a page of its own
+                                    Chip(T("＋ 选择…"), false, onClick = { pickSites = true })
                                     RuleUi.services.filter { it.geosite.isNotEmpty() && it.offered }.forEach { sv ->
                                         val on = list.containsAll(sv.geosite)
                                         Chip(T(sv.label), on, onClick = {
@@ -235,7 +299,7 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
                                     }
                                 }
                             }
-                            if (kind == "url") UrlChecks(list, checks)
+                            if (kind == "url") UrlChecks(list, checks, busy = saving) { u -> scope.launch { check(u) } }
                         }
                     }
                 }
@@ -257,7 +321,7 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
             original?.items?.firstOrNull { it.kind == "process" }?.let {
                 Text(T("电脑程序 %d 个，只在 Windows 版生效，会原样保留。", it.values.size), style = NbType.small, color = c.muted)
             }
-            NbButton(T("保存"), ::save, Modifier.fillMaxWidth().padding(top = 4.dp))
+            NbButton(T("保存"), ::save, Modifier.fillMaxWidth().padding(top = 4.dp), enabled = !saving)
             if (original != null) {
                 NbButton(T("删除规则集"), {
                     scope.launch {
@@ -269,6 +333,40 @@ fun RuleSetScreen(index: Int, onClose: () -> Unit) {
         }
     }
     if (pickApps) AppPicker(values["package"].orEmpty().toSet(), onDone = { values["package"] = it.toList(); pickApps = false }, onDismiss = { pickApps = false })
+    if (pickSites) {
+        RuleSetPicker(
+            sites = values["geosite"].orEmpty(), regions = emptyList(), only = "geosite",
+            onDone = { sites, _ -> values["geosite"] = sites; pickSites = false }, onDismiss = { pickSites = false },
+        )
+    }
+}
+
+/** The check of a rule-set address: under way, what the address holds, or why it cannot be used. */
+private sealed interface UrlCheck {
+    data object Running : UrlCheck
+    class Ok(val info: dev.efah.nextbox.data.RuleSetInfo) : UrlCheck
+    class Failed(val why: String) : UrlCheck
+}
+
+/** What a rule-set address holds, in a line: "规则集 · 域名 14 条", "Clash 规则源 · 认出 320 条，跳过 14 条这里不支持的（GEOIP、IP-ASN）". */
+@Composable
+private fun ruleSetSummary(i: dev.efah.nextbox.data.RuleSetInfo): String {
+    if (i.format == "clash") {
+        val taken = listOf(i.domains, i.ips, i.other).filter { it > 0 }.sum()
+        return when {
+            i.skipped <= 0 -> T("Clash 规则源 · 认出 %d 条", taken)
+            i.skippedKinds.isEmpty() -> T("Clash 规则源 · 认出 %d 条，跳过 %d 条这里不支持的", taken, i.skipped)
+            else -> T("Clash 规则源 · 认出 %d 条，跳过 %d 条这里不支持的（%s）", taken, i.skipped, i.skippedKinds.joinToString(T("、")))
+        }
+    }
+    // (a binary rule-set made from an AdGuard list, a source file with comments: not counted)
+    if (i.domains < 0 && i.ips < 0 && i.other < 0) return T("规则集（内容无法统计）")
+    val counts = listOfNotNull(
+        i.domains.takeIf { it > 0 }?.let { T("域名 %d 条", it) },
+        i.ips.takeIf { it > 0 }?.let { T("IP 段 %d 条", it) },
+        i.other.takeIf { it > 0 }?.let { T("其他 %d 条", it) },
+    )
+    return if (counts.isEmpty()) T("规则集") else T("规则集") + " · " + counts.joinToString(" / ")
 }
 
 /** What a kind matches, in a few words (shown next to its name). */
@@ -280,33 +378,43 @@ private fun kindNote(kind: String): String? = when (kind) {
     else -> null
 }
 
-/** The rule-set addresses: whether each one downloads, and a button to check now. */
+/**
+ * The rule-set addresses: for each one that was checked, the address that is used and what it
+ * holds, or why it cannot be used; and the button that checks them all now ([onCheck] one).
+ */
 @Composable
-private fun UrlChecks(urls: List<String>, checks: MutableMap<String, String>) {
+private fun UrlChecks(urls: List<String>, checks: Map<String, UrlCheck>, busy: Boolean, onCheck: (String) -> Unit) {
     val c = Nb.c
-    val scope = rememberCoroutineScope()
+    val good = RuleUi.targetColors("direct", c).second
     urls.forEach { u ->
         val st = checks[u] ?: return@forEach
-        Text(
-            when (st) {
-                "" -> T("正在检查：%s", u)
-                "ok" -> T("可以使用：%s", u)
-                else -> T("不能使用：%s", st)
-            },
-            style = NbType.small, maxLines = 2,
-            color = when (st) { "ok" -> RuleUi.targetColors("direct", c).second; "" -> c.muted; else -> c.bad },
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        val info = (st as? UrlCheck.Ok)?.info
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            when {
+                st is UrlCheck.Running -> androidx.compose.material3.CircularProgressIndicator(Modifier.padding(top = 2.dp).size(14.dp), strokeWidth = 2.dp, color = c.accent)
+                st is UrlCheck.Failed -> androidx.compose.material3.Icon(NbIcons.Close, null, tint = c.bad, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                info != null && info.skipped > 0 -> androidx.compose.material3.Icon(NbIcons.Warning, null, tint = SkippedInk, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                else -> androidx.compose.material3.Icon(NbIcons.Check, null, tint = good, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(
+                    u.substringAfter("://"), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, color = c.text,
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis,
+                )
+                when (st) {
+                    UrlCheck.Running -> Text(T("正在检查…"), style = NbType.small, color = c.muted)
+                    is UrlCheck.Failed -> Text(st.why, style = NbType.small, color = c.bad)
+                    is UrlCheck.Ok -> {
+                        Text(ruleSetSummary(st.info), style = NbType.small, color = c.muted)
+                        if (st.info.rewritten) Text(T("已把 GitHub 的网页地址换成文件本身的地址"), style = NbType.small, color = c.accentInk)
+                    }
+                }
+            }
+        }
     }
     NbButton(
-        T("检查（现在下载一次）"),
-        {
-            urls.forEach { u ->
-                checks[u] = ""
-                scope.launch { Repo.checkRuleSetUrl(u).onSuccess { checks[u] = "ok" }.onFailure { checks[u] = it.message ?: T("下载失败") } }
-            }
-        },
-        Modifier.fillMaxWidth().padding(top = 10.dp), kind = BtnKind.Secondary, enabled = urls.isNotEmpty() && checks.values.none { it == "" },
+        T("检查（现在下载一次）"), { urls.forEach(onCheck) },
+        Modifier.fillMaxWidth().padding(top = 10.dp), kind = BtnKind.Secondary, enabled = urls.isNotEmpty() && !busy && checks.values.none { it is UrlCheck.Running },
     )
     Text(
         T("支持 sing-box 的 .srs、.json 规则集和 Clash 规则源（YAML 或文本，不支持 mrs）。连接时下载，「更新规则集」时重新下载。"),

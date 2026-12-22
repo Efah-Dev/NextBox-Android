@@ -54,8 +54,18 @@ object Regions {
 
     fun name(code: String): String = own[code]?.let { T(it) } ?: countryLocale(code).getDisplayCountry(locale(Lang.current)).ifEmpty { code.uppercase() }
 
-    /** Every region, named in the UI language. */
-    fun list(): List<Region> = cache.getOrPut(Lang.current) {
+    /**
+     * Every region, named in the UI language. Once the catalogue of rule-sets is read
+     * (RuleSets), only the regions it has: a rule that names another one is refused when it
+     * is saved (sing-geoip has no rule-set for a few of the codes above).
+     */
+    fun list(): List<Region> {
+        val known = RuleSets.now?.regions?.takeIf { it.isNotEmpty() }
+        val every = everyRegion()
+        return if (known == null) every else cache.getOrPut(Lang.current + "/known") { every.filter { it.code in known } }
+    }
+
+    private fun everyRegion(): List<Region> = cache.getOrPut(Lang.current) {
         fun region(code: String): Region {
             val zh = own[code] ?: countryLocale(code).getDisplayCountry(Locale.SIMPLIFIED_CHINESE)
             val en = countryLocale(code).getDisplayCountry(Locale.ENGLISH)

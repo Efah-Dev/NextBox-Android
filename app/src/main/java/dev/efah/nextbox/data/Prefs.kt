@@ -120,7 +120,7 @@ object Prefs {
         subHours.flow.value = sp.getInt(subHours.key, subHours.default)
         hideRecentsPref.flow.value = sp.getBoolean(hideRecentsPref.key, hideRecentsPref.default)
         autoUpdatePref.flow.value = sp.getBoolean(autoUpdatePref.key, autoUpdatePref.default)
-        listOf(textModePref, appModePref, autoConnectPref, autoSelectPref, autoSelectAllPref, autoSelectTimeoutPref, autoSelectWatchPref, fabTipPref, ruleCardsDetailedPref, policyOpenPref, bgImagePref, bgOpacityPref, bgBlurPref).forEach { load(it) }
+        listOf(textModePref, appModePref, autoConnectPref, autoSelectPref, autoSelectAllPref, autoSelectTimeoutPref, autoSelectWatchPref, fabTipPref, ruleCardsDetailedPref, policyOpenPref, bgImagePref, bgOpacityPref, bgBlurPref, privacySeenPref).forEach { load(it) }
     }
 
     /** First start of this version: derive the route scope from the core setting. */
@@ -295,6 +295,17 @@ object Prefs {
         if (!ids.remove(id.toString())) ids.add(id.toString())
         put(policyOpenPref, ids.joinToString(","))
     }
+
+    // ---- added in 3.0.3 ----
+    private val privacySeenPref = Pref("privacy_seen", false)
+
+    /**
+     * The privacy notice (ui/screens/Privacy.kt) was read. Without this mark the notice is
+     * shown at the start: once to a new install, and once to who updates from a version that
+     * did not have it. Not part of a backup.
+     */
+    val privacySeen: StateFlow<Boolean> = privacySeenPref.flow.asStateFlow()
+    fun setPrivacySeen() = put(privacySeenPref, true)
 
     // ---- added in 2.3.2 ----
     private val fabTipPref = Pref("fab_tip_shown", false)

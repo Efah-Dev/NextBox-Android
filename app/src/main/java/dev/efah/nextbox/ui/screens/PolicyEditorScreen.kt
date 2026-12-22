@@ -66,12 +66,14 @@ import dev.efah.nextbox.ui.TopBar
 import kotlinx.coroutines.launch
 
 /**
- * A policy group ("分组代理"): nodes chosen by region, keyword or by hand,
- * used automatically (the fastest) or as picked. Rules can send traffic to it.
+ * A policy group ("分组代理"): nodes chosen by region, keyword or by hand, or all the nodes of
+ * one subscription or group, used automatically (the fastest) or as picked. Rules can send
+ * traffic to it. [onSaved] gets the group as it was saved, before [onClose] (a new one made
+ * from the page where a rule's target is chosen).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
+fun PolicyEditorScreen(id: Long, onSaved: ((Policy) -> Unit)? = null, onClose: () -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
@@ -100,8 +102,9 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
             NbField(p.name, { p = p.copy(name = it) }, label = { Text(T("名称")) }, placeholder = { Text(T("例如：日本自动")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
             Text(T("从哪些节点里选"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
-            val matches = listOf("manual", "country", "keyword")
-            Segmented(listOf(T("手动挑选"), T("按地区"), T("按关键字")), matches.indexOf(p.match).coerceAtLeast(0), onSelect = { p = p.copy(match = matches[it]) })
+            // "all": every node of one subscription or group (what 整个订阅 of a rule's target makes)
+            val matches = listOf("manual", "country", "keyword", "all")
+            Segmented(listOf(T("手动挑选"), T("按地区"), T("按关键字"), T("整个分组")), matches.indexOf(p.match).coerceAtLeast(0), onSelect = { p = p.copy(match = matches[it]) })
             NbSwap(p.match) { match -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (match) {
                 "country" -> {
@@ -129,19 +132,23 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
                     }
                     Text(T("按节点名称识别地区，例如「东京」「JP」和国旗。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp))
                 }
+                // (the core's rule: nbcore previewPolicy lists what it finds, below)
                 "keyword" -> NbField(
                     p.keyword, { p = p.copy(keyword = it) }, singleLine = true,
-                    label = { Text(T("关键字")) }, placeholder = { Text("IPLC 专线") },
-                    supportingText = { Text(T("节点名称包含任意一个就算，用空格隔开")) },
+                    label = { Text(T("关键字")) }, placeholder = { Text("IPLC，专线") },
+                    supportingText = { Text(T("多个词用逗号隔开表示任意一个；一个词里的空格表示同时满足；可以写地区，如 JP、日本")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // nothing more to choose: the subscription or group, below
+                "all" -> {}
                 else -> NbButton(if (p.members.isEmpty()) T("选择节点") else T("已选 %d 个节点，点击修改", p.members.size), { pickNodes = true }, Modifier.fillMaxWidth())
             }
 
             if (match != "manual") {
-                Text(T("只在这个订阅或分组里找"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
+                Text(if (match == "all") T("用哪个订阅或分组的全部节点") else T("只在这个订阅或分组里找"), style = NbType.section, color = c.muted, modifier = Modifier.padding(start = 4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(T("所有分组"), p.groupId == 0L, onClick = { p = p.copy(groupId = 0) })
+                    // (all the nodes of one: there has to be one; saving without says 请选择分组)
+                    if (match != "all") Chip(T("所有分组"), p.groupId == 0L, onClick = { p = p.copy(groupId = 0) })
                     state.groups.forEach { g -> Chip(g.displayName, p.groupId == g.id, onClick = { p = p.copy(groupId = g.id) }) }
                 }
             }
@@ -258,7 +265,7 @@ fun PolicyEditorScreen(id: Long, onClose: () -> Unit) {
 
             NbButton(T("保存"), {
                     scope.launch {
-                        Repo.savePolicy(p).onSuccess { onClose() }.onFailure { toast.error(it.message ?: T("保存失败")) }
+                        Repo.savePolicy(p).onSuccess { saved -> onSaved?.invoke(saved); onClose() }.onFailure { toast.error(it.message ?: T("保存失败")) }
                     }
                 }, Modifier.fillMaxWidth().height(50.dp))
         }

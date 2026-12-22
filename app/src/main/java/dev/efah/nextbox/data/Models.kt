@@ -31,6 +31,17 @@ data class SkipReason(val reason: String = "", val count: Int = 0)
 @Serializable
 data class SkipItem(val name: String = "", val reason: String = "")
 
+/**
+ * The duplicate nodes an update of a subscription left out (nbcore Deduped): how many, and
+ * each (the first 200) with the node that stayed in its place.
+ */
+@Serializable
+data class Deduped(val group: String = "", val groupId: Long = 0, val count: Int = 0, val items: List<DedupedItem> = emptyList())
+
+/** A node that was left out, and the name of the node it connects the same way as. */
+@Serializable
+data class DedupedItem(val name: String = "", val same: String = "")
+
 @Serializable
 data class Group(
     val id: Long,
@@ -145,12 +156,12 @@ data class Scene(val id: String, val enabled: Boolean = false, val target: Strin
 data class Policy(
     val id: Long = 0,
     val name: String = "",
-    val match: String = "country", // country | keyword | manual
+    val match: String = "country", // country | keyword | manual | all (every node of [groupId])
     val country: String = "",
     val keyword: String = "",
     val members: List<Long> = emptyList(),
     val groupId: Long = 0,
-    val mode: String = "auto", // auto (lowest latency) | speed (fastest download) | select
+    val mode: String = "auto", // auto (lowest latency) | speed (fastest download) | fallback (the first that works) | select
     val selected: Long = 0,
     /** The member the user fixed in an automatic group (0 = none): kept while its tests go on. */
     val pinned: Long = 0,
@@ -164,6 +175,28 @@ data class Policy(
     /** How many members a speed group tests the download of (0 = 5). */
     val speedTop: Int = 0,
 )
+
+/**
+ * What the address of a rule-set holds (nbcore InspectRuleSetURL). [url]: the address really
+ * used ([rewritten]: the page of a file on GitHub was given, this is the file's). [format]:
+ * "binary" | "source" | "clash". [domains], [ips], [other]: how many entries match by domain,
+ * by IP range, by something else; -1 when they cannot be counted. A Clash rule provider:
+ * [skipped] lines were left out, of the rule types [skippedKinds].
+ */
+@Serializable
+data class RuleSetInfo(
+    val url: String = "", val rewritten: Boolean = false, val format: String = "",
+    val domains: Int = -1, val ips: Int = -1, val other: Int = -1,
+    val skipped: Int = 0, val skippedKinds: List<String> = emptyList(),
+)
+
+/** A rule-set that is not there: [name] as the user knows it (the rule set or rule that uses it, else the category or the file), its tag, and why. */
+@Serializable
+data class RuleSetMissing(val name: String = "", val tag: String = "", val reason: String = "")
+
+/** The rule-sets the settings use (nbcore RuleSetStatus): how many, how many are there, and the ones that are not. */
+@Serializable
+data class RuleSetStatus(val needed: Int = 0, val present: Int = 0, val updatedAt: Long = 0, val missing: List<RuleSetMissing> = emptyList())
 
 /** The policy group the connection uses, as the running config names it (Nbcore.policyRuntime). */
 @Serializable
@@ -201,8 +234,14 @@ data class PolicyView(
 @Serializable
 data class Place(val code: String, val name: String)
 
+/**
+ * What a text holds (link.Classify). For a subscription [name] is the name its link carries
+ * when [named], else just the host of its address: only a name of the link's own (or one the
+ * user typed) is given along when the subscription is added; without one it is called what its
+ * server calls it.
+ */
 @Serializable
-data class Classified(val kind: String = "none", val url: String = "", val name: String = "", val count: Int = 0, val likelyProxy: Boolean = false)
+data class Classified(val kind: String = "none", val url: String = "", val name: String = "", val named: Boolean = false, val count: Int = 0, val likelyProxy: Boolean = false)
 
 @Serializable
 data class RouteMatch(
@@ -291,6 +330,10 @@ data class StallRecord(
 data class Settings(
     /** The User-Agent subscriptions are downloaded with (a subscription can have its own, Group.userAgent). */
     val subUserAgent: String = "",
+    /** An update of a subscription keeps the nodes that connect the same way as another one of it (off: only the first of them stays). */
+    val keepDuplicates: Boolean = false,
+    /** The notice about policy groups of the same name (left by backups restored several times) was shown and answered. */
+    val dupPoliciesAsked: Boolean = false,
     /** The stall monitor is on unless set; stallQuiet: records without a card on the home page. */
     val stallMonitorOff: Boolean = false,
     val stallQuiet: Boolean = false,

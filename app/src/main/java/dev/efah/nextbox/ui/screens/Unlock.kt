@@ -42,6 +42,8 @@ fun unlockLabel(r: UnlockResult): Pair<String, Color> {
         "yes" -> T("可用") + region to c.good
         "partial" -> (if (r.note == "originals") T("仅自制剧") else T("部分可用")) + region to c.mid
         "no" -> T("不可用") to c.bad
+        // the service answered, but not in a way that tells (Gemini and others at times)
+        "unknown" -> T("未知") to c.muted
         else -> T("检测失败") to c.muted
     }
 }

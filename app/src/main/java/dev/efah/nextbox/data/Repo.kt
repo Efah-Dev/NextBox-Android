@@ -215,7 +215,21 @@ object Repo {
     }
 
     /** A message for the user from work that goes on after the page that started it. */
-    class Notice(val text: String, val ok: Boolean?, val skipped: Skipped? = null) // ok null: neither a success nor a failure
+    class Notice(val text: String, val ok: Boolean?, val skipped: Skipped? = null, val deduped: Deduped? = null) // ok null: neither a success nor a failure
+
+    /**
+     * The duplicate nodes the update of the group that just ended left out; null when it left
+     * none (or duplicates are kept). The core forgets what an earlier update left out when the
+     * next one of the group ends, so right after an update this is that update's.
+     */
+    fun deduped(groupId: Long): Deduped? = runCatching {
+        Nbcore.deduped(groupId).takeIf { it.isNotEmpty() }?.let { NbJson.decodeFromString(Deduped.serializer(), it) }
+    }.getOrNull()?.takeIf { it.count > 0 && it.groupId == groupId }
+
+    /** The list the page shows (which duplicates an update left out); null: no page. */
+    private val _dedupedShown = MutableStateFlow<Deduped?>(null)
+    val dedupedShown: StateFlow<Deduped?> = _dedupedShown.asStateFlow()
+    fun showDeduped(d: Deduped?) { _dedupedShown.value = d }
 
     /** What the import that just ended left out (once); null when it took everything. */
     fun takeSkipped(): Skipped? = runCatching {
@@ -253,7 +267,7 @@ object Repo {
         scope.launch {
             try {
                 updateSubscription(groupId)
-                    .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped())); askClashOnce(groupId) }
+                    .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped(), deduped(groupId))); askClashOnce(groupId) }
                     .onFailure { _notices.tryEmit(Notice(T("更新失败：") + (it.message ?: T("未知错误")), false)) }
             } finally {
                 _updating.update { it - groupId }
@@ -267,7 +281,8 @@ object Repo {
         scope.launch {
             try {
                 addSubscription(name, url)
-                    .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped())); askClashOnce(_state.value.currentGroupId) }
+                    // (the new group is the current one now)
+                    .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped(), deduped(_state.value.currentGroupId))); askClashOnce(_state.value.currentGroupId) }
                     .onFailure { _notices.tryEmit(Notice(T("获取订阅失败：") + (it.message ?: T("未知错误")), false)) }
             } finally {
                 _updating.update { it - ADDING }
@@ -275,20 +290,10 @@ object Repo {
         }
     }
 
-    /** A subscription that named itself nowhere, downloaded and waiting for a name (addAuto). */
-    data class NameAsk(val url: String, val suggest: String)
-
-    private val _nameAsk = MutableStateFlow<NameAsk?>(null)
-    val nameAsk: StateFlow<NameAsk?> = _nameAsk.asStateFlow()
-
-    fun clearNameAsk() {
-        _nameAsk.value = null
-    }
-
     /**
-     * Adds a subscription from the clipboard, a scan or a link: named by the
-     * link ([name]), else by its server; with neither, it is downloaded and
-     * [nameAsk] asks for a name (adding it then uses that download).
+     * Adds a subscription from the clipboard, a scan or a link. [name]: the one the user typed
+     * or the link itself carries (Classified.named), else "": the subscription is then called
+     * what its server calls it, else by the host of its address, and nobody is asked.
      */
     fun addAuto(url: String, name: String) {
         _updating.update { it + ADDING }
@@ -296,12 +301,8 @@ object Repo {
             try {
                 call { NbJson.decodeFromString<SubscriptionAdd>(Nbcore.addSubscriptionAuto(url, name, Box.subscriptionProxy())) }
                     .onSuccess { r ->
-                        if (r.needName) {
-                            _nameAsk.value = NameAsk(url, r.suggest)
-                        } else {
-                            _notices.tryEmit(Notice(r.message, true))
-                            askClashOnce(_state.value.currentGroupId)
-                        }
+                        _notices.tryEmit(Notice(r.message, true, deduped = deduped(_state.value.currentGroupId)))
+                        askClashOnce(_state.value.currentGroupId)
                     }
                     .onFailure { _notices.tryEmit(Notice(T("获取订阅失败：") + (it.message ?: T("未知错误")), false)) }
             } finally {
@@ -311,7 +312,7 @@ object Repo {
     }
 
     @kotlinx.serialization.Serializable
-    private data class SubscriptionAdd(val message: String = "", val needName: Boolean = false, val suggest: String = "")
+    private data class SubscriptionAdd(val message: String = "")
 
     /** Asks about a Clash subscription's other parts the first time only. */
     private suspend fun askClashOnce(groupId: Long) {
@@ -681,14 +682,80 @@ object Repo {
 
     /**
      * Downloads the rule-sets given by address (the chosen ad list among them)
-     * that are a day old or missing, through the proxy in proxy-only mode; a
-     * list that was missing needs the core reloaded to be used.
+     * that are a day old or missing, and asks again for the ones the running
+     * config went without ([ruleSetsUnused]), through the proxy in proxy-only
+     * mode; one that was missing needs the core reloaded to be used. When none
+     * arrived, what is still left out is told ([tellRuleSetsUnused]); when some
+     * did, the reload looks again and tells.
      */
     fun refreshRuleSets() {
         scope.launch(Dispatchers.IO) {
             val added = runCatching { Nbcore.refreshRuleSets(ruleSetDir, Box.subscriptionProxy()) }.getOrDefault(0)
-            if (added > 0) withContext(Dispatchers.Main) { Box.reloadIfRunning() }
+            if (added > 0) withContext(Dispatchers.Main) { Box.reloadIfRunning() } else tellRuleSetsUnused()
         }
+    }
+
+    // ---- rule-sets the running config went without (their files are missing, or are no rule-sets)
+
+    private val _ruleSetsUnused = MutableStateFlow<List<RuleSetMissing>>(emptyList())
+
+    /**
+     * The rule-sets the config last started or reloaded went without: the rules that use them
+     * match less than they say, or nothing. Kept after disconnecting, until the next connect
+     * (the rules page says it, quietly, with a way to download again).
+     */
+    val ruleSetsUnused: StateFlow<List<RuleSetMissing>> = _ruleSetsUnused.asStateFlow()
+
+    private val _unusedNotice = MutableStateFlow<List<RuleSetMissing>?>(null)
+
+    /** Set when there is something to tell about [ruleSetsUnused] (once per connection); the app shows it while it is in front and calls [unusedNoticeShown]. */
+    val unusedNotice: StateFlow<List<RuleSetMissing>?> = _unusedNotice.asStateFlow()
+    fun unusedNoticeShown() { _unusedNotice.value = null }
+
+    @Volatile private var unusedTold = false
+
+    /** After the core's config was built for a start ([connected]) or a reload: what it went without. */
+    fun noteRuleSetsUnused(connected: Boolean) {
+        _ruleSetsUnused.value = runCatching { NbJson.decodeFromString<List<RuleSetMissing>>(Nbcore.ruleSetsUnused()) }.getOrDefault(emptyList())
+        if (connected) {
+            unusedTold = false
+            _unusedNotice.value = null
+        }
+    }
+
+    /**
+     * Tells about them, once per connection. Not right when the core starts: the rule-sets are
+     * asked for again first ([refreshRuleSets], which reloads when one arrived), and only what
+     * is still left out then is worth a message.
+     */
+    fun tellRuleSetsUnused() {
+        val list = _ruleSetsUnused.value
+        if (list.isEmpty() || unusedTold) return
+        unusedTold = true
+        _unusedNotice.value = list
+    }
+
+    /**
+     * 重新下载 on the rules page: asks for the missing rule-sets again. Returns how many arrived;
+     * the running core is reloaded then (and looks again at what it has); without a connection
+     * the ones that arrived leave the list.
+     */
+    suspend fun retryRuleSets(): Int {
+        val added = withContext(Dispatchers.IO) { runCatching { Nbcore.refreshRuleSets(ruleSetDir, Box.subscriptionProxy()) }.getOrDefault(0) }
+        if (added > 0) {
+            if (Box.isRunning) {
+                Box.reloadIfRunning()
+            } else {
+                val still = ruleSetStatus()?.missing.orEmpty().map { it.tag }.toSet()
+                _ruleSetsUnused.update { list -> list.filter { it.tag in still } }
+            }
+        }
+        return added
+    }
+
+    /** Which of the rule-sets the settings use are there, and which are not and why; null when it cannot be told. */
+    suspend fun ruleSetStatus(): RuleSetStatus? = withContext(Dispatchers.IO) {
+        runCatching { NbJson.decodeFromString<RuleSetStatus>(Nbcore.ruleSetStatus(ruleSetDir)) }.getOrNull()
     }
 
     /** The services the unlock check asks, in order: id to name. */
@@ -788,9 +855,13 @@ object Repo {
         return r
     }
 
-    /** Downloads a rule-set a rule set names by its address, to see that it works. */
-    suspend fun checkRuleSetUrl(url: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { Nbcore.checkRuleSetURL(ruleSetDir, url, Box.subscriptionProxy()) }
+    /**
+     * Downloads a rule-set a rule set names by its address and says what it holds; fails, with
+     * the reason, when the address answers with a web page, with nothing, or with a file that
+     * is no rule-set.
+     */
+    suspend fun inspectRuleSetUrl(url: String): Result<RuleSetInfo> = withContext(Dispatchers.IO) {
+        runCatching { NbJson.decodeFromString<RuleSetInfo>(Nbcore.inspectRuleSetURL(ruleSetDir, url, Box.subscriptionProxy())) }
     }
 
     /** Which step of the route a website or IP (and optionally an app) leaves at. */
@@ -817,6 +888,40 @@ object Repo {
         loadPolicies()
         if (r.isSuccess && Nbcore.policyUsed(r.getOrThrow().id)) Box.reloadIfRunning()
         return r
+    }
+
+    /**
+     * The policy group that is all the nodes of a subscription or group (match "all"): the one
+     * there is, else a new one named after the group that uses the node with the lowest
+     * latency. What a rule gets as its target when "整个订阅" is chosen for it.
+     */
+    suspend fun policyForGroup(groupId: Long): Result<Policy> {
+        val r = call { NbJson.decodeFromString<Policy>(Nbcore.policyForGroup(groupId)) }
+        loadPolicies()
+        return r
+    }
+
+    /**
+     * How many names several policy groups share (the copies that restoring a backup more
+     * than once left, before 3.0.3 told them by their names); 0 when none.
+     */
+    suspend fun duplicatePolicies(): Int = withContext(Dispatchers.IO) {
+        runCatching { (NbJson.parseToJsonElement(Nbcore.duplicatePolicies()) as kotlinx.serialization.json.JsonArray).size }.getOrDefault(0)
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class PoliciesMerged(val removed: Int = 0, val rerouted: Boolean = false)
+
+    /**
+     * Removes those copies: of each name the group in use stays (else the first), and what
+     * used another one (rules, the last step, the connection) uses that. Returns how many
+     * went. A running core is reloaded when something was pointed at another group.
+     */
+    suspend fun mergeDuplicatePolicies(): Result<Int> {
+        val r = call { NbJson.decodeFromString<PoliciesMerged>(Nbcore.mergeDuplicatePolicies()) }
+        loadPolicies()
+        if (r.getOrNull()?.rerouted == true) Box.reloadIfRunning()
+        return r.map { it.removed }
     }
 
     suspend fun deletePolicy(id: Long): Result<Unit> {

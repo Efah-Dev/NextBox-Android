@@ -200,6 +200,11 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
                 }
             }
 
+            // rule-sets the connection went without: said here, quietly, with a way to get them
+            val unused by Repo.ruleSetsUnused.collectAsState()
+            val unusedShown = rememberLast(unused.takeIf { it.isNotEmpty() })
+            NbReveal(unused.isNotEmpty()) { UnusedRuleSets(unusedShown.orEmpty()) }
+
             // 文本 ↔ 卡片: one fades into the other
             NbSwap(textMode) { asText -> Column {
             if (asText) {
@@ -589,7 +594,8 @@ private fun RulesText(s: Settings, policies: List<PolicyView>) {
         val p = Route.fromText(text, policies, s.rules)
         errors = p.errors
         if (p.errors.isNotEmpty()) return@LaunchedEffect
-        if (p.rules != s.rules) scope.launch { Repo.saveRules(p.rules, s.scenes) }
+        // (the core may refuse: a site category or an IP region there is not; its words, in the place of the errors)
+        if (p.rules != s.rules) scope.launch { Repo.saveRules(p.rules, s.scenes).onFailure { errors = listOf(it.message ?: T("保存失败")) } }
     }
     NbField(
         text, { text = it },
@@ -607,6 +613,39 @@ private fun RulesText(s: Settings, policies: List<PolicyView>) {
         )
     }
     } }
+}
+
+/**
+ * The rule-sets the connection went without (their files could not be downloaded, or are no
+ * rule-sets), each with the reason: the steps that use them match less than they say, or
+ * nothing. 重新下载 asks for them again; what arrives is used at once (the core is reloaded).
+ */
+@Composable
+private fun UnusedRuleSets(items: List<dev.efah.nextbox.data.RuleSetMissing>) {
+    val c = Nb.c
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    NbCard(Modifier.fillMaxWidth().padding(bottom = 12.dp), padding = PaddingValues(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), radius = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(NbIcons.Warning, null, tint = SkippedInk, modifier = Modifier.size(16.dp))
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                items.take(3).forEach { Text(T("规则集「%s」这次没有用上：%s", it.name, it.reason), style = NbType.small.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = c.muted) }
+                if (items.size > 3) Text(T("还有 %d 个没有列出", items.size - 3), style = NbType.small.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = c.muted)
+            }
+            Text(
+                if (busy) T("正在下载…") else T("重新下载"), color = if (busy) c.muted else c.accentInk, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = !busy) {
+                    busy = true
+                    scope.launch {
+                        val n = Repo.retryRuleSets()
+                        if (n > 0) toast.ok(T("已下载 %d 个规则集", n)) else toast.error(T("还是没有下载到"))
+                        busy = false
+                    }
+                }.padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -788,7 +827,7 @@ fun StepCard(
                         listOf("direct" to T("直连"), "proxy" to T("代理"), "block" to T("屏蔽")).forEach { (t, label) ->
                             TargetQuick(label, t == exitTarget) { choosing = false; onTarget?.invoke(t) }
                         }
-                        if (onClick != null) TargetQuick(T("单个节点 / 分组…"), exitTarget.startsWith("node:") || exitTarget.startsWith("policy:")) { choosing = false; onClick() }
+                        if (onClick != null) TargetQuick(T("节点 / 分组代理…"), exitTarget.startsWith("node:") || exitTarget.startsWith("policy:")) { choosing = false; onClick() }
                     }
                 }
             } else {
@@ -1005,8 +1044,8 @@ fun AppIcon(pkg: String, apps: List<AppItem>, size: Dp) {
 
 /**
  * Direct, proxy and block as chips, and one more that opens the page with the
- * policy groups and one node (TargetPickerPage): many groups made a long,
- * ragged run of chips here.
+ * policy groups, whole subscriptions and one node (TargetPickerPage): many
+ * groups made a long, ragged run of chips here.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1026,8 +1065,8 @@ fun TargetChips(selected: String, policies: List<PolicyView>, withBlock: Boolean
                 t != "more" -> RuleUi.targetLabel(t, policies)
                 selected.startsWith("node:") -> T("节点 · %s", RuleUi.targetLabel(selected, policies))
                 selected.startsWith("policy:") -> T("分组代理 · %s", RuleUi.targetLabel(selected, policies))
-                policies.isEmpty() -> T("指定节点…")
-                else -> T("单个节点 / 分组…")
+                // (the same with and without policy groups: the page it opens always has them)
+                else -> T("节点 / 分组代理…")
             }
             Box(
                 Modifier.height(38.dp).clip(RoundedCornerShape(19.dp))

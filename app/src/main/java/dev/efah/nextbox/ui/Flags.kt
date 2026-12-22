@@ -81,21 +81,20 @@ fun FlagText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: androidx.compose.ui.text.style.TextOverflow = androidx.compose.ui.text.style.TextOverflow.Clip,
     textDecoration: androidx.compose.ui.text.style.TextDecoration? = null,
-    /** Words to mark (a search), case-insensitively. */
-    highlight: String = "",
+    /** Words to mark (the words of a search), case-insensitively. */
+    highlight: List<String> = emptyList(),
 ) {
-    if (highlight.isNotEmpty() && text.contains(highlight, ignoreCase = true)) {
+    val marks = if (highlight.isEmpty()) emptyList() else marksOf(text, highlight)
+    if (marks.isNotEmpty()) {
         val mark = dev.efah.nextbox.ui.theme.Nb.c.accent.copy(alpha = 0.28f)
         val annotated = androidx.compose.ui.text.buildAnnotatedString {
             var at = 0
-            while (true) {
-                val i = text.indexOf(highlight, at, ignoreCase = true)
-                if (i < 0) break
-                append(text.substring(at, i))
+            for (m in marks) {
+                append(text.substring(at, m.first))
                 pushStyle(androidx.compose.ui.text.SpanStyle(background = mark))
-                append(text.substring(i, i + highlight.length))
+                append(text.substring(m.first, m.last + 1))
                 pop()
-                at = i + highlight.length
+                at = m.last + 1
             }
             append(text.substring(at))
         }
@@ -131,6 +130,28 @@ fun FlagText(
         text = annotated, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textDecoration = textDecoration,
         style = style, maxLines = maxLines, overflow = overflow, inlineContent = inline,
     )
+}
+
+/** Where the [words] are in [text] (the case does not matter): ranges in their order, none touching the next. */
+private fun marksOf(text: String, words: List<String>): List<IntRange> {
+    val found = ArrayList<IntRange>()
+    for (w in words) {
+        if (w.isEmpty()) continue
+        var at = text.indexOf(w, 0, ignoreCase = true)
+        while (at >= 0) {
+            found.add(at until at + w.length)
+            at = text.indexOf(w, at + w.length, ignoreCase = true)
+        }
+    }
+    if (found.size < 2) return found
+    // two words may be found in the same place, or one inside the other
+    found.sortBy { it.first }
+    val joined = ArrayList<IntRange>()
+    for (r in found) {
+        val last = joined.lastOrNull()
+        if (last != null && r.first <= last.last + 1) joined[joined.lastIndex] = last.first..maxOf(last.last, r.last) else joined.add(r)
+    }
+    return joined
 }
 
 private val Float.em get() = androidx.compose.ui.unit.TextUnit(this, androidx.compose.ui.unit.TextUnitType.Em)

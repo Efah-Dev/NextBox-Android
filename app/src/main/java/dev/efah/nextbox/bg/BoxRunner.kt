@@ -124,6 +124,8 @@ class BoxRunner(
             }
             DebugLog.trim()
             val config = Repo.buildConfig()
+            // rule-sets it went without: kept for the rules page; told after they were asked for once more (Repo.refreshRuleSets, below)
+            Repo.noteRuleSetsUnused(connected = true)
             Box.ownerLookup = needsOwner(config)
             DefaultNetworkMonitor.onSameInterfaceChange = {
                 Log.i(TAG, "default network changed on the same interface: resetting connections")
@@ -247,6 +249,8 @@ class BoxRunner(
                 val s = server ?: return@withLock
                 try {
                     val config = Repo.buildConfig()
+                    Repo.noteRuleSetsUnused(connected = false)
+                    Repo.tellRuleSetsUnused()
                     Box.ownerLookup = needsOwner(config)
                     Box.coreStartedAt = System.currentTimeMillis()
                     s.startOrReloadService(config, overrideOptions())

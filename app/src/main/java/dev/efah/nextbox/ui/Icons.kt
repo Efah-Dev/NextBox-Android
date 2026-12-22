@@ -105,6 +105,9 @@ object NbIcons {
     val Bug = stroke("bug", "M12 8a5 5 0 0 1 5 5v2a5 5 0 0 1-10 0v-2a5 5 0 0 1 5-5z", "M9 5l1.5 3", "M15 5l-1.5 3", "M3 13h4", "M17 13h4", "M4 19l3-2", "M20 19l-3-2")
     val Upload = stroke("upload", "M12 19V5", "M6 11l6-6 6 6")
     val Send = stroke("send", "M4 12l16-8-6 16-3-7z")
+    // the privacy notice: what NextBox does not do, what stays on the device
+    val Shield = stroke("shield", "M12 3.5l7 2.6v5.4c0 4.3-2.9 7.5-7 9-4.1-1.5-7-4.7-7-9V6.1z")
+    val Database = stroke("database", "M5 6.5c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3z", "M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11", "M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3")
     val Lock = stroke("lock", "M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z", "M8 11V8a4 4 0 0 1 8 0v3")
     val Sun = stroke("sun", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 2v2", "M12 20v2", "M2 12h2", "M20 12h2", "M5 5l1.5 1.5", "M17.5 17.5L19 19", "M19 5l-1.5 1.5", "M6.5 17.5L5 19")
     val Github = stroke("github", "M9 19c-4 1.5-4-2-6-2.5", "M15 22v-3.5a3 3 0 0 0-1-2.5c3-.5 6-1.5 6-6.5a5 5 0 0 0-1.5-3.5 4.5 4.5 0 0 0 0-3.5s-1-.5-3.5 1.5a12 12 0 0 0-6 0C6.5 2 5.5 2.500 5.500 2.500a4.500 4.500 0 0 0 0 3.500A5 5 0 0 0 4 9.500c0 5 3 6 6 6.500a3 3 0 0 0-1 2.500V22")

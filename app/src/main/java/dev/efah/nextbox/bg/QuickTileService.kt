@@ -98,12 +98,15 @@ class QuickTileService : TileService() {
 
     private var watch: Job? = null
 
+    /**
+     * Opens the app, which then connects. The request is made by MainActivity.connectIntent:
+     * the app takes it from nobody else (another app's intent with the same extra only opens it).
+     */
     private fun openApp() {
-        val intent = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(MainActivity.EXTRA_CONNECT, true)
+        val intent = MainActivity.connectIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+            // UPDATE_CURRENT: one the system still has from an earlier process of the app holds that process's token
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         } else {
             @Suppress("DEPRECATION")
             startActivityAndCollapse(intent)

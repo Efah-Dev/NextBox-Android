@@ -71,6 +71,8 @@ object SettingsPages {
     const val SELF = "self"
     const val ABOUT = "about"
     const val CREDITS = "credits"
+    /** The privacy notice (Privacy.kt), to read again. */
+    const val PRIVACY = "privacy"
     const val BACKUP = "backup"
     /** The stall monitor: its switches and the records kept; one record is the page stallPage(id) (StallUi.kt). */
     const val STALL = "stall"
@@ -132,6 +134,11 @@ fun SettingsScreen(onPerApp: () -> Unit, onOpen: (String) -> Unit) {
                     if (s.subUserAgent.isBlank() || s.subUserAgent == defaultUa) T("默认") else s.subUserAgent.let { if (it.length > 18) it.take(17) + "…" else it },
                     icon = NbIcons.Globe,
                 ) { dialog = "subUa" }
+                SetLine()
+                // (the setting says the opposite: keepDuplicates)
+                SetSwitch(T("更新订阅时去掉重复节点"), !s.keepDuplicates, icon = NbIcons.Copy, sub = T("协议和连接参数完全相同的只留第一个，名称不同也算重复")) { on ->
+                    scope.launch { Repo.updateSettings(buildJsonObject { put("keepDuplicates", !on) }, reload = false) }
+                }
                 SetLine()
                 SetNav(T("测速"), (if (s.testMode == "url") "URL" else "TCP") + " · " + T("%d 秒", s.testTimeout / 1000), icon = NbIcons.Bolt) { onOpen(SettingsPages.TEST) }
             }

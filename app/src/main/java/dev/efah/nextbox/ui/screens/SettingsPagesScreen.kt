@@ -86,6 +86,7 @@ fun SettingsPageScreen(page: String, onScan: () -> Unit = {}, onOpen: (String) -
         SettingsPages.SELF -> T("占用")
         SettingsPages.ABOUT -> T("关于")
         SettingsPages.CREDITS -> T("开源许可与致谢")
+        SettingsPages.PRIVACY -> T("隐私说明")
         SettingsPages.BACKUP -> T("备份与恢复")
         SettingsPages.STALL -> T("断流监控")
         else -> if (page.startsWith("stall/")) T("断流记录") else ""
@@ -110,6 +111,7 @@ fun SettingsPageScreen(page: String, onScan: () -> Unit = {}, onOpen: (String) -
                 SettingsPages.ADVANCED -> AdvancedPage(onOpen)
                 SettingsPages.ABOUT -> AboutPage(onOpen)
                 SettingsPages.CREDITS -> CreditsPage()
+                SettingsPages.PRIVACY -> PrivacyBody()
                 SettingsPages.BACKUP -> BackupPage(onScan)
                 SettingsPages.STALL -> StallSettingsPage(onOpen)
                 else -> if (page.startsWith("stall/")) StallRecordPage(page.removePrefix("stall/"))
@@ -469,7 +471,12 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
         }
     }
     SetGroup(T("规则与诊断")) {
-        SetAction(if (updating) T("正在更新规则集…") else T("更新规则集"), sub = T("重新下载当前需要的规则集"), enabled = !updating) {
+        // which rule-sets are not there and why (looked at when the page opens, and after an update)
+        val missing by androidx.compose.runtime.produceState(emptyList<dev.efah.nextbox.data.RuleSetMissing>(), updating) {
+            if (!updating) value = Repo.ruleSetStatus()?.missing.orEmpty()
+        }
+        val lacks = if (missing.isEmpty()) null else T("还缺 %d 个：%s", missing.size, missing.take(2).joinToString(T("、")) { T("%s（%s）", it.name, it.reason) } + if (missing.size > 2) "…" else "")
+        SetAction(if (updating) T("正在更新规则集…") else T("更新规则集"), sub = lacks ?: T("重新下载当前需要的规则集"), enabled = !updating) {
             updating = true
             scope.launch {
                 Repo.updateRuleSets().onSuccess { toast.ok(it) }.onFailure { toast.error(it.message ?: T("更新失败")) }
@@ -587,6 +594,8 @@ private fun ColumnScope.AboutPage(onOpen: (String) -> Unit) {
         SetNav(T("反馈问题"), icon = NbIcons.Bug) { open(Updater.GITHUB + "/issues") }
         SetLine()
         SetNav(T("开源许可与致谢"), icon = NbIcons.File) { onOpen(SettingsPages.CREDITS) }
+        SetLine()
+        SetNav(T("隐私说明"), icon = NbIcons.Shield) { onOpen(SettingsPages.PRIVACY) }
     }
 }
 

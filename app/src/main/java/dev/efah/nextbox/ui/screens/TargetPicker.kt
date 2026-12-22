@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +27,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,22 +43,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.efah.nextbox.data.Policy
 import dev.efah.nextbox.data.PolicyView
 import dev.efah.nextbox.data.Repo
+import dev.efah.nextbox.ui.LocalBottomInset
+import dev.efah.nextbox.ui.LocalToast
 import dev.efah.nextbox.ui.NbCard
 import dev.efah.nextbox.ui.NbField
 import dev.efah.nextbox.ui.NbIcons
 import dev.efah.nextbox.ui.SectionTitle
 import dev.efah.nextbox.ui.T
+import dev.efah.nextbox.ui.ToastHost
+import dev.efah.nextbox.ui.ToastState
 import dev.efah.nextbox.ui.policyMode
 import dev.efah.nextbox.ui.theme.Nb
 import dev.efah.nextbox.ui.theme.NbType
+import kotlinx.coroutines.launch
 
 /**
- * Where traffic goes, on a page of its own: the basic targets, the policy
- * groups one a row (what they are, the node they use), searchable when many,
- * and one node. A tap picks and closes it. Used for 其余流量 and the rules
- * (the chips of [TargetChips] open it).
+ * Where traffic goes, on a page of its own: the basic targets; the policy groups one a row
+ * (how many nodes, how one is chosen), searchable when many, and a row that makes a new one;
+ * every subscription and group as a whole; and one node. A tap picks and closes it. Used for
+ * 其余流量 and the rules (the chips of [TargetChips] open it).
+ *
+ * The policy groups are always there, with none as well: before 3.0.3 the page then showed the
+ * basic targets and one node only, and nothing said that a group can be made. A new group is
+ * made in the policy editor, opened over this page; saved, it is the target chosen here.
+ * "整个订阅" stands for a policy group too: all the nodes of that subscription (the core finds
+ * or makes it, Repo.policyForGroup), so it is seen and changed among the policy groups later.
  */
 @Composable
 fun TargetPickerPage(
@@ -60,13 +78,35 @@ fun TargetPickerPage(
     onDismiss: () -> Unit, onPick: (String) -> Unit,
 ) {
     val c = Nb.c
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val state by Repo.state.collectAsState()
+    val nodes by Repo.allNodes.collectAsState()
     var query by remember { mutableStateOf("") }
     var pickNode by remember { mutableStateOf(false) }
+    var newPolicy by remember { mutableStateOf(false) }
     val q = query.trim().lowercase()
     val shown = policies.filter { q.isEmpty() || it.name.lowercase().contains(q) }
+    // how many nodes each subscription or group has (the lines of a subscription that are no nodes left out)
+    val counts = remember(nodes) { nodes.filter { !it.info }.groupingBy { it.groupId }.eachCount() }
+    // the subscription or group whose "whole" is the target now
+    val wholeOf = policies.firstOrNull { it.match == "all" && selected == "policy:${it.id}" }?.groupId ?: 0L
     // a tap picks: the page slides away, then the choice is taken
     val page = dev.efah.nextbox.ui.rememberCloser()
     val pick = { t: String -> page.close { onPick(t); onDismiss() } }
+    // a whole subscription: its policy group is found or made first (one tap, one group)
+    var making by remember { mutableStateOf(false) }
+    val pickWhole = { groupId: Long ->
+        if (!making) {
+            making = true
+            scope.launch {
+                Repo.policyForGroup(groupId)
+                    .onSuccess { pick("policy:${it.id}") }
+                    .onFailure { toast.error(it.message ?: T("保存失败")) }
+                making = false
+            }
+        }
+    }
     FullPage(title, onDismiss, closer = page) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             if (sub != null) item("sub") {
@@ -83,20 +123,43 @@ fun TargetPickerPage(
                     }
                 }
             }
-            if (policies.isNotEmpty()) {
-                item("ph") {
-                    SectionTitle(T("分组代理 · %d", policies.size), Modifier.padding(top = 18.dp))
-                    if (policies.size > 10) {
-                        NbField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), singleLine = true, placeholder = { Text(T("搜索分组代理")) })
+            // the policy groups: always there, so that the row that makes one is
+            item("ph") {
+                SectionTitle(if (policies.isEmpty()) T("分组代理") else T("分组代理 · %d", policies.size), Modifier.padding(top = 18.dp))
+                if (policies.size > 10) {
+                    NbField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), singleLine = true, placeholder = { Text(T("搜索分组代理")) })
+                }
+            }
+            item("policies") {
+                NbCard(padding = PaddingValues(0.dp)) {
+                    if (shown.isEmpty() && policies.isNotEmpty()) {
+                        Text(T("没有匹配的分组代理"), style = NbType.small, color = c.muted, modifier = Modifier.padding(16.dp))
+                        RowSep()
+                    }
+                    shown.forEach { p ->
+                        TargetRow(NbIcons.Layers, p.name, T("%d 个节点", p.nodes.size) + " · " + policyMode(p.mode), selected == "policy:${p.id}") { pick("policy:${p.id}") }
+                        RowSep()
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable { newPolicy = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+                            Icon(NbIcons.Plus, null, tint = c.accentInk, modifier = Modifier.size(17.dp))
+                        }
+                        Text(T("新建分组代理"), style = NbType.body, color = c.accentInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.size(16.dp))
                     }
                 }
-                item("policies") {
+            }
+            // every subscription and group as a whole
+            if (state.groups.isNotEmpty()) {
+                item("wh") { SectionTitle(T("整个订阅 · 自动选延迟最低的"), Modifier.padding(top = 18.dp)) }
+                item("whole") {
                     NbCard(padding = PaddingValues(0.dp)) {
-                        if (shown.isEmpty()) Text(T("没有匹配的分组代理"), style = NbType.small, color = c.muted, modifier = Modifier.padding(16.dp))
-                        shown.forEachIndexed { i, p ->
+                        state.groups.forEachIndexed { i, g ->
                             if (i > 0) RowSep()
-                            val member = p.nodes.firstOrNull { it.id == p.selected }?.name
-                            TargetRow(NbIcons.Layers, p.name, listOfNotNull(policyMode(p.mode), member).joinToString(" · "), selected == "policy:${p.id}") { pick("policy:${p.id}") }
+                            TargetRow(if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, T("%d 个节点", counts[g.id] ?: 0), wholeOf == g.id) { pickWhole(g.id) }
                         }
                     }
                 }
@@ -110,14 +173,36 @@ fun TargetPickerPage(
             }
         }
     }
+    // 新建代理组: saved, it is the target (the caller takes it at once) and the page shows it chosen
+    if (newPolicy) NewPolicyPage(onDismiss = { newPolicy = false }) { saved -> onPick("policy:${saved.id}") }
     if (pickNode) {
-        val all by Repo.allNodes.collectAsState()
         NodePicker(
-            all.filter { !it.info }, title = T("指定节点"), initial = listOfNotNull(RuleUi.nodeId(selected).takeIf { it != 0L }), max = 1,
+            nodes.filter { !it.info }, title = T("指定节点"), initial = listOfNotNull(RuleUi.nodeId(selected).takeIf { it != 0L }), max = 1,
             onDismiss = { pickNode = false },
         ) { ids ->
             pickNode = false
             ids.firstOrNull()?.let { pick("node:$it") }
+        }
+    }
+}
+
+/**
+ * The policy editor for a new group, over the page it was asked for on. That page is a window
+ * of its own (FullPage), so the editor cannot be one of the app's pages under it: it gets a
+ * window too, and with it what the app gives its pages (the space at the bottom, and a place
+ * for its messages, which the app shows under every window). [onSaved]: the group as saved.
+ */
+@Composable
+private fun NewPolicyPage(onDismiss: () -> Unit, onSaved: (Policy) -> Unit) {
+    val page = dev.efah.nextbox.ui.rememberCloser()
+    val toasts = remember { ToastState() }
+    PageWindow(onDismiss, closer = page) { back ->
+        val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        CompositionLocalProvider(LocalBottomInset provides navInset, LocalToast provides toasts.toaster) {
+            Box(Modifier.fillMaxSize().imePadding()) {
+                PolicyEditorScreen(0, onSaved = onSaved, onClose = back)
+                ToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = navInset + 12.dp))
+            }
         }
     }
 }

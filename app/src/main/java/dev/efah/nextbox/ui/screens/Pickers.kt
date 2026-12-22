@@ -92,6 +92,25 @@ fun FullPage(
     closer: NbCloser = rememberCloser(),
     onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
+) = PageWindow(onDismiss, closer, onBack) { back ->
+    Column(Modifier.fillMaxSize().imePadding()) {
+        TopBar(title, leading = { BarIcon(NbIcons.Back, T("返回"), back) }, actions = actions)
+        Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+        bottom?.invoke()
+    }
+}
+
+/**
+ * The window a [FullPage] is drawn in, with its way of coming and going, for a page that brings
+ * its own bar (a screen of the app shown over a page that is a window itself). [content] gets
+ * what its back arrow is to do.
+ */
+@Composable
+fun PageWindow(
+    onDismiss: () -> Unit,
+    closer: NbCloser = rememberCloser(),
+    onBack: (() -> Unit)? = null,
+    content: @Composable (back: () -> Unit) -> Unit,
 ) {
     val c = Nb.c
     val exit = rememberOverlayExit(closer, onDismiss)
@@ -111,11 +130,7 @@ fun FullPage(
         AnimatedVisibility(exit.visible, enter = Motion.slideIn(1), exit = Motion.slideOut(-1), label = "page") {
             Box(Modifier.fillMaxSize().inert(exit.leaving).background(c.bg)) {
                 GlowBackground(strength = 0.6f)
-                Column(Modifier.fillMaxSize().imePadding()) {
-                    TopBar(title, leading = { BarIcon(NbIcons.Back, T("返回"), back) }, actions = actions)
-                    Column(Modifier.weight(1f).fillMaxWidth(), content = content)
-                    bottom?.invoke()
-                }
+                content(back)
             }
         }
     }
@@ -201,7 +216,9 @@ fun RegionPicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss:
             leadingIcon = { Icon(NbIcons.Search, null, tint = c.muted) },
             shape = RoundedCornerShape(22.dp), modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
         )
-        val list = remember(query, dev.efah.nextbox.ui.Lang.current) { Regions.search(query) }
+        // (the catalogue of rule-sets, once read, leaves out the regions there is no rule-set for)
+        val catalog = rememberRuleSetCatalog()
+        val list = remember(query, dev.efah.nextbox.ui.Lang.current, catalog) { Regions.search(query) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
             items(list.size, key = { list[it].code }) { i ->
                 val r = list[i]
@@ -274,11 +291,36 @@ fun ServicePicker(initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss
 /** The chosen common services as chips (tap one to drop it), and the button that opens the picker. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ServicesField(selected: Set<String>, onChange: (Set<String>) -> Unit) {
+fun ServicesField(
+    selected: Set<String>,
+    /** Site categories chosen beside the services (网站分类, by name), and what takes a new choice of them; null: services only. */
+    categories: List<String> = emptyList(),
+    onCategories: ((List<String>) -> Unit)? = null,
+    onChange: (Set<String>) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
+    var all by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RuleUi.services.filter { it.id in selected }.forEach { s -> Chip(T(s.label) + "  ✕", true, onClick = { onChange(selected - s.id) }) }
+        categories.forEach { n -> Chip("$n  ✕", true, onClick = { onCategories?.invoke(categories - n) }) }
         Chip(if (selected.isEmpty()) T("选择常用服务") else T("＋ 服务"), false, onClick = { open = true })
+        if (onCategories != null) Chip(T("＋ 网站分类"), false, onClick = { all = true })
     }
     if (open) ServicePicker(selected, onDone = { onChange(it); open = false }, onDismiss = { open = false })
+    if (all && onCategories != null) {
+        // A service that is one site category and nothing else is that category: ticked in the
+        // whole list it is the service's chip here, and the other way round, whichever way it
+        // was chosen.
+        val same = remember { RuleUi.services.filter { it.offered && it.geosite.size == 1 && it.cidrs.isEmpty() && it.suffix.isEmpty() }.associate { it.geosite[0] to it.id } }
+        val asCategory = same.filterValues { it in selected }.keys
+        RuleSetPicker(
+            sites = asCategory + categories, regions = emptyList(), only = "geosite",
+            onDone = { sites, _ ->
+                all = false
+                onChange(selected.filter { it !in same.values }.toSet() + sites.mapNotNull { same[it] })
+                onCategories(sites.filter { it !in same })
+            },
+            onDismiss = { all = false },
+        )
+    }
 }

@@ -335,9 +335,12 @@ fun NodesScreen(
     // searching (NodeSearch.kt): text, quick filters, this group or all groups
     var search by remember { mutableStateOf(SearchFilter()) }
     val searchFrom = if (query != null && search.allGroups) allNodes else base
-    val shown = remember(searchFrom, query, search) {
-        if (query == null) searchFrom else searchNodes(searchFrom, query.orEmpty(), search) { serverOf(it) }
+    // what is typed, taken apart once (several terms: NodeQuery); what it finds, and how many each term finds
+    val asked = remember(query) { NodeQuery(query.orEmpty()) }
+    val found = remember(searchFrom, query == null, asked, search) {
+        if (query == null) SearchResult(searchFrom, emptyList()) else searchNodes(searchFrom, asked, search) { serverOf(it) }
     }
+    val shown = found.nodes
     // picking nodes: back leaves picking first, not the page
     androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
     androidx.activity.compose.BackHandler(enabled = query != null && picked == null) {
@@ -476,12 +479,13 @@ fun NodesScreen(
                 val sel = policySel.picked ?: policiesLast.orEmpty()
                 dev.efah.nextbox.ui.SelectionTopBar(sel.size, ids.isNotEmpty() && sel.containsAll(ids), { policySel.toggleAll(ids) }, { policySel.stop() })
             } else if (mode == "search") {
-                SearchTopBar(query ?: queryLast.orEmpty(), { query = it; Prefs.setNodeQuery(state.currentGroupId, it) }, {
+                // (other words typed: all the terms are looked at again, not one alone)
+                SearchTopBar(query ?: queryLast.orEmpty(), { query = it; Prefs.setNodeQuery(state.currentGroupId, it); if (search.term.isNotEmpty()) search = search.copy(term = "") }, {
                     query = null
                     Prefs.setNodeQuery(state.currentGroupId, null)
                     search = SearchFilter()
                 })
-                SearchFilters(if (search.allGroups) allNodes else base, shown.size, search) { search = it }
+                SearchFilters(if (search.allGroups) allNodes else base, shown.size, search, asked.terms, found.counts) { search = it }
             } else {
                 TopBar(T("节点"), titleExtra = {
                     androidx.compose.animation.AnimatedVisibility(
@@ -857,7 +861,7 @@ fun NodesScreen(
                 item(key = "empty") {
                     Box(nbItem(itemMotion).then(follow)) {
                     if (profiles.isEmpty()) {
-                        EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、剪贴板、文件或手动填写"))
+                        EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、文件、剪贴板或手动填写"))
                     } else {
                         EmptyHint(T("没有找到"), if (search.any) T("试试清除筛选，或换个关键词") else T("换个关键词试试"))
                     }
@@ -896,7 +900,7 @@ fun NodesScreen(
                         selected = p.id == state.selectedId && state.selectedPolicy == 0L,
                         testing = p.id in testing,
                         picked = sel?.contains(p.id),
-                        highlight = query.orEmpty().trim(),
+                        highlight = asked.words,
                         groupName = if (allMode || (query != null && search.allGroups)) groupNames[p.groupId] else null,
                         lifted = drag.key == p.id,
                         flash = flash == p.id,
@@ -990,8 +994,8 @@ fun NodesScreen(
             Row {
                 AddTile(NbIcons.Rss, T("订阅链接"), Modifier.weight(1f)) { go { dialog = "sub" } }
                 AddTile(NbIcons.Scan, T("扫二维码"), Modifier.weight(1f)) { go { onScan() } }
-                AddTile(NbIcons.Clipboard, T("剪贴板"), Modifier.weight(1f)) { go { onImportClipboard() } }
                 AddTile(NbIcons.File, T("文件"), Modifier.weight(1f)) { go { filePicker.launch(arrayOf("*/*")) } }
+                AddTile(NbIcons.Clipboard, T("剪贴板"), Modifier.weight(1f)) { go { onImportClipboard() } }
             }
             AddCaption(T("新建"))
             Row {
@@ -1056,9 +1060,10 @@ fun NodesScreen(
         }
         "sub" -> TwoFieldDialog(
             title = T("添加订阅"), first = T("名称"), second = T("订阅地址"), initialFirst = "", initialSecond = "",
-            confirm = T("添加"), onDismiss = { dialog = null },
+            confirm = T("添加"), onDismiss = { dialog = null }, firstHint = T("留空则使用订阅自带的名称"),
         ) { name, url ->
             dialog = null
+            // (an empty name: the core takes the server's title, else the host)
             Repo.addInBackground(name, url)
         }
         "delete-policies" -> {
@@ -1199,7 +1204,7 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
 }
 
 /** "host:port" of a node, "" for a chain or a node without one. */
-private fun serverOf(p: Profile): String {
+internal fun serverOf(p: Profile): String {
     val host = runCatching { p.outbound["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
     if (host.isEmpty()) return ""
     val port = runCatching { p.outbound["server_port"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
@@ -1233,7 +1238,7 @@ private fun NodeRow(
     testing: Boolean,
     picked: Boolean?,
     /** The words searched for, marked in the name. */
-    highlight: String = "",
+    highlight: List<String> = emptyList(),
     /** Searching all groups: the group the node is in. */
     groupName: String? = null,
     lifted: Boolean,
@@ -1446,6 +1451,8 @@ fun TwoFieldDialog(
     confirm: String,
     onDismiss: () -> Unit,
     note: String? = null,
+    /** a line under the first field (what leaving it empty means) */
+    firstHint: String? = null,
     /** an optional third field (a subscription's node domain DNS), given to [onThird] before [onConfirm] */
     third: String? = null,
     initialThird: String = "",
@@ -1471,7 +1478,7 @@ fun TwoFieldDialog(
             // four fields and the keyboard do not fit a small screen: the fields scroll
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (note != null) Text(note, style = NbType.small, color = Nb.c.muted)
-                NbField(a, { a = it }, label = { Text(first) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                NbField(a, { a = it }, label = { Text(first) }, singleLine = true, modifier = Modifier.fillMaxWidth(), supportingText = firstHint?.let { hint -> { Text(hint) } })
                 if (second != null) {
                     NbField(b, { b = it }, label = { Text(second) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
