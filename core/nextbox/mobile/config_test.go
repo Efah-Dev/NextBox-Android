@@ -2,10 +2,14 @@ package nbcore
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"nextbox/internal/config"
+	"nextbox/internal/ruleset"
 	"nextbox/internal/store"
 )
 
@@ -141,5 +145,70 @@ func TestDirectNodeServers(t *testing.T) {
 	want := `{"domain":["a.example.com"],"ip_cidr":["1.2.3.4/32","2001:db8::1/128"],"outbound":"direct"}`
 	if string(b) != want {
 		t.Fatalf("rule = %s, want %s", b, want)
+	}
+}
+
+// A rule set that matches by domains and by a site category at once has a
+// logical DNS rule. With FakeIP on and IPv6 off its query type belongs in the
+// parts: on the logical rule itself the core refused to start in rule mode
+// ("dns.rules[4].query_type: json: unknown field").
+func TestFakeIPv4OnMixedRuleSet(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"geosite-cn", "geoip-cn", config.ForeignSites} {
+		if err := ruleset.Install(name, filepath.Join(dir, name+".srs")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	node := &store.Profile{ID: 1, Name: "n", Type: "vless", Outbound: map[string]any{
+		"type": "vless", "server": "node.example.com", "server_port": 443, "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811",
+	}}
+	for _, ipv6 := range []bool{false, true} {
+		s := store.DefaultSettings()
+		s.TunEnabled, s.TunFakeIP, s.RouteMode, s.EnableIPv6 = true, true, "rule", ipv6
+		s.Rules = append([]store.Rule{{Kind: store.KindSet, Name: "mixed", Target: "proxy", Items: []store.RuleItem{
+			{Kind: "suffix", Values: []string{"example.com"}},
+			{Kind: "geosite", Values: []string{"cn"}},
+		}}}, s.Rules...)
+		cfg, err := config.Build(config.Input{Settings: s, Node: node, RuleSetDir: dir, SkipMissingRuleSets: true, Probe: newProbe()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		adaptForAndroid(cfg, s, androidOptions{FakeIP: true})
+		logical := 0
+		for i, r := range cfg["dns"].(map[string]any)["rules"].([]any) {
+			m := r.(map[string]any)
+			if m["server"] != config.TagFakeIP {
+				continue
+			}
+			want := "A"
+			if ipv6 {
+				want = "A,AAAA"
+			}
+			parts := []any{m}
+			if m["type"] == "logical" {
+				logical++
+				if _, bad := m["query_type"]; bad {
+					t.Errorf("ipv6 %v: dns.rules[%d] is a logical rule with a query type of its own", ipv6, i)
+				}
+				parts = m["rules"].([]any)
+			}
+			for _, p := range parts {
+				if got := strings.Join(p.(map[string]any)["query_type"].([]string), ","); got != want {
+					t.Errorf("ipv6 %v: dns.rules[%d] asks for %s, want %s", ipv6, i, got, want)
+				}
+			}
+		}
+		if logical != 1 {
+			t.Fatalf("ipv6 %v: %d logical FakeIP rules, the test needs one", ipv6, logical)
+		}
+		// with a core at hand (NEXTBOX_CORE: a NextBoxCore binary), it has the last word
+		if bin := os.Getenv("NEXTBOX_CORE"); bin != "" {
+			b, _ := json.MarshalIndent(cfg, "", "  ")
+			path := filepath.Join(t.TempDir(), "config.json")
+			os.WriteFile(path, b, 0o644)
+			if out, err := exec.Command(bin, "check", "-c", path).CombinedOutput(); err != nil {
+				t.Errorf("ipv6 %v: the core refuses the configuration: %v\n%s", ipv6, err, out)
+			}
+		}
 	}
 }

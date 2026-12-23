@@ -1335,5 +1335,7 @@
   "已下载 %d 个规则集": "%d rule-sets downloaded",
   "还是没有下载到": "Still could not be downloaded",
   "还缺 %d 个：%s": "%d missing: %s",
-  "%s（%s）": "%s (%s)"
+  "%s（%s）": "%s (%s)",
+  "用远程 DNS 经代理解析，不会被污染，域名也不发给国内 DNS（防 DNS 泄露）；部分国内 CDN 网站可能被当成境外而走代理。": "Resolved with the remote DNS through the proxy: never tampered with, and no name goes to a DNS in mainland China (no DNS leak); some sites on Chinese CDNs may be taken for foreign ones and go through the proxy.",
+  "先用直连 DNS 解析，结果是国内地址就直接用，连到离你最近的节点；不是国内地址（境外网站或被污染的结果）就改用远程 DNS 经代理解析。名单外的域名因此会被国内 DNS 看到，DNS 泄露检测会报泄露。": "Resolves with the direct DNS first and uses an address in mainland China as it is, reaching the node nearest to you; any other answer (a foreign site, or a tampered one) is asked again of the remote DNS through the proxy. The direct DNS so sees every name that is in no list, and a DNS leak test reports a leak."
 }

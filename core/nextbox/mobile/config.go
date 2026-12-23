@@ -317,7 +317,24 @@ func ipv4OnlyFakeIP(cfg map[string]any) {
 	rules, _ := dns["rules"].([]any)
 	for _, r := range rules {
 		if m, ok := r.(map[string]any); ok && m["server"] == config.TagFakeIP {
-			m["query_type"] = []string{"A"}
+			setQueryType(m, []string{"A"})
+		}
+	}
+}
+
+// setQueryType sets the query types a DNS rule answers. A logical rule (a
+// rule set matching by domains and by a site category) takes them in its
+// parts only: on the rule itself the core calls the field unknown and does
+// not start.
+func setQueryType(rule map[string]any, types []string) {
+	if rule["type"] != "logical" {
+		rule["query_type"] = types
+		return
+	}
+	parts, _ := rule["rules"].([]any)
+	for _, p := range parts {
+		if pm, ok := p.(map[string]any); ok {
+			setQueryType(pm, types)
 		}
 	}
 }
