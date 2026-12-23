@@ -318,7 +318,14 @@ fun Modifier.longPressDrag(
             var travel = 0f
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    // A long press is not also a click. Left to the row, the release of a press
+                    // held still was a tap for a row that only knows taps: the page of the
+                    // groups opened the group's menu and, with the same release, picked the
+                    // group and closed itself.
+                    change.consume()
+                    break
+                }
                 val dy = if (horizontal) change.position.x - change.previousPosition.x else change.position.y - change.previousPosition.y
                 travel += kotlin.math.abs(dy)
                 state.offset += dy
