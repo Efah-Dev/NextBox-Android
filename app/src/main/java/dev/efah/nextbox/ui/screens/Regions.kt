@@ -52,7 +52,17 @@ object Regions {
         else -> Locale.SIMPLIFIED_CHINESE
     }
 
-    fun name(code: String): String = own[code]?.let { T(it) } ?: countryLocale(code).getDisplayCountry(locale(Lang.current)).ifEmpty { code.uppercase() }
+    /**
+     * What a region is called. A value that is no country code (a Clash subscription's
+     * "GEOIP,private" or "GEOIP,telegram", a backup from elsewhere) is shown as it is: the
+     * system refuses to make a locale of it, and that error took the whole page with it.
+     */
+    fun name(code: String): String {
+        own[code]?.let { return T(it) }
+        val isCountry = code.length == 2 && code.all { it in 'a'..'z' || it in 'A'..'Z' }
+        if (!isCountry) return code
+        return runCatching { countryLocale(code).getDisplayCountry(locale(Lang.current)) }.getOrDefault("").ifEmpty { code.uppercase() }
+    }
 
     /**
      * Every region, named in the UI language. Once the catalogue of rule-sets is read
