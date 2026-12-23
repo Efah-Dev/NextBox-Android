@@ -23,7 +23,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -227,24 +226,26 @@ fun <T : Any> rememberLast(value: T?): T? {
 @Composable
 fun Modifier.fadeInOnChange(key: Any?): Modifier {
     val seen = remember { arrayOf(key) }
-    // how often the key has changed, counted while composing: the frame of a change already
-    // draws see-through. Until the first change nothing else is kept (most rows never change).
-    val changes = remember { mutableIntStateOf(0) }
+    // Nothing until the key first changes (most rows never change). Each change gets a fade of
+    // its own, made see-through while composing: the frame of the change already draws that way.
+    // What is drawn follows this one value and nothing else, and the fade always runs to the
+    // end. (Up to 3.0.3 a plain counter beside the value decided; drawn before the fade had
+    // begun, a result stayed see-through until its row was made anew.)
+    val fade = remember { mutableStateOf<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>?>(null) }
     if (seen[0] != key) {
         seen[0] = key
-        changes.intValue++
+        fade.value = Animatable(0f)
     }
-    val n = changes.intValue
-    if (n == 0) return this
-    val alpha = remember { Animatable(0f) }
-    // the change the fade under way (or done) belongs to
-    val fading = remember { intArrayOf(0) }
-    LaunchedEffect(n) {
-        alpha.snapTo(0f)
-        fading[0] = n
-        alpha.animateTo(1f, Motion.base())
+    val alpha = fade.value ?: return this
+    LaunchedEffect(alpha) {
+        try {
+            alpha.animateTo(1f, Motion.base())
+        } finally {
+            // cut short (the row left, a newer change took over): never left half shown
+            if (alpha.value < 1f) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { alpha.snapTo(1f) }
+        }
     }
-    return graphicsLayer { this.alpha = if (fading[0] != changes.intValue) 0f else alpha.value }
+    return graphicsLayer { this.alpha = alpha.value }
 }
 
 /**

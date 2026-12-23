@@ -17,8 +17,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // major.minor.patch -> major * 10000 + minor * 100 + patch
-        versionCode = 30003
-        versionName = "3.0.3"
+        versionCode = 30004
+        versionName = "3.0.4"
         base.archivesName.set("NextBox-$versionName")
         // NextBox-core's own version, as core/build-core.ps1 links it into the library
         // (the About page names the core by it)

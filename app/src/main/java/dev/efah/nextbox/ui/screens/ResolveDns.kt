@@ -42,7 +42,8 @@ import kotlinx.serialization.json.put
 
 /**
  * How "bypass mainland China" learns the IP address of a domain name
- * (Settings.bypassResolve): smart (the default) asks the direct DNS first
+ * (Settings.bypassResolve; a new installation starts with remote since 3.0.4,
+ * a settings file without the choice means smart): smart asks the direct DNS first
  * and keeps an address in mainland China (the CDN node nearest to here),
  * else the remote DNS answers; remote asks the remote DNS through the proxy,
  * which is never tampered with; direct asks the direct DNS, which can answer
@@ -61,8 +62,8 @@ object ResolveDns {
     }
     fun desc(value: String): String = when (value) {
         "direct" -> T("用直连 DNS 解析，能认出国内 CDN 网站；但被封锁的网站可能拿到错误的地址，导致打不开。")
-        "remote" -> T("用远程 DNS 经代理解析，不会被污染；部分国内 CDN 网站可能被当成境外而走代理。")
-        else -> T("先用直连 DNS 解析，结果是国内地址就直接用，连到离你最近的节点；不是国内地址（境外网站或被污染的结果）就改用远程 DNS 经代理解析。")
+        "remote" -> T("用远程 DNS 经代理解析，不会被污染，域名也不发给国内 DNS（防 DNS 泄露）；部分国内 CDN 网站可能被当成境外而走代理。")
+        else -> T("先用直连 DNS 解析，结果是国内地址就直接用，连到离你最近的节点；不是国内地址（境外网站或被污染的结果）就改用远程 DNS 经代理解析。名单外的域名因此会被国内 DNS 看到，DNS 泄露检测会报泄露。")
     }
 }
 
