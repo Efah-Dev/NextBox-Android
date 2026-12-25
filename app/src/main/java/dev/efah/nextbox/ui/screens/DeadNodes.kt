@@ -8,11 +8,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import dev.efah.nextbox.data.Group
 import dev.efah.nextbox.data.Repo
+import dev.efah.nextbox.ui.AfterClose
 import dev.efah.nextbox.ui.BtnKind
 import dev.efah.nextbox.ui.LocalToast
 import dev.efah.nextbox.ui.NbAlertDialog
@@ -31,7 +31,6 @@ import kotlinx.coroutines.launch
 fun DeadNodesDialog(g: Group, onDismiss: () -> Unit) {
     val c = Nb.c
     val toast = LocalToast.current
-    val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<Repo.DeadInfo?>(null) }
     // 3.0.5: for a subscription the choice that lasts is the one made beforehand. Up to 3.0.4 it
     // was off, and the next update of the subscription brought every deleted node back.
@@ -63,7 +62,8 @@ fun DeadNodesDialog(g: Group, onDismiss: () -> Unit) {
                 NbButton(T("删除 %d 个", i.count), {
                     close {
                         onDismiss()
-                        scope.launch {
+                        // (not the dialog's own scope: it ends with the dialog, see AfterClose)
+                        AfterClose.launch {
                             Repo.deleteDeadNodes(g.id, exclude)
                                 .onSuccess { toast.ok(T("已删除 %d 个节点", it)) }
                                 .onFailure { toast.error(it.message ?: T("删除失败")) }

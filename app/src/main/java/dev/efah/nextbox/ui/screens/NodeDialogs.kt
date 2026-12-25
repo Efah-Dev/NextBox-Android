@@ -127,7 +127,8 @@ fun ClashImportDialog(groupId: Long, info: ClashInfo, onDismiss: () -> Unit) {
     // the dialog pops out, then the choice is applied
     fun apply(opt: ClashImport) = dialog.close {
         onDismiss()
-        scope.launch {
+        // (not the dialog's own scope: it ends with the dialog, see AfterClose)
+        dev.efah.nextbox.ui.AfterClose.launch {
             Repo.applyClash(groupId, opt)
                 .onSuccess { toast.ok(it.ifEmpty { T("只导入节点") }) }
                 .onFailure { toast.error(it.message ?: T("导入失败")) }
