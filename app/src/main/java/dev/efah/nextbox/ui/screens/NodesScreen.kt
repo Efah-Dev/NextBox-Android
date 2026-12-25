@@ -57,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.layout.onSizeChanged
@@ -1315,15 +1317,30 @@ private fun NodeRow(
     marks: Boolean = true,
 ) {
     val c = Nb.c
+    // The node in use: its name bold in the theme colour, the row tinted with a line
+    // around it (the name alone was hard to find in a long list). Up to 3.0.4 a tick stood
+    // at its end as well: it pushed that row's figures out of line with every other row's,
+    // and they jumped as it came. The same tint without the line is for what is ticked
+    // while picking several, and a stronger one for the row the home page points at.
+    val inUse = selected && picked == null && !lifted
+    // picked just now: the row lights up as the one the home page points at does, and
+    // settles into the tint of the node in use (the plain change of tint went unnoticed).
+    // Not for a row that comes on screen already in use.
+    var lit by remember { mutableStateOf(false) }
+    val wasInUse = remember { booleanArrayOf(inUse) }
+    LaunchedEffect(inUse) {
+        if (inUse && !wasInUse[0]) {
+            lit = true
+            kotlinx.coroutines.delay(220)
+            lit = false
+        }
+        wasInUse[0] = inUse
+    }
+    @Suppress("NAME_SHADOWING") val flash = flash || lit
     // lit up at once; the light goes out slowly, every other change takes the usual time
     val wasFlash = remember { booleanArrayOf(false) }
     val fade: androidx.compose.animation.core.FiniteAnimationSpec<Color> = if (!flash && wasFlash[0]) tween(700) else Motion.base()
     androidx.compose.runtime.SideEffect { wasFlash[0] = flash }
-    // The node in use: its name bold in the theme colour, the row tinted with a line
-    // around it and a tick at its end (the name alone was hard to find in a long list).
-    // The same tint without the line is for what is ticked while picking several, and a
-    // stronger one for the row the home page points at.
-    val inUse = selected && picked == null && !lifted
     val bg by animateColorAsState(
         when {
             lifted -> c.card
@@ -1355,6 +1372,8 @@ private fun NodeRow(
             .then(if (groupName == null) Modifier.height(60.dp) else Modifier.heightIn(min = 60.dp))
             // with dragging on, the long press belongs to longPressDrag: an empty one here keeps it from being a tap
             .combinedClickable(onClick = onClick, onLongClick = onLongClick ?: {}, hapticFeedbackEnabled = onLongClick != null)
+            // (what the tick said to a screen reader)
+            .semantics { if (inUse) stateDescription = T("正在使用") }
             .padding(start = 14.dp, end = 14.dp, top = if (groupName == null) 0.dp else 8.dp, bottom = if (groupName == null) 0.dp else 8.dp)
             // an information entry of the subscription ("剩余流量…") is shown, not used
             .graphicsLayer { alpha = if (p.info) 0.5f else 1f },
@@ -1405,8 +1424,6 @@ private fun NodeRow(
             }
         }
         if (!p.info) dev.efah.nextbox.ui.TestResults(p, testing, Modifier.padding(start = 8.dp).widthIn(min = 64.dp))
-        // the tick of the node in use: small, after the figures, so they keep their place
-        NbPop(inUse) { Icon(NbIcons.Check, T("正在使用"), tint = c.accentInk, modifier = Modifier.padding(start = 6.dp).size(16.dp)) }
     }
     }
 }

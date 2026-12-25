@@ -54,7 +54,16 @@ object AppTraffic {
         save()
     }
 
-    /** Connection events of the core's command stream (on its thread). */
+    /**
+     * Connection events of the core's command stream (on its thread).
+     *
+     * What the core sends: a connection with its totals so far when it opens (and every open
+     * one again when a stream starts), then every interval the bytes of that interval alone,
+     * and at its end sometimes the connection once more with its final totals. Up to 3.0.4
+     * the interval's bytes replaced the count instead of being added to it, and the totals
+     * were read from the fields the core leaves at zero: an app's traffic came out as little
+     * more than its last second.
+     */
     @Synchronized
     fun onEvents(ev: ConnectionEvents) {
         rollDay()
@@ -67,16 +76,22 @@ object AppTraffic {
             val e = it.next()
             val x = e.connection
             when {
-                e.type.toLong() == Libbox.ConnectionEventClosed -> live.remove(e.id)?.let { close(it) }
-                x == null -> live[e.id]?.let { l -> l.up = e.uplinkDelta; l.down = e.downlinkDelta }
-                x.closedAt != 0L -> (live.remove(x.id) ?: before?.remove(x.id))?.let { l ->
-                    l.up = x.uplink
-                    l.down = x.downlink
-                    close(l)
+                // closed: with its final totals when the core sends them (never less than what was counted)
+                e.type.toLong() == Libbox.ConnectionEventClosed || (x != null && x.closedAt != 0L) -> {
+                    val id = x?.id ?: e.id
+                    (live.remove(id) ?: before?.remove(id))?.let { l ->
+                        if (x != null) {
+                            l.up = maxOf(l.up, x.uplinkTotal)
+                            l.down = maxOf(l.down, x.downlinkTotal)
+                        }
+                        close(l)
+                    }
                 }
+                // the bytes of one interval
+                x == null -> live[e.id]?.let { l -> l.up += e.uplinkDelta; l.down += e.downlinkDelta }
                 else -> {
                     before?.remove(x.id)
-                    live[x.id] = Live(x.processInfo?.packageNames()?.toList()?.firstOrNull().orEmpty(), x.uplink, x.downlink)
+                    live[x.id] = Live(x.processInfo?.packageNames()?.toList()?.firstOrNull().orEmpty(), x.uplinkTotal, x.downlinkTotal)
                 }
             }
         }
