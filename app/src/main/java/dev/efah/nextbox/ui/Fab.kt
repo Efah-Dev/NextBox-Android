@@ -10,7 +10,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -61,6 +64,8 @@ fun NbFab(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
     ring: Color = Nb.c.accentStrong,
+    /** While the test runs: how far it is ("12/61"), shown in place of the icon under a stop mark. */
+    progress: String? = null,
     surface: @Composable Modifier.() -> Modifier,
 ) {
     val nb = Nb.c
@@ -145,7 +150,17 @@ fun NbFab(
             Modifier.padding(6.dp).size(56.dp).graphicsLayer { scaleX = press.value; scaleY = press.value }.surface(),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+            if (progress == null) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+            } else {
+                androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(11.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(Color.White))
+                    androidx.compose.material3.Text(
+                        progress, color = Color.White, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
         }
     }
 }

@@ -75,9 +75,60 @@ func BuildConfig(ruleSetDir, options string) (string, error) {
 	autoMu.Unlock()
 	adaptForAndroid(cfg, set, opt)
 	if set.TunEnabled {
+		privateDNSViaProxy(cfg, set)
 		directNodeServers(cfg, s.Profiles(0))
 	}
 	return marshal(cfg)
+}
+
+// privateDNSViaProxy sends DNS over TLS and DNS over QUIC (port 853) through
+// the node in rule mode. With Android's Private DNS set to a provider, every
+// app resolves there and never asks the core: no FakeIP, no split DNS. That
+// connection is routed like any other, so a provider in mainland China was
+// reached directly and answered blocked names with wrong addresses: sites
+// abroad did not open in rule mode, while in global mode, where the same
+// connection goes through the node, everything worked. LAN addresses keep
+// going direct (the rule stands after theirs).
+func privateDNSViaProxy(cfg map[string]any, s store.Settings) {
+	if s.RouteMode != "rule" {
+		return
+	}
+	route, ok := cfg["route"].(map[string]any)
+	if !ok {
+		return
+	}
+	// (a configuration with no node has nothing to send it through)
+	hasProxy := false
+	if outbounds, ok := cfg["outbounds"].([]any); ok {
+		for _, o := range outbounds {
+			if m, ok := o.(map[string]any); ok && m["tag"] == config.TagProxy {
+				hasProxy = true
+			}
+		}
+	}
+	if endpoints, ok := cfg["endpoints"].([]any); ok && !hasProxy {
+		for _, o := range endpoints {
+			if m, ok := o.(map[string]any); ok && m["tag"] == config.TagProxy {
+				hasProxy = true
+			}
+		}
+	}
+	if !hasProxy {
+		return
+	}
+	rules, _ := route["rules"].([]any)
+	at := -1
+	for i, r := range rules {
+		if m, ok := r.(map[string]any); ok && m["ip_is_private"] == true {
+			at = i + 1
+			break
+		}
+	}
+	if at < 0 {
+		return
+	}
+	rule := map[string]any{"port": []any{853}, "outbound": config.TagProxy}
+	route["rules"] = append(rules[:at:at], append([]any{rule}, rules[at:]...)...)
 }
 
 // directNodeServers routes every node server direct. NextBox stays inside its

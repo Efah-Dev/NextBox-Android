@@ -33,7 +33,9 @@ fun DeadNodesDialog(g: Group, onDismiss: () -> Unit) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<Repo.DeadInfo?>(null) }
-    var exclude by remember { mutableStateOf(false) }
+    // 3.0.5: for a subscription the choice that lasts is the one made beforehand. Up to 3.0.4 it
+    // was off, and the next update of the subscription brought every deleted node back.
+    var exclude by remember { mutableStateOf(g.isSubscription) }
     LaunchedEffect(g.id) { info = Repo.deadNodes(g.id) }
     val i = info ?: return
     NbAlertDialog(
@@ -51,7 +53,7 @@ fun DeadNodesDialog(g: Group, onDismiss: () -> Unit) {
                 }
                 if (i.untested > 0) Text(T("还有 %d 个节点没测过，建议先测一遍。", i.untested), style = NbType.small, color = c.muted)
                 if (i.count > 0 && g.isSubscription) {
-                    dev.efah.nextbox.ui.SwitchRow(T("更新订阅后也不再导入"), T("不勾时，下次更新订阅这些节点会回来"), exclude, { exclude = it })
+                    dev.efah.nextbox.ui.SwitchRow(T("删除并不再导入"), T("更新订阅时不会再加回来"), exclude, { exclude = it })
                 }
             }
         },

@@ -220,7 +220,10 @@ private fun ColumnScope.TestPage() {
         SetLine()
         SetNav(T("同时测试数"), T("%d 个", s.testConcurrency), sub = T("一次并行测试的节点数")) { edit = "concurrency" }
         SetLine()
-        SetNav(T("测延迟后的排序"), sortChoices().firstOrNull { it.first == s.sortAfterTest }?.second ?: T("第一次测速时询问"), sub = T("测完整个分组之后节点怎么排")) { edit = "sort" }
+        SetNav(T("测延迟后的排序"), sortChoices().firstOrNull { it.first == s.sortAfterTest }?.second ?: T("第一次测速时询问"), sub = T("测完整个分组之后节点怎么排；已排序的分组保持原排序")) { edit = "sort" }
+        SetLine()
+        // 3.0.5: the marks on nodes whose own parameters make them risky (Risk.kt)
+        SetSwitch(T("节点安全提示"), !s.hideRisk, sub = T("标记未加密、跳过证书验证的节点")) { on -> patch(false) { put("hideRisk", !on) } }
     }
     // the download speed test (节点页顶栏的下载按钮), the same settings as NextBox for Windows
     SetGroup(T("下载测速")) {

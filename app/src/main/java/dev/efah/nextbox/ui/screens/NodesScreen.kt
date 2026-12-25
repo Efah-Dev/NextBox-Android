@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -226,6 +227,8 @@ fun NodesScreen(
     var flash by remember { mutableStateOf<Any?>(null) }
     // the group list, opened from the group card's pill (GroupSheet.kt)
     var groupSheet by remember { mutableStateOf(false) }
+    // opened by a pull on the list (3.0.5): then the page comes down from the top and leaves that way
+    var groupPulled by remember { mutableStateOf(false) }
     // The two pages that stand inside this tab slide in and out (TabPage): targetState is whether
     // one is asked for, currentState stays true until it has left the screen.
     val groupPage = remember { MutableTransitionState(false) }
@@ -331,7 +334,16 @@ fun NodesScreen(
             else -> nodes.sortedBy { groupOrder[it.groupId] ?: Int.MAX_VALUE }
         }
     }
-    val base = if (allMode) allSorted else arranged ?: profiles
+    // 隐藏失效节点 (per group, 3.0.5): the nodes whose last test failed are left out of the list.
+    // They stay in the group and are tested with it, so one that gets through shows again by
+    // itself; the node in use is never hidden. 显示 brings them all back until the group is left.
+    val shownGroup = state.groups.firstOrNull { it.id == state.currentGroupId }
+    val hidesDead = !allMode && shownGroup?.hideDead == true
+    var showDead by remember(state.currentGroupId) { mutableStateOf(false) }
+    val isDead = { p: Profile -> p.latency < 0 && !(p.id == state.selectedId && state.selectedPolicy == 0L) }
+    val deadCount = if (hidesDead) profiles.count(isDead) else 0
+    val hidingDead = hidesDead && !showDead && deadCount > 0
+    val base = if (allMode) allSorted else (arranged ?: profiles).let { l -> if (hidingDead) l.filterNot(isDead) else l }
     // searching (NodeSearch.kt): text, quick filters, this group or all groups
     var search by remember { mutableStateOf(SearchFilter()) }
     val searchFrom = if (query != null && search.allGroups) allNodes else base
@@ -350,7 +362,7 @@ fun NodesScreen(
     }
     val groupNames = remember(state.groups) { state.groups.associate { it.id to it.displayName } }
     // dragging works on the whole list only, not on search results or while picking
-    val canDrag = query.isNullOrBlank() && picked == null && !allMode
+    val canDrag = query.isNullOrBlank() && picked == null && !allMode && !hidingDead
 
     // the home page asked to show a node or a policy group (NodesReveal):
     // its group (or the 分组代理 tab), scrolled to it, lit up for a moment
@@ -403,7 +415,7 @@ fun NodesScreen(
     fun testGroup(ids: List<Long>) {
         val pref = state.settings.sortAfterTest
         when {
-            ids.size < 2 || pref == "none" -> Repo.testLatency(ids)
+            ids.size < 2 -> Repo.testLatency(ids)
             pref.isEmpty() -> sortAsk = ids
             else -> Repo.testLatency(ids, pref)
         }
@@ -450,6 +462,8 @@ fun NodesScreen(
             // A11: the subscription's address as a QR code
             "qr-sub" -> qr = QrShow(g.displayName, g.url, subQrDetails(g), true)
             "clash" -> Repo.reviewClash(g.id)
+            "hide-dead" -> scope.launch { Repo.setHideDead(g.id, !g.hideDead).onFailure { toast.error(it.message ?: T("保存失败")) } }
+            "restore-excluded" -> scope.launch { Repo.restoreExcluded(g.id).onFailure { toast.error(it.message ?: T("保存失败")) } }
             else -> { dialogGroup = g; dialog = action }
         }
     }
@@ -494,7 +508,7 @@ fun NodesScreen(
                     ) {
                         Row(
                             Modifier.padding(start = 10.dp).clip(RoundedCornerShape(999.dp)).background(c.accentSoft)
-                                .clickable { groupSheet = true }.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                .clickable { groupPulled = false; groupSheet = true }.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -515,7 +529,7 @@ fun NodesScreen(
                                 toast(T("这里有 %d 个节点，一起测太久。请先搜索缩小范围，或到单个订阅里测", shown.size))
                                 return@BarIcon
                             }
-                            if (showPolicies) Repo.testLatency(pageNodes.map { it.id }) else testGroup(shown.map { it.id })
+                            if (showPolicies) Repo.testLatency(pageNodes.map { it.id }) else testGroup(if (hidingDead && query == null) profiles.map { it.id } else shown.map { it.id })
                         })
                     }
                     androidx.compose.animation.AnimatedContent(speedActive, transitionSpec = { dev.efah.nextbox.ui.Motion.popIn() togetherWith dev.efah.nextbox.ui.Motion.popOut() }, label = "spd") { on ->
@@ -625,16 +639,27 @@ fun NodesScreen(
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
+                    // 3.0.5: while a test runs the button says how far it is, and a tap stops it
+                    val testTotal by Repo.testTotal.collectAsState()
+                    val testRuns = testing.isNotEmpty() && testTotal > 1
                     NbFab(
-                        NbIcons.Plus, label = T("添加"), longLabel = T("测速当前列表"), busy = testing.isNotEmpty(),
-                        onClick = { sheet = true },
+                        NbIcons.Plus, label = if (testRuns) T("停止") else T("添加"), longLabel = T("测速当前列表"), busy = testing.isNotEmpty(),
+                        progress = if (testRuns) "${testTotal - testing.size}/$testTotal" else null,
+                        onClick = {
+                            if (testRuns) {
+                                Repo.cancelTest()
+                                toast(T("已停止测速"))
+                            } else {
+                                sheet = true
+                            }
+                        },
                         onLongPress = {
                             tip = false
                             if (testing.isNotEmpty()) {
                                 Repo.cancelTest()
                                 toast(T("已停止测速"))
                             } else {
-                                val ids = if (showPolicies) policies.flatMap { p -> p.nodes.map { it.id } }.distinct() else shown.map { it.id }
+                                val ids = if (showPolicies) policies.flatMap { p -> p.nodes.map { it.id } }.distinct() else if (hidingDead && query == null) profiles.map { it.id } else shown.map { it.id }
                                 if (ids.isEmpty()) {
                                     toast(T("这里没有可以测速的节点"))
                                 } else {
@@ -672,6 +697,16 @@ fun NodesScreen(
             swap.snapTo(dir)
             swap.animateTo(0f, dev.efah.nextbox.ui.Motion.slow())
         }
+        // 3.0.5: the list at its top pulled further down opens the list of subscriptions (not
+        // while nodes are being picked or a row is dragged, and not under a page of this tab)
+        val pull = dev.efah.nextbox.ui.rememberPullDown(enabled = picked == null && !policySel.active && drag.key == null && !groupSheet && !warpPage) {
+            groupPulled = true
+            groupSheet = true
+        }
+        dev.efah.nextbox.ui.PullHint(
+            pull, T("下拉查看订阅"), T("松开查看订阅"), NbIcons.Down,
+            Modifier.padding(top = pad.calculateTopPadding()),
+        )
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(
@@ -679,6 +714,8 @@ fun NodesScreen(
                 top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 72.dp,
             ),
             modifier = Modifier.fillMaxSize()
+                .nestedScroll(pull.connection)
+                .graphicsLayer { translationY = pull.offset }
                 .dragSelect(
                 dragPick, list, shown.map { it.id }, picked.orEmpty(), enabled = picked != null,
             ) { picked = it },
@@ -715,7 +752,7 @@ fun NodesScreen(
                 item(key = "all-card") {
                     AllNodesCard(
                         allSorted, state.groups.size, allSort,
-                        onOpenList = { groupSheet = true },
+                        onOpenList = { groupPulled = false; groupSheet = true },
                         onSortBy = { key ->
                             val cur = if (allSort.first == key) allSort.second else ""
                             val dir = if (key.isEmpty()) "" else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
@@ -732,8 +769,9 @@ fun NodesScreen(
                     Box(nbItem(itemMotion).padding(bottom = 10.dp).pressPosition { cardAt = it }) {
                         GroupCard(
                             cardPager, cardPages, allNodes, policies, state.selectedPolicy, updating,
-                            onOpenList = { groupSheet = true },
+                            onOpenList = { groupPulled = false; groupSheet = true },
                             onRefresh = { g -> Repo.updateInBackground(g.id) },
+                            onHideDead = { g -> groupAction(g, "hide-dead") },
                             onSort = { g ->
                                 scope.launch {
                                     Repo.sortGroup(g.sortBy, dev.efah.nextbox.ui.Sorting.next(g.sortDir)).onFailure { toast.error(it.message ?: T("保存失败")) }
@@ -862,6 +900,8 @@ fun NodesScreen(
                     Box(nbItem(itemMotion).then(follow)) {
                     if (profiles.isEmpty()) {
                         EmptyHint(T("这个分组还没有节点"), T("点右下角「添加」：订阅、扫码、文件、剪贴板或手动填写"))
+                    } else if (hidingDead && query == null) {
+                        EmptyHint(T("节点全部失效，已隐藏"), T("点下面的「显示」查看"))
                     } else {
                         EmptyHint(T("没有找到"), if (search.any) T("试试清除筛选，或换个关键词") else T("换个关键词试试"))
                     }
@@ -905,6 +945,7 @@ fun NodesScreen(
                         lifted = drag.key == p.id,
                         flash = flash == p.id,
                         first = at == 0, last = at == shown.lastIndex,
+                        marks = !state.settings.hideRisk,
                         onClick = {
                             if (sel != null) {
                                 picked = if (p.id in sel) sel - p.id else sel + p.id
@@ -917,6 +958,9 @@ fun NodesScreen(
                         onLongClick = if (!canDrag && sel == null) ({ rowMenu = true }) else null,
                     )
                     dev.efah.nextbox.ui.NbContextMenu(rowMenu, pressAt, { rowMenu = false }) {
+                        if (!state.settings.hideRisk && p.risk.isNotEmpty()) {
+                            dev.efah.nextbox.ui.RiskNote(p.risk, advice = false, modifier = Modifier.width(248.dp).padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp))
+                        }
                         NbMenuItem(T("编辑"), NbIcons.Edit, { rowMenu = false; onEdit(p.id) })
                         NbMenuItem(T("测延迟"), NbIcons.Bolt, { rowMenu = false; Repo.testLatency(listOf(p.id)) }, enabled = !p.info)
                         // A20: this one node's download speed
@@ -934,14 +978,28 @@ fun NodesScreen(
                     }
                 }
             }
+            if (hidesDead && deadCount > 0 && query == null && picked == null && !showPolicies) {
+                item(key = "hidden-dead") {
+                    Row(
+                        nbItem(itemMotion).fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(NbIcons.EyeOff, null, tint = c.muted, modifier = Modifier.size(16.dp))
+                        Text(
+                            if (showDead) T("其中 %d 个节点已失效", deadCount) else T("已隐藏 %d 个失效节点", deadCount),
+                            style = NbType.small, color = c.muted, modifier = Modifier.weight(1f).padding(start = 8.dp),
+                        )
+                        dev.efah.nextbox.ui.NbTextButton(if (showDead) T("隐藏") else T("显示"), { showDead = !showDead })
+                    }
+                }
+            }
         }
     }
-
     if (unlockFor != 0L) UnlockSheet(unlockFor) { unlockFor = 0L }
 
     // The group list: a page of this tab that slides in from the right and out again, back and
     // a pick included. While it leaves, the list under it is already the group picked.
-    TabPage(groupPage) {
+    TabPage(groupPage, fromTop = groupPulled) {
         GroupSheet(
             state.groups, state.currentGroupId, showPolicies, policies, state.selectedPolicy,
             allSelected = allMode && !showPolicies,
@@ -1198,7 +1256,11 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
     if (g.isSubscription) NbMenuItem(T("订阅二维码"), NbIcons.Qr, { act("qr-sub") })
     // only for a Clash subscription (asked about its other parts once)
     if (g.isSubscription && g.clash != null) NbMenuItem(T("订阅附带的分组和规则"), NbIcons.Layers, { act("clash") }, sub = T("机场的分组、规则、DNS"))
+    if (g.isSubscription && g.excluded.isNotEmpty()) {
+        NbMenuItem(T("恢复已排除的节点（%d）", g.excluded.size), NbIcons.Download, { act("restore-excluded") })
+    }
     NbMenuDivider()
+    NbMenuItem(if (g.hideDead) T("显示失效节点") else T("隐藏失效节点"), NbIcons.EyeOff, { act("hide-dead") })
     NbMenuItem(T("删除失效节点"), NbIcons.Trash, { act("dead") }, danger = true, sub = T("最近一次测试失败的节点"))
     NbMenuItem(T("删除分组"), NbIcons.Trash, { act("delete-group") }, danger = true)
 }
@@ -1249,6 +1311,8 @@ private fun NodeRow(
     /** 3.0: the first and the last row of the list have the card's corners. */
     first: Boolean = false,
     last: Boolean = false,
+    /** Whether a node whose parameters make it risky carries the mark (Settings.hideRisk). */
+    marks: Boolean = true,
 ) {
     val c = Nb.c
     // lit up at once; the light goes out slowly, every other change takes the usual time
@@ -1323,6 +1387,12 @@ private fun NodeRow(
                 val transport = if (p.isChain || p.info) "" else dev.efah.nextbox.ui.transportLabel(p.type, p.outbound)
                 if (transport.isNotEmpty()) {
                     Text(transport, style = line.copy(fontSize = 11.sp, lineHeight = 16.sp), color = c.accentInk, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
+                }
+                if (marks && p.risk.isNotEmpty()) {
+                    Icon(
+                        NbIcons.Warning, dev.efah.nextbox.ui.Risk.title(p.risk[0]), tint = dev.efah.nextbox.ui.Risk.color(p.risk, c),
+                        modifier = Modifier.padding(start = 6.dp).size(14.dp),
+                    )
                 }
                 val detail = if (p.isChain) p.members.joinToString(" → ") { it.name.ifEmpty { T("已删除") } } else serverOf(p)
                 if (detail.isNotEmpty()) {

@@ -6,10 +6,11 @@ import (
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/experimental/libbox"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/bufio"
 	N "github.com/sagernet/sing/common/network"
+
+	"nextbox-android/core/libbox"
 )
 
 // proxyTag is the outbound tag nbcore gives the selected node.
@@ -44,7 +45,8 @@ func (t *proxyTracker) RoutedFlow(ctx context.Context, metadata adapter.InboundC
 // TrackProxy attaches the proxy traffic counter to the box instance the
 // command server currently runs. Call it after every start or reload: each
 // one creates a new router.
-func TrackProxy(server *libbox.CommandServer) {
+func TrackProxy(s *libbox.CommandServer) {
+	server := libbox.Upstream(s)
 	if server == nil || server.StartedService == nil {
 		return
 	}

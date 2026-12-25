@@ -121,13 +121,14 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core): sing-box 1.15.0-beta.1 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard`.
+The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core): sing-box 1.15.0-beta.6 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard`.
 
 <details>
 <summary>Layout</summary>
 
 ```
-core/             builds sing-box libbox, nbcore and nbtest into one AAR
+core/             builds the core, nbcore and nbtest into one AAR
+  libbox/         what the app sees of the core (the core's own libbox is behind it)
   nextbox/        Go module: mobile/ is the API for the app (nbcore); internal/ is the code
                   shared with the Windows app (rules, config generation, subscriptions, Clash
                   conversion, backup format), copied by scripts/sync-android.ps1 in the Windows repo

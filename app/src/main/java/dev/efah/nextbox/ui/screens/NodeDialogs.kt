@@ -82,7 +82,7 @@ fun SortAfterTestDialog(count: Int, onDismiss: () -> Unit, onStart: (sortBy: Str
             NbButton(T("开始测速"), onClick = {
                 close {
                     scope.launch { Repo.updateSettings(buildJsonObject { put("sortAfterTest", choice) }, reload = false) }
-                    onStart(choice.takeIf { it != "none" })
+                    onStart(choice)
                 }
             })
         },

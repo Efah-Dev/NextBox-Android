@@ -90,6 +90,10 @@ object Motion {
     fun pageIn(): EnterTransition = slideInHorizontally(tween(SLOW, easing = decel)) { it }
     fun pageOut(): ExitTransition = slideOutHorizontally(tween(BASE, easing = accel)) { it }
 
+    /** The same for a page that was pulled down: it comes from the top and leaves that way. */
+    fun pageDown(): EnterTransition = androidx.compose.animation.slideInVertically(tween(SLOW, easing = decel)) { -it }
+    fun pageUp(): ExitTransition = androidx.compose.animation.slideOutVertically(tween(BASE, easing = accel)) { -it }
+
     /** Rows of a lazy list that move (sorting, results arriving, clearing). */
     val itemPlacement: FiniteAnimationSpec<IntOffset> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
 }

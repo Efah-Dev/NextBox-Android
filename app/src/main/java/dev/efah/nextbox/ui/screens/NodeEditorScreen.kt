@@ -196,6 +196,10 @@ fun NodeEditorScreen(id: Long, newType: String = "vless", onClose: () -> Unit) {
             dev.efah.nextbox.ui.NbReveal(error != null) {
                 Text(shownError.orEmpty(), style = NbType.small, color = c.bad, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp))
             }
+            // 3.0.5: what the node's parameters make risky, as it was saved: why, and what can be done
+            original?.risk?.takeIf { it.isNotEmpty() && !state.settings.hideRisk }?.let { kinds ->
+                dev.efah.nextbox.ui.RiskNote(kinds, advice = true, modifier = Modifier.padding(bottom = 12.dp))
+            }
             // 表单 ↔ JSON: one fades into the other
             dev.efah.nextbox.ui.NbSwap(mode) { m -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (m == 1) {

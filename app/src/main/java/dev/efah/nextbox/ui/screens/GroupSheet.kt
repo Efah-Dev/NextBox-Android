@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -87,6 +89,10 @@ fun GroupSheet(
     var arranged by remember { mutableStateOf<List<Group>?>(null) }
     val shown = arranged ?: groups
     var menuFor by remember { mutableStateOf<Long?>(null) }
+    // 3.0.5: the list pulled down at its top updates every subscription, one after the other
+    // (Repo.updateAllInBackground): how far that is, and which one is being updated right now
+    val updateAll by Repo.updateAll.collectAsState()
+    val updating by Repo.updating.collectAsState()
 
     // 3.0: a page that fills the screen, not a bottom sheet. A sheet whose list can grow as tall as
     // the screen fights with the list over the same finger (see sheetListHeight in RuleSheets.kt),
@@ -114,19 +120,61 @@ fun GroupSheet(
                 )
             }
         }) { pad ->
+            val pull = dev.efah.nextbox.ui.rememberPullDown(enabled = drag.key == null && menuFor == null && updateAll == null) { Repo.updateAllInBackground() }
+            dev.efah.nextbox.ui.PullHint(
+                pull, T("下拉更新全部"), T("松开更新全部"), NbIcons.Refresh,
+                Modifier.padding(top = pad.calculateTopPadding()),
+            )
+            // the way back, as the page came: the list pushed up past its end closes it
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val leave by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+            val pushUp = remember(density) {
+                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                    val need = with(density) { 120.dp.toPx() }
+                    var pushed = 0f
+                    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                        if (source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return androidx.compose.ui.geometry.Offset.Zero
+                        // (what the list scrolled itself does not count: only the push it could not follow)
+                        if (available.y < 0f) pushed -= available.y else if (consumed.y != 0f || available.y > 0f) pushed = 0f
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+                    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                        val go = pushed >= need
+                        pushed = 0f
+                        if (go) leave()
+                        return androidx.compose.ui.unit.Velocity.Zero
+                    }
+                }
+            }
             LazyColumn(
                 state = list,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 16.dp,
                 ),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize()
+                    .nestedScroll(pushUp)
+                    .nestedScroll(pull.connection)
+                    .graphicsLayer { translationY = pull.offset },
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item(key = "hint") {
-                    Text(
-                        T("共 %d 个 · 长按打开菜单，按住拖动可以排序", groups.size), style = NbType.small, color = c.muted,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-                    )
+                    Column {
+                        // every subscription is being updated: how far it is
+                        dev.efah.nextbox.ui.NbReveal(updateAll != null) {
+                            val at = dev.efah.nextbox.ui.rememberLast(updateAll)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.accent)
+                                Text(
+                                    T("更新中 %d/%d", at?.first ?: 0, at?.second ?: 0), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = c.accentInk, modifier = Modifier.padding(start = 10.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            T("共 %d 个 · 长按打开菜单，拖动排序，下拉更新全部", groups.size), style = NbType.small, color = c.muted,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                        )
+                    }
                 }
                 if (onAll != null && q.isBlank() && groups.size > 1) {
                     item(key = "all") {
@@ -158,7 +206,7 @@ fun GroupSheet(
                             ),
                     ) {
                         GroupRow(
-                            if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, subtitle(g, counts[g.id]),
+                            if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, if (g.id in updating) T("正在更新…") else subtitle(g, counts[g.id]),
                             selected = !showingPolicies && !allSelected && g.id == current, draggable = canDrag, onClick = { onPick(g) },
                         )
                         NbMenu(menuFor == g.id, { menuFor = null }, offset = DpOffset(24.dp, 0.dp)) {

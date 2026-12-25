@@ -167,8 +167,16 @@ fun TabPage(visible: Boolean, modifier: Modifier = Modifier, content: @Composabl
  * whether it is asked for, `state.currentState` stays true until it has left the screen.
  */
 @Composable
-fun TabPage(state: MutableTransitionState<Boolean>, modifier: Modifier = Modifier, content: @Composable AnimatedVisibilityScope.() -> Unit) =
-    AnimatedVisibility(state, modifier.inert(!state.targetState), enter = Motion.pageIn(), exit = Motion.pageOut(), label = "tabPage", content = content)
+fun TabPage(
+    state: MutableTransitionState<Boolean>, modifier: Modifier = Modifier,
+    /** It was pulled down: it comes from the top and leaves that way (the list of subscriptions). */
+    fromTop: Boolean = false,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) = AnimatedVisibility(
+    state, modifier.inert(!state.targetState),
+    enter = if (fromTop) Motion.pageDown() else Motion.pageIn(), exit = if (fromTop) Motion.pageUp() else Motion.pageOut(),
+    label = "tabPage", content = content,
+)
 
 // ---------------------------------------------------------------- lines and blocks
 

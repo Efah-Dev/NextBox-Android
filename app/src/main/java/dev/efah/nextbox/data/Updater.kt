@@ -250,6 +250,9 @@ object Updater {
         }
     }
 
+    /** The CPU kinds a release has a file for. */
+    private val RELEASED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
     /** Without the API: github.com/…/releases/latest redirects to the page of the latest tag. */
     private fun fromRedirect(): Release {
         val conn = open("$GITHUB/releases/latest")
@@ -258,7 +261,11 @@ object Updater {
             val location = conn.getHeaderField("Location") ?: error("HTTP ${conn.responseCode}")
             val tag = location.substringAfterLast("/tag/", "")
             if (tag.isEmpty()) error("no release")
-            return Release(tag, "", location, location)
+            // 3.0.5: the file is named after the version and the phone's CPU (NextBox-3.0.5-arm64-v8a.apk),
+            // so the update can be downloaded here too instead of sending the user to the web page
+            val abi = Build.SUPPORTED_ABIS.firstOrNull { it in RELEASED_ABIS }
+            val apk = if (abi != null) "$GITHUB/releases/download/$tag/NextBox-${tag.removePrefix("v")}-$abi.apk" else location
+            return Release(tag, "", location, apk)
         } finally {
             conn.disconnect()
         }

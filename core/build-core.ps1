@@ -1,5 +1,6 @@
 # Builds app/libs/libbox.aar with gomobile from
-#   NextBox-core (github.com/Efah-Dev/NextBox-core, sing-box 1.15 with NextBox's additions; the replace line in go.mod)  experimental/libbox
+#   NextBox-core (github.com/Efah-Dev/NextBox-core, sing-box 1.15 with NextBox's additions; the replace line in go.mod)
+#   ./libbox                              what the app sees of the core (the core's own package is behind it)
 #   ./nextbox/mobile                      nbcore: data store, share links, subscriptions, config builder
 #   ./nbtest                              in-process URL latency test
 #
@@ -53,8 +54,8 @@ $env:Path = (Join-Path $env:JAVA_HOME "bin") + ";" + $env:Path
 # additions), taken through the replace line in go.mod. No with_gvisor: since 1.15 the TUN
 # uses sing-tun's own TCP/IP stack.
 $tags = "with_quic,with_utls,with_naive_outbound,with_wireguard,badlinkname,tfogo_checklinkname0"
-$version = "1.15.0-beta.1"
-$own = "1.0.2"
+$version = "1.15.0-beta.6"
+$own = "1.0.3"
 $ldflags = "-X github.com/sagernet/sing-box/constant.Version=$version -X github.com/sagernet/sing-box/constant.NextBoxVersion=$own -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
 if (-not $DebugBuild) { $ldflags += " -s -w -buildid=" }
 
@@ -74,7 +75,7 @@ try {
         'bind', '-v', '-o', $out, '-target', $Targets, '-androidapi', '29',
         '-javapkg=dev.efah.nextbox', '-libname=box',
         '-trimpath', '-buildvcs=false', '-ldflags', $ldflags, '-tags', $tags,
-        'github.com/sagernet/sing-box/experimental/libbox', 'nextbox/mobile', 'nextbox-android/core/nbtest'
+        'nextbox-android/core/libbox', 'nextbox/mobile', 'nextbox-android/core/nbtest'
     )
     # gomobile panics on Windows' hidden "=C:" variables; cleanenv drops them.
     $cleanenv = Join-Path $env:TEMP "nextbox-cleanenv.exe"

@@ -47,6 +47,6 @@ go mod tidy
 gomobile bind -v -o ../app/libs/libbox.aar -target "$targets" -androidapi 29 \
   -javapkg=dev.efah.nextbox -libname=box \
   -trimpath -buildvcs=false -ldflags "$ldflags" -tags "$tags" \
-  github.com/sagernet/sing-box/experimental/libbox nextbox/mobile nextbox-android/core/nbtest
+  nextbox-android/core/libbox nextbox/mobile nextbox-android/core/nbtest
 rm -rf build
 ls -lh ../app/libs/libbox.aar

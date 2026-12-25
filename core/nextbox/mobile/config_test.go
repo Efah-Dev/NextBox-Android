@@ -212,3 +212,58 @@ func TestFakeIPv4OnMixedRuleSet(t *testing.T) {
 		}
 	}
 }
+
+// Android's Private DNS set to a provider: the apps resolve by DNS over TLS
+// straight to it, on port 853. In rule mode that connection goes through the
+// node (after the rule that keeps LAN addresses direct), so that a provider
+// in mainland China is not reached directly; in global and direct mode there
+// is nothing to add. The core takes the configuration.
+func TestPrivateDNSGoesThroughTheNode(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"geosite-cn", "geoip-cn", config.ForeignSites} {
+		if err := ruleset.Install(name, filepath.Join(dir, name+".srs")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	node := &store.Profile{ID: 1, Name: "n", Type: "vless", Outbound: map[string]any{
+		"type": "vless", "server": "node.example.com", "server_port": 443, "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811",
+	}}
+	for _, mode := range []string{"rule", "global", "direct"} {
+		s := store.DefaultSettings()
+		s.TunEnabled, s.TunFakeIP, s.RouteMode = true, true, mode
+		cfg, err := config.Build(config.Input{Settings: s, Node: node, RuleSetDir: dir, SkipMissingRuleSets: true, Probe: newProbe()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		adaptForAndroid(cfg, s, androidOptions{FakeIP: true})
+		privateDNSViaProxy(cfg, s)
+		rules := cfg["route"].(map[string]any)["rules"].([]any)
+		lan, dot := -1, -1
+		for i, r := range rules {
+			m := r.(map[string]any)
+			if m["ip_is_private"] == true {
+				lan = i
+			}
+			if ports, ok := m["port"].([]any); ok && len(ports) == 1 && ports[0] == 853 {
+				dot = i
+				if m["outbound"] != config.TagProxy {
+					t.Errorf("%s: port 853 goes to %v", mode, m["outbound"])
+				}
+			}
+		}
+		if mode == "rule" && (dot < 0 || dot != lan+1) {
+			t.Errorf("rule mode: the rule for port 853 is at %d, the LAN rule at %d", dot, lan)
+		}
+		if mode != "rule" && dot >= 0 {
+			t.Errorf("%s mode: a rule for port 853", mode)
+		}
+		if bin := os.Getenv("NEXTBOX_CORE"); bin != "" {
+			b, _ := json.MarshalIndent(cfg, "", "  ")
+			path := filepath.Join(t.TempDir(), "config.json")
+			os.WriteFile(path, b, 0o644)
+			if out, err := exec.Command(bin, "check", "-c", path).CombinedOutput(); err != nil {
+				t.Errorf("%s mode: the core refuses the configuration: %v\n%s", mode, err, out)
+			}
+		}
+	}
+}

@@ -478,6 +478,26 @@ func DeadNodes(group int64) (string, error) {
 // DeleteDeadNodes deletes the nodes of a group whose last test failed;
 // exclude keeps them out of later updates of the subscription. It returns
 // how many.
+// SetHideDead says whether a group's list leaves out the nodes whose last
+// test failed (they stay in the group and are tested with it).
+func SetHideDead(group int64, on bool) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	return s.SetHideDead(group, on)
+}
+
+// RestoreExcluded forgets which nodes of a subscription were deleted for
+// good (DeleteDeadNodes with exclude): its next update brings them back.
+func RestoreExcluded(group int64) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	return s.ClearExcluded(group)
+}
+
 func DeleteDeadNodes(group int64, exclude bool) (int32, error) {
 	s, err := current()
 	if err != nil {

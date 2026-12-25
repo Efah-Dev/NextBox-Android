@@ -74,6 +74,9 @@ object Repo {
     /** Nodes whose latency test is in progress. */
     private val _testing = MutableStateFlow<Set<Long>>(emptySet())
     val testing: StateFlow<Set<Long>> = _testing.asStateFlow()
+    /** How many nodes the latency test that runs was started with (0 when none runs): with [testing], how far it is. */
+    private val _testTotal = MutableStateFlow(0)
+    val testTotal: StateFlow<Int> = _testTotal.asStateFlow()
 
     /**
      * The download speed test in progress (null when none): the nodes still
@@ -261,6 +264,47 @@ object Repo {
      * Updates a subscription without holding up the app: the nodes page shows
      * it on the group's card ([updating]) and the result comes as a [Notice].
      */
+    // 更新全部订阅 (the pull on the list of subscriptions): how far it is, null when none runs
+    private val _updateAll = MutableStateFlow<Pair<Int, Int>?>(null)
+    val updateAll: StateFlow<Pair<Int, Int>?> = _updateAll.asStateFlow()
+
+    /**
+     * Updates every subscription, one after the other, the way one is updated by hand; says
+     * at the end how many came through. (A subscription never asked about its Clash parts is
+     * not asked here: several dialogs in a row would come up.)
+     */
+    fun updateAllInBackground() {
+        if (_updateAll.value != null) return
+        val subs = _state.value.groups.filter { it.isSubscription }.map { it.id }
+        if (subs.isEmpty()) {
+            _notices.tryEmit(Notice(T("还没有订阅"), null))
+            return
+        }
+        _updateAll.value = 0 to subs.size
+        scope.launch {
+            var ok = 0
+            var failed = 0
+            try {
+                for ((i, id) in subs.withIndex()) {
+                    _updateAll.value = i + 1 to subs.size
+                    if (id in _updating.value) continue // being updated by hand right now
+                    _updating.update { it + id }
+                    try {
+                        updateSubscription(id).onSuccess { ok++ }.onFailure { failed++ }
+                    } finally {
+                        _updating.update { it - id }
+                    }
+                }
+            } finally {
+                _updateAll.value = null
+            }
+            _notices.tryEmit(
+                if (failed == 0) Notice(T("%d 个订阅已更新", ok), true)
+                else Notice(T("%d 个订阅已更新，%d 个失败", ok, failed), ok > 0),
+            )
+        }
+    }
+
     fun updateInBackground(groupId: Long) {
         if (groupId in _updating.value) return
         _updating.update { it + groupId }
@@ -515,6 +559,12 @@ object Repo {
         call { Nbcore.deleteDeadNodes(groupId, exclude) }
     }
 
+    /** 隐藏失效节点 of a group: the nodes whose last test failed stay out of its list. */
+    suspend fun setHideDead(groupId: Long, on: Boolean): Result<Unit> = call { Nbcore.setHideDead(groupId, on) }
+
+    /** Lets the next update bring back the nodes deleted for good, and runs that update. */
+    suspend fun restoreExcluded(groupId: Long): Result<Unit> = call { Nbcore.restoreExcluded(groupId) }.onSuccess { updateInBackground(groupId) }
+
     /** Sorts the current group by "latency", "name" or "region". */
     /** Sorts the current group by a key in a direction ("" = the normal order), remembered on the group. */
     suspend fun sortGroup(by: String, dir: String) = call { Nbcore.sortGroup(_state.value.currentGroupId, by, dir) }
@@ -576,6 +626,7 @@ object Repo {
             ids.partition { id -> id in ownDns || byId[id]?.let(::urlOnly) == true }
         }
         _testing.value = ids.toSet()
+        _testTotal.value = ids.size
         cancelled = false
         fun onResult(id: Long, latency: Int, message: String) {
             onEach?.invoke(id, latency)
@@ -606,6 +657,7 @@ object Repo {
             val stopped = cancelled
             cancelled = false
             _testing.value = emptySet()
+            _testTotal.value = 0
             if (sortBy != null && !stopped) runCatching { Nbcore.sortAfterTest(_state.value.currentGroupId, sortBy) }
             runCatching { refreshNow() }
         }

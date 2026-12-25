@@ -121,13 +121,14 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core)：以 sing-box 1.15.0-beta.1 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard`。
+内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core)：以 sing-box 1.15.0-beta.6 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard`。
 
 <details>
 <summary>目录结构</summary>
 
 ```
-core/             把 sing-box libbox、nbcore、nbtest 编译成一个 AAR
+core/             把内核、nbcore、nbtest 编译成一个 AAR
+  libbox/         App 看到的内核接口（内核自己的 libbox 在它后面）
   nextbox/        Go 模块：mobile/ 是给 App 用的接口（nbcore）；internal/ 是和 Windows 版
                   共用的代码（规则、配置生成、订阅、Clash 转换、备份格式），由 Windows 仓库的
                   scripts/sync-android.ps1 同步

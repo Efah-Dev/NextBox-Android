@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +106,8 @@ fun GroupCard(
     modifier: Modifier = Modifier,
     /** a tap on the fastest latency / fastest download tile: sort by it (A3) */
     onSortBy: (Group, String) -> Unit = { _, _ -> },
+    /** 隐藏失效节点 in the menu of the sort button: switched */
+    onHideDead: (Group) -> Unit = {},
 ) {
     val n = pages.size.coerceAtLeast(1)
     val byGroup = nodes.groupBy { it.groupId }
@@ -132,7 +135,7 @@ fun GroupCard(
                     alpha = lerp(1f, 0.6f, off)
                 },
             ) {
-                CardPage(p, byGroup[p.group?.id].orEmpty(), policies, usedPolicy, updating, onOpenList, onRefresh, onSort, onLongPress, onSortBy)
+                CardPage(p, byGroup[p.group?.id].orEmpty(), policies, usedPolicy, updating, onOpenList, onRefresh, onSort, onLongPress, onSortBy, onHideDead)
             }
         }
         // where this group is among them (A2): a grey dot for every group, the
@@ -157,6 +160,7 @@ private fun CardPage(
     onSort: (Group) -> Unit,
     onLongPress: (Group) -> Unit,
     onSortBy: (Group, String) -> Unit,
+    onHideDead: (Group) -> Unit,
 ) {
     val c = Nb.c
     val g = p.group
@@ -193,7 +197,11 @@ private fun CardPage(
                         )
                         Icon(NbIcons.ChevronDown, null, tint = c.accentInk, modifier = Modifier.padding(start = 3.dp).size(17.dp))
                     }
+                    // 3.0.5: while this group's nodes are being tested, how far the test is
+                    val testing by dev.efah.nextbox.data.Repo.testing.collectAsState()
+                    val testTotal by dev.efah.nextbox.data.Repo.testTotal.collectAsState()
                     val sub = when {
+                        g != null && testTotal > 1 && nodes.any { it.id in testing } -> T("测速中 %d/%d", testTotal - testing.size, testTotal)
                         g == null -> T("%d 个分组代理", policies.size)
                         g.isSubscription -> T("%d 个节点", nodes.size) + " · " + fmtAgo(g.updatedAt)
                         else -> T("%d 个节点", nodes.size) + " · " + T("自建")
@@ -244,6 +252,20 @@ private fun CardPage(
                                     )
                                     if (on && key.isNotEmpty()) Text(if (g.sortDir == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
+                            }
+                            // 3.0.5: what the list leaves out goes with how it is ordered
+                            Box(Modifier.width(132.dp).padding(vertical = 4.dp).height(1.dp).background(c.line))
+                            Row(
+                                Modifier.width(132.dp).height(38.dp).clip(RoundedCornerShape(10.dp))
+                                    .clickable { onHideDead(g); sortMenu = false }.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    T("隐藏失效节点"), fontSize = 13.sp, maxLines = 1,
+                                    color = if (g.hideDead) c.accentInk else c.text, fontWeight = if (g.hideDead) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (g.hideDead) Icon(NbIcons.Check, null, tint = c.accentInk, modifier = Modifier.size(14.dp))
                             }
                         }
                     }

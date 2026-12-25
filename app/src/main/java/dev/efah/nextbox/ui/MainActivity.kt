@@ -660,6 +660,9 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
             )
         }
 
+        // 3.0.5: Android's Private DNS set to a provider, said once when the VPN is up
+        PrivateDnsNotice(Core.status.collectAsState().value)
+
         if (dupPolicies > 0) {
             // answered either way, it is not asked again (the setting travels with the data)
             fun answered() {

@@ -66,6 +66,10 @@ data class Group(
     val noSubDns: Boolean = false,
     /** What the last update left out and why; null when it took every node. */
     val skipped: Skipped? = null,
+    /** Nodes ("type|name") deleted as dead and kept out of later updates (store.Exclude). */
+    val excluded: List<String> = emptyList(),
+    /** 隐藏失效节点: the nodes whose last test failed are left out of the group's list (3.0.5). */
+    val hideDead: Boolean = false,
 ) {
     val isSubscription: Boolean get() = url.isNotEmpty()
     /**
@@ -105,6 +109,8 @@ data class Profile(
     val region: String = "",
     /** An information entry of the subscription ("剩余流量…"), not a node (store.IsInfo). */
     val info: Boolean = false,
+    /** What the node's own parameters make risky, the worst first: "plain", "insecure", "weak" (store.Risks). */
+    val risk: List<String> = emptyList(),
     /** The last unlock check: one result per service, and when (unix seconds). */
     val unlock: List<UnlockResult>? = null,
     val unlockAt: Long = 0,
@@ -375,6 +381,8 @@ data class Settings(
     val testMode: String = "url",
     /** After a speed test of a whole group: "default" (the subscription's order), "latency" or "none"; "" until chosen (asked once). */
     val sortAfterTest: String = "",
+    /** Switches the marks on risky nodes ([Profile.risk]) off; shown unless set. Shared with Windows. */
+    val hideRisk: Boolean = false,
     /** The download speed test: the file ("" = Cloudflare's), and at most how many seconds and MB per node (0 = 10 s, 100 MB). Shared with Windows. */
     val speedTestUrl: String = "",
     val speedTestSeconds: Int = 0,

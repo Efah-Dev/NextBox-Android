@@ -14,13 +14,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sagernet/sing-box/experimental/libbox"
+	box "github.com/sagernet/sing-box/experimental/libbox"
 
 	nbcore "nextbox/mobile"
 )
 
 // running is the command server whose core runs now (TrackProxy sets it).
-var running atomic.Pointer[libbox.CommandServer]
+var running atomic.Pointer[box.CommandServer]
 
 type stallProbe struct{}
 
