@@ -221,6 +221,9 @@ object Repo {
     suspend fun editSubscription(g: Group, name: String, links: String, userAgent: String, keepWorking: Boolean) =
         call { Nbcore.editSubscription(g.id, name, links, userAgent, keepWorking) }
 
+    /** The address a dated link is read from today ("" for a link without dates). */
+    fun linkToday(link: String): String = runCatching { Nbcore.linkToday(link) }.getOrDefault("")
+
     /** Gives the nodes their star or takes it away. */
     suspend fun setFavorite(ids: Collection<Long>, on: Boolean): Result<Unit> =
         call { Nbcore.setFavorite(ids.joinToString(",", "[", "]"), on) }

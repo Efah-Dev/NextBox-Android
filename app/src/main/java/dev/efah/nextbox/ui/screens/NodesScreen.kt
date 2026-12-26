@@ -141,6 +141,8 @@ fun NodesScreen(
     onScan: () -> Unit,
     onNewChain: (exit: Long) -> Unit,
     onEditPolicy: (Long) -> Unit = {},
+    /** a subscription is edited on a page of its own (a group that is none, in a dialog here) */
+    onEditSubscription: (Long) -> Unit = {},
 ) {
     val c = Nb.c
     val toast = LocalToast.current
@@ -458,8 +460,10 @@ fun NodesScreen(
         val id = editRequest ?: return@LaunchedEffect
         val g = state.groups.firstOrNull { it.id == id } ?: return@LaunchedEffect
         Repo.requestEditGroup(null)
-        dialogGroup = g
-        dialog = "edit-group"
+        if (g.isSubscription) onEditSubscription(g.id) else {
+            dialogGroup = g
+            dialog = "edit-group"
+        }
     }
 
     fun groupAction(g: Group, action: String) {
@@ -473,6 +477,8 @@ fun NodesScreen(
             "clash" -> Repo.reviewClash(g.id)
             "hide-dead" -> scope.launch { Repo.setHideDead(g.id, !g.hideDead).onFailure { toast.error(it.message ?: T("保存失败")) } }
             "restore-excluded" -> scope.launch { Repo.restoreExcluded(g.id).onFailure { toast.error(it.message ?: T("保存失败")) } }
+            // (3.0.6: a subscription has a page; the dialog below is for a group that is none)
+            "edit-group" -> if (g.isSubscription) onEditSubscription(g.id) else { dialogGroup = g; dialog = action }
             else -> { dialogGroup = g; dialog = action }
         }
     }
@@ -991,7 +997,10 @@ fun NodesScreen(
                             if (p.unlockAt == 0L) Repo.checkUnlock(listOf(p.id))
                             unlockFor = p.id
                         }, enabled = !p.info)
-                        NbMenuItem(T("显示二维码"), NbIcons.Qr, { rowMenu = false; shareLink(p) { link -> qr = QrShow(p.name, link, nodeQrDetails(p)) } })
+                        NbMenuItem(T("显示二维码"), NbIcons.Qr, { rowMenu = false; shareLink(p) { link ->
+                            // (an OpenVPN profile with its certificates is more than a code holds)
+                            if (link.length > 2300) toast.error(T("内容太长，放不进二维码")) else qr = QrShow(p.name, link, nodeQrDetails(p))
+                        } })
                         if (!p.isChain) NbMenuItem(T("经过其他节点连接…"), NbIcons.Chain, { rowMenu = false; onNewChain(p.id) })
                         NbMenuItem(T("多选"), NbIcons.CheckBox, { rowMenu = false; picked = setOf(p.id) })
                         NbMenuDivider()

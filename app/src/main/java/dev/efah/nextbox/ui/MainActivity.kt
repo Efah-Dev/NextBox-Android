@@ -129,6 +129,7 @@ private sealed interface Overlay {
     data class RuleSet(val index: Int) : Overlay
     data class RouteTest(val host: String, val pkg: String) : Overlay
     data class Policy(val id: Long) : Overlay
+    data class Subscription(val id: Long) : Overlay
     data class Chain(val id: Long, val exit: Long = 0) : Overlay
     data class Page(val key: String) : Overlay
 }
@@ -529,6 +530,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                     is Overlay.RuleSet -> RuleSetScreen(ov.index) { close() }
                                     is Overlay.RouteTest -> RouteTestScreen(ov.host, ov.pkg) { close() }
                                     is Overlay.Policy -> PolicyEditorScreen(ov.id) { close() }
+                                    is Overlay.Subscription -> dev.efah.nextbox.ui.screens.SubscriptionEditScreen(ov.id) { close() }
                                     is Overlay.Chain -> ChainEditorScreen(ov.id, ov.exit) { close() }
                                     is Overlay.Page -> SettingsPageScreen(ov.key, onScan = { open(Overlay.Scan(share = true)) }, onOpen = { open(Overlay.Page(it)) }) { close() }
                                     is Overlay.Scan -> ScanScreen(
@@ -600,6 +602,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                                 onScan = { open(Overlay.Scan()) },
                                                 onNewChain = { exit -> open(Overlay.Chain(0, exit)) },
                                                 onEditPolicy = { open(Overlay.Policy(it)) },
+                                                onEditSubscription = { open(Overlay.Subscription(it)) },
                                             )
                                             Tab.Rules -> RulesScreen(
                                                 onClose = null,

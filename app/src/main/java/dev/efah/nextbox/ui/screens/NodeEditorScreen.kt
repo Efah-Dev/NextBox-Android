@@ -358,6 +358,11 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
                 Toggle(T("启用 TLS"), on) { v -> set(if (v) ob.with("tls.enabled", JsonPrimitive(true)) else ob.with("tls", null)) }
             }
             if (on) {
+                // an HTTP proxy over TLS carries every connection on one connection to the node (HTTP/2);
+                // off: a connection each ("version": 1)
+                if (type == "http") {
+                    Toggle(T("合并连接"), ob.text("version") != "1") { v -> set(ob.with("version", if (v) null else JsonPrimitive(1))) }
+                }
                 Field(T("SNI（服务器名称）"), "tls.server_name", hint = "example.com")
                 NbField(
                     ob.text("tls.alpn"),

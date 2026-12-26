@@ -33,9 +33,10 @@ type StallProbe interface {
 	Node(id int64, testURL string, timeoutMs int32) string
 	// Snapshot is what every task of the process is doing.
 	Snapshot() string
-	// Reset makes the running core drop every connection it has, also the
-	// ones it keeps open to its nodes; false when there is no core to tell.
-	Reset() bool
+	// Reset makes the running core drop the connections that go through a
+	// node, also the ones it keeps open to its nodes; with all, the direct
+	// ones as well. false when there is no core to tell.
+	Reset(all bool) bool
 }
 
 // StallHost is the Android app.
@@ -336,9 +337,9 @@ func (stallEnv) Snapshot(context.Context) (string, error) {
 	return stallRedact(p.Snapshot()), nil
 }
 
-func (stallEnv) Reset(context.Context) error {
+func (stallEnv) Reset(_ context.Context, all bool) error {
 	p, _ := stallParts()
-	if p == nil || !p.Reset() {
+	if p == nil || !p.Reset(all) {
 		return errors.New("no core to ask")
 	}
 	return nil

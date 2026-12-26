@@ -1416,5 +1416,15 @@
   "显示全部节点": "Show all nodes",
   "只显示收藏的 %d 个节点": "Showing only the %d favourites",
   "显示全部": "Show all",
-  "上次测试通过的旧节点留下": "Old nodes that passed the last test stay"
+  "上次测试通过的旧节点留下": "Old nodes that passed the last test stay",
+  "合并连接": "Share one connection",
+  "内容太长，放不进二维码": "Too long for a QR code",
+  "请填写订阅链接": "Enter the subscription link",
+  "添加链接": "Add a link",
+  "日期可以写 {yyyy} {mm} {dd}": "Dates can be written {yyyy} {mm} {dd}",
+  "只解析这个订阅的节点地址。": "Only resolves this subscription's node addresses.",
+  "只用于下载这个订阅。": "Only used to download this subscription.",
+  "删除这条链接": "Remove this link",
+  "上次读取失败：%s": "Last read failed: %s",
+  "今天读取：%s": "Read today from: %s"
 }

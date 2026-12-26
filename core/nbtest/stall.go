@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	box "github.com/sagernet/sing-box/experimental/libbox"
 
 	nbcore "nextbox/mobile"
@@ -63,10 +64,11 @@ func (stallProbe) Conns() string {
 	return string(b)
 }
 
-// Reset closes every connection of the running core and has its outbounds
-// forget the connections they keep open to their servers, as when the phone
-// moves to another network.
-func (stallProbe) Reset() bool {
+// Reset closes the connections of the running core that go through a node
+// and has every node forget the connections it keeps open to its server
+// (what a node does when the phone moves to another network); the direct
+// connections stay. With all, everything is closed and the network reset.
+func (stallProbe) Reset(all bool) bool {
 	server := running.Load()
 	if server == nil || server.StartedService == nil {
 		return false
@@ -75,10 +77,43 @@ func (stallProbe) Reset() bool {
 	if instance == nil {
 		return false
 	}
-	if manager := instance.TrafficManager(); manager != nil {
-		manager.CloseAllConnections()
+	manager := instance.TrafficManager()
+	if all {
+		if manager != nil {
+			manager.CloseAllConnections()
+		}
+		server.ResetNetwork()
+		return true
 	}
-	server.ResetNetwork()
+	core := instance.Box()
+	if core == nil {
+		return false
+	}
+	direct := func(kind string) bool { return kind == "" || kind == "direct" || kind == "block" || kind == "dns" }
+	if manager != nil {
+		for _, c := range manager.Connections() {
+			if c == nil || direct(c.OutboundType) {
+				continue
+			}
+			if tracked := manager.Connection(c.ID); tracked != nil {
+				tracked.Close()
+			}
+		}
+	}
+	ctx := context.Background()
+	for _, outbound := range core.Outbound().Outbounds() {
+		if direct(outbound.Type()) {
+			continue
+		}
+		if listener, ok := outbound.(adapter.InterfaceUpdateListener); ok {
+			listener.InterfaceUpdated(ctx)
+		}
+	}
+	for _, endpoint := range core.Endpoint().Endpoints() {
+		if listener, ok := endpoint.(adapter.InterfaceUpdateListener); ok {
+			listener.InterfaceUpdated(ctx)
+		}
+	}
 	return true
 }
 
