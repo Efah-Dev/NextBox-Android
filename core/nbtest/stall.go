@@ -63,6 +63,25 @@ func (stallProbe) Conns() string {
 	return string(b)
 }
 
+// Reset closes every connection of the running core and has its outbounds
+// forget the connections they keep open to their servers, as when the phone
+// moves to another network.
+func (stallProbe) Reset() bool {
+	server := running.Load()
+	if server == nil || server.StartedService == nil {
+		return false
+	}
+	instance := server.StartedService.Instance()
+	if instance == nil {
+		return false
+	}
+	if manager := instance.TrafficManager(); manager != nil {
+		manager.CloseAllConnections()
+	}
+	server.ResetNetwork()
+	return true
+}
+
 // Node measures one node through a core of its own, as the nodes page does.
 func (stallProbe) Node(id int64, testURL string, timeoutMs int32) string {
 	port, err := freePort()
