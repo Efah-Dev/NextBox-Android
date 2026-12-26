@@ -217,6 +217,14 @@ object Repo {
 
     suspend fun deleteGroup(id: Long) = call { Nbcore.deleteGroup(id) }
 
+    /** A subscription's name, links (one a line), User-Agent and whether updates keep what still works (3.0.6). */
+    suspend fun editSubscription(g: Group, name: String, links: String, userAgent: String, keepWorking: Boolean) =
+        call { Nbcore.editSubscription(g.id, name, links, userAgent, keepWorking) }
+
+    /** Gives the nodes their star or takes it away. */
+    suspend fun setFavorite(ids: Collection<Long>, on: Boolean): Result<Unit> =
+        call { Nbcore.setFavorite(ids.joinToString(",", "[", "]"), on) }
+
     suspend fun addSubscription(name: String, url: String): Result<String> =
         call { Nbcore.addSubscription(name, url, Box.subscriptionProxy()) }
 
@@ -598,7 +606,7 @@ object Repo {
     // ---------------------------------------------------------------- latency
 
     // reached over UDP (no TCP handshake to time), or a chain whose first hop is all a TCP test would reach
-    private val urlOnlyTypes = setOf("hysteria2", "hysteria", "tuic", "wireguard", "chain", "juicity", "masque-client")
+    private val urlOnlyTypes = setOf("hysteria2", "hysteria", "tuic", "wireguard", "chain", "juicity", "masque-client", "openvpn-client")
 
     private fun text(v: kotlinx.serialization.json.JsonElement?): String = (v as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
 
@@ -629,9 +637,19 @@ object Repo {
         all: List<Long>, sortBy: String? = null, mode: String? = null, among: List<Profile> = emptyList(),
         onEach: ((Long, Int) -> Unit)? = null,
     ): kotlinx.coroutines.Job? {
-        // information entries of a subscription ("剩余流量…") are not nodes
-        val ids = all.filter { id -> (among + _allNodes.value).firstOrNull { it.id == id }?.info != true }
-        if (ids.isEmpty()) return null
+        // information entries of a subscription ("剩余流量…") are not nodes; and while connected an
+        // OpenVPN node is not tested by a core of its own: its server takes one session a login,
+        // and the second one would throw the running connection off (3.0.6)
+        val ids = all.filter { id ->
+            val p = (among + _allNodes.value).firstOrNull { it.id == id }
+            p?.info != true && !(Box.isRunning && p?.type == "openvpn-client")
+        }
+        if (ids.isEmpty()) {
+            if (all.isNotEmpty() && Box.isRunning && all.all { id -> (among + _allNodes.value).firstOrNull { it.id == id }?.type == "openvpn-client" }) {
+                _notices.tryEmit(Notice(T("连接着的时候不能单独测试 OpenVPN 节点，断开后再测"), null))
+            }
+            return null
+        }
         // among: nodes of other groups being tested (the node picker)
         val byId = (among + _profiles.value).associateBy { it.id }
         val s = _state.value.settings

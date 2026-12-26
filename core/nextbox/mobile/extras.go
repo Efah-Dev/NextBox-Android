@@ -80,7 +80,8 @@ func UnlockCheck(ids string, proxy TestProxy, h UnlockHandler) error {
 		testMu.Unlock()
 	}()
 	var nodes []store.Profile
-	for _, n := range store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids))) {
+	// (while a core runs, not the nodes whose server takes one session a login: store.OneSession)
+	for _, n := range testable(store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids)))) {
 		if err := chainError(s, n); err != nil {
 			h.OnResult(n.ID, "", err.Error())
 			continue

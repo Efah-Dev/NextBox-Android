@@ -22,6 +22,7 @@ import (
 	"nextbox/internal/config"
 	"nextbox/internal/geo"
 	"nextbox/internal/i18n"
+	"nextbox/internal/store"
 )
 
 const probeUser = "nextbox"
@@ -89,6 +90,16 @@ func nodeProxy() string {
 	c.Close()
 	u := url.URL{Scheme: "http", User: url.UserPassword(probeUser, secret), Host: addr}
 	return u.String()
+}
+
+// testable leaves the nodes out that a core of their own must not connect
+// with while the app's core is running (store.OneSession: an OpenVPN node's
+// second session throws the first one off).
+func testable(nodes []store.Profile) []store.Profile {
+	if nodeProxy() == "" {
+		return nodes
+	}
+	return store.WithoutOneSession(nodes)
 }
 
 type exitInfo struct {

@@ -76,7 +76,8 @@ func SpeedTest(ids string, proxy TestProxy, h SpeedHandler) error {
 	}()
 
 	var usable []store.Profile
-	for _, n := range store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids))) {
+	// (while a core runs, not the nodes whose server takes one session a login: store.OneSession)
+	for _, n := range testable(store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids)))) {
 		if err := chainError(s, n); err != nil {
 			recordSpeed(s, h, n.ID, 0, err.Error(), speedtest.ReasonConnect)
 			continue

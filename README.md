@@ -51,7 +51,9 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 **订阅与节点**
 
 - 支持 Base64、Clash、sing-box 格式的订阅；Clash 订阅的分组、规则和 DNS 可以一起转换，随订阅更新
-- 支持 Shadowsocks、VMess、VLESS（Reality）、Trojan、Hysteria、Hysteria2、TUIC、AnyTLS、NaiveProxy、Snell、WireGuard 等协议，以及链式代理；一键生成 Cloudflare WARP 节点
+- 一个订阅可以填多条链接，链接里可以带日期（`{yyyy}{mm}{dd}`）；更新时可以保留仍可用的旧节点
+- 节点可以收藏：更新订阅不丢，可以只看收藏
+- 支持 Shadowsocks、VMess、VLESS（Reality）、Trojan、Hysteria、Hysteria2、TUIC、AnyTLS、NaiveProxy、Snell、WireGuard、OpenVPN（导入 .ovpn 文件）等协议，以及链式代理；一键生成 Cloudflare WARP 节点
 - 扫码、剪贴板、点击分享链接导入
 - 延迟测试、下载测速、解锁检测（Netflix、Disney+、YouTube Premium、ChatGPT、Gemini、TikTok）
 - 节点前显示国旗，可以按可用、地区、协议筛选和搜索；长按拖动或按延迟、名称、地区排序

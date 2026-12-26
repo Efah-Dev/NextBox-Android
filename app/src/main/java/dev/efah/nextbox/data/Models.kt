@@ -72,7 +72,15 @@ data class Group(
     val hideDead: Boolean = false,
     /** Why the last update of the subscription failed, in a few words; "" once one got through (3.0.6). */
     val updateError: String = "",
+    /** The further links of the subscription (3.0.6); [url] is the first. */
+    val moreUrls: List<String> = emptyList(),
+    /** An update keeps the nodes the subscription no longer lists while their last test got through. */
+    val keepWorking: Boolean = false,
+    /** How the last update went for each link, in the order of [links]; empty with one link. */
+    val linkState: List<LinkState> = emptyList(),
 ) {
+    /** Every link of the subscription, the first one first. */
+    val links: List<String> get() = if (url.isEmpty()) emptyList() else listOf(url) + moreUrls
     val isSubscription: Boolean get() = url.isNotEmpty()
     /**
      * Nothing set and not turned off: the server the subscription names
@@ -111,6 +119,12 @@ data class Profile(
     val region: String = "",
     /** An information entry of the subscription ("剩余流量…"), not a node (store.IsInfo). */
     val info: Boolean = false,
+    /** The user's star (3.0.6): kept when an update of its subscription no longer lists it. */
+    val favorite: Boolean = false,
+    /** The subscription no longer lists it; it stays as a favourite, or because it still works. */
+    val gone: Boolean = false,
+    /** Which link of its subscription it came from, from 0. */
+    val link: Int = 0,
     /** What the node's own parameters make risky, the worst first: "plain", "insecure", "weak" (store.Risks). */
     val risk: List<String> = emptyList(),
     /** The last unlock check: one result per service, and when (unix seconds). */
@@ -525,6 +539,7 @@ fun protocolName(type: String): String = when (type) {
     "juicity" -> "Juicity"
     "trusttunnel" -> "TrustTunnel"
     "masque-client" -> "MASQUE"
+    "openvpn-client" -> "OpenVPN"
     "wireguard" -> "WireGuard"
     "socks" -> "SOCKS"
     "http" -> "HTTP"
@@ -532,3 +547,7 @@ fun protocolName(type: String): String = when (type) {
     "shadowtls" -> "ShadowTLS"
     else -> type
 }
+
+/** How the last update went for one link of a subscription: how many nodes it listed, or why it could not be read. */
+@Serializable
+data class LinkState(val nodes: Int = 0, val error: String = "")

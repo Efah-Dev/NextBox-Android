@@ -21,7 +21,7 @@ func TestConfigPrintSameAfterUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := &sub.Result{Nodes: nodes}
-	if _, err := applySubscription(s, g.ID, res); err != nil {
+	if _, err := applySubscription(s, g.ID, res, nil); err != nil {
 		t.Fatal(err)
 	}
 	// as on a phone: other subscriptions whose nodes have names for servers,
@@ -49,7 +49,7 @@ func TestConfigPrintSameAfterUpdate(t *testing.T) {
 		}
 	}
 	nodes2, _, _ := link.ParseContent(body)
-	if _, err := applySubscription(s, g.ID, &sub.Result{Nodes: nodes2}); err != nil {
+	if _, err := applySubscription(s, g.ID, &sub.Result{Nodes: nodes2}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := ConfigPrint(dir, ""); b != a {

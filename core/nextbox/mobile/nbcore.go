@@ -200,6 +200,61 @@ func EditGroup(id int64, name, url, userAgent string) error {
 	return s.UpdateGroup(g)
 }
 
+// EditSubscription is EditGroup for a subscription as 3.0.6 has it: links is
+// every link of it, one a line (the first is its address), and keepWorking
+// whether an update keeps the nodes it no longer lists while they still work.
+func EditSubscription(id int64, name, links, userAgent string, keepWorking bool) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	g, ok := s.Group(id)
+	if !ok {
+		return errors.New(i18n.T("分组不存在"))
+	}
+	if name = strings.TrimSpace(name); name != g.Name {
+		g.Name, g.AutoName = name, false
+	}
+	if err := g.SetLinks(strings.Split(strings.ReplaceAll(links, "\r", ""), "\n")); err != nil {
+		return err
+	}
+	g.KeepWorking = keepWorking && g.URL != ""
+	g.UserAgent = strings.TrimSpace(userAgent)
+	return s.UpdateGroup(g)
+}
+
+// LinkToday is the address a link is read from today: the link with its
+// dates filled in (sub.ExpandDates), "" for a link without any.
+func LinkToday(link string) string {
+	link = strings.TrimSpace(link)
+	if today := sub.ExpandDates(link, time.Now()); today != link {
+		return today
+	}
+	return ""
+}
+
+// SetFavorite gives the nodes (a JSON array of ids) their star or takes it away.
+func SetFavorite(ids string, on bool) error {
+	s, err := current()
+	if err != nil {
+		return err
+	}
+	var list []int64
+	if err := json.Unmarshal([]byte(ids), &list); err != nil {
+		return err
+	}
+	return s.SetFavorite(list, on)
+}
+
+// Favorites are the nodes with a star, of every group (JSON, as Profiles).
+func Favorites() (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	return marshal(s.Favorites())
+}
+
 // SetGroupDNS sets the subscription's own DNS by hand (Settings → DNS →
 // 订阅专属 DNS); empty values use the global DNS. Updates of the
 // subscription no longer replace it.
@@ -301,7 +356,7 @@ func AddSubscriptionAuto(rawURL, name, proxy string) (string, error) {
 		return "", err
 	}
 	s.SetCurrentGroup(g.ID)
-	msg, err := applySubscription(s, g.ID, res)
+	msg, err := applySubscription(s, g.ID, res, nil)
 	if err != nil {
 		return "", err
 	}
@@ -378,10 +433,12 @@ func UpdateSubscription(groupID int64, proxy string) (string, error) {
 	if ua == "" {
 		ua = s.Settings().SubUserAgent
 	}
-	res, err := fetchSubscription(g.URL, ua, proxy)
+	// every link of it, into the one list; a link that cannot be read keeps
+	// the nodes it had
+	res, how, err := sub.FetchLinks(g.Links(), func(u string) (*sub.Result, error) { return fetchSubscription(u, ua, proxy) })
 	if err == nil {
 		var msg string
-		if msg, err = applySubscription(s, groupID, res); err == nil {
+		if msg, err = applySubscription(s, groupID, res, how); err == nil {
 			return msg, nil
 		}
 	}
@@ -390,11 +447,29 @@ func UpdateSubscription(groupID int64, proxy string) (string, error) {
 	return "", err
 }
 
-// applySubscription puts a downloaded subscription into its group.
-func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, error) {
+// applySubscription puts a downloaded subscription into its group. how is
+// how each of its links went (nil: it has one, and that one was read).
+func applySubscription(s *store.Store, groupID int64, res *sub.Result, how []sub.LinkResult) (string, error) {
 	profiles := make([]store.Profile, 0, len(res.Nodes))
-	for _, n := range res.Nodes {
-		profiles = append(profiles, store.Profile{Name: n.Name, Type: n.Type(), Outbound: n.Outbound})
+	for i, n := range res.Nodes {
+		p := store.Profile{Name: n.Name, Type: n.Type(), Outbound: n.Outbound}
+		if i < len(res.Links) {
+			p.Link = res.Links[i]
+		}
+		profiles = append(profiles, p)
+	}
+	failed := map[int]bool{}
+	var states []store.LinkState
+	for i, h := range how {
+		st := store.LinkState{Nodes: h.Nodes, Usage: h.Usage}
+		if h.Err != nil {
+			failed[i] = true
+			st.Error = errtext.Short(h.Err.Error())
+		}
+		states = append(states, st)
+	}
+	if len(how) < 2 {
+		states = nil
 	}
 	// copies within one subscription are left out, as on Windows, unless the
 	// user keeps them
@@ -403,7 +478,7 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 		profiles, gone = store.Dedupe(profiles)
 	}
 	// the nodes keep their order; new ones are added at the end
-	if err := s.ReplaceGroupProfiles(groupID, profiles, true); err != nil {
+	if err := s.ReplaceGroupProfilesExcept(groupID, profiles, true, failed); err != nil {
 		return "", err
 	}
 	g, _ := s.Group(groupID)
@@ -422,11 +497,19 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 	g.NodeHosts = res.NodeHosts()
 	// what this update left out, kept with the subscription (shown on its card)
 	g.Skipped = store.SummariseSkipped(res.Skipped)
+	g.LinkState = states
+	// (some of its links read, others not: the row says so until all are)
 	g.UpdateError = ""
+	if len(failed) > 0 {
+		g.UpdateError = fmt.Sprintf(i18n.T("%d 条链接读取失败"), len(failed))
+	}
 	if err := s.UpdateGroup(g); err != nil {
 		return "", err
 	}
 	msg := fmt.Sprintf(i18n.T("“%s”更新完成：%d 个节点"), g.Name, len(profiles))
+	if len(failed) > 0 {
+		msg += "，" + g.UpdateError
+	}
 	msg += dedupeNote(g, gone)
 	msg += skipNote(res.Skipped)
 	if res.Clash != nil {
@@ -565,7 +648,8 @@ func ImportText(text string, groupID int64) (string, error) {
 	if len(added) > 0 && s.SelectedID() == 0 {
 		s.SetSelected(added[0].ID)
 	}
-	return fmt.Sprintf(i18n.T("已导入 %d 个节点"), len(list)) + skipNote(skipped), nil
+	// (an OpenVPN profile: that it needs a login, or that settings of it were left out)
+	return fmt.Sprintf(i18n.T("已导入 %d 个节点"), len(list)) + skipNote(skipped) + link.OVPNNote(text), nil
 }
 
 // SaveProfile inserts (id 0) or replaces a node and returns the saved JSON.

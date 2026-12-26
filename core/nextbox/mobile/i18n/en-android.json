@@ -1400,5 +1400,17 @@
   "打开「显示连接所属应用」后，记录当天各应用的流量。": "With “Show the app of each connection” on, each app’s traffic of the day is recorded.",
   "节点服务商": "Node provider",
   "流量经过你添加的节点，服务商能看到什么由他们决定。": "Your traffic passes through the nodes you added; what their provider can see is up to them.",
-  "协议参考": "Protocol reference"
+  "协议参考": "Protocol reference",
+  "正在只看收藏，点一下看全部": "Showing favourites only; tap for all nodes",
+  "只看收藏": "Favourites only",
+  "已不在订阅中": "No longer in the subscription",
+  "链接 %d": "Link %d",
+  "取消收藏": "Remove from favourites",
+  "收藏": "Add to favourites",
+  "每行一条。日期可以写 {yyyy} {mm} {dd}": "One a line. A date can be written as {yyyy} {mm} {dd}",
+  "保留仍可用的节点": "Keep nodes that still work",
+  "订阅里没有、但上次测试通过的节点留下": "Nodes the subscription no longer lists stay while their last test passed",
+  "收藏在前": "Favourites first",
+  "带星标的排在最前": "Nodes with a star come first",
+  "已收藏": "Favourite"
 }

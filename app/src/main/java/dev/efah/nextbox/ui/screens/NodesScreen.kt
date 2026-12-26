@@ -345,7 +345,12 @@ fun NodesScreen(
     val isDead = { p: Profile -> p.latency < 0 && !(p.id == state.selectedId && state.selectedPolicy == 0L) }
     val deadCount = if (hidesDead) profiles.count(isDead) else 0
     val hidingDead = hidesDead && !showDead && deadCount > 0
-    val base = if (allMode) allSorted else (arranged ?: profiles).let { l -> if (hidingDead) l.filterNot(isDead) else l }
+    // 只看收藏 (3.0.6): the nodes with a star alone; the star in the bar, there once a node has one
+    var onlyFav by remember { mutableStateOf(false) }
+    val favCount = (if (allMode) allSorted else profiles).count { it.favorite }
+    if (favCount == 0 && onlyFav) onlyFav = false
+    val base = (if (allMode) allSorted else (arranged ?: profiles).let { l -> if (hidingDead) l.filterNot(isDead) else l })
+        .let { l -> if (onlyFav) l.filter { it.favorite } else l }
     // searching (NodeSearch.kt): text, quick filters, this group or all groups
     var search by remember { mutableStateOf(SearchFilter()) }
     val searchFrom = if (query != null && search.allGroups) allNodes else base
@@ -538,6 +543,7 @@ fun NodesScreen(
                         if (on) BarIcon(NbIcons.Close, T("停止测下载速度"), { Repo.cancelTest() })
                         else BarIcon(NbIcons.Download, T("测下载速度"), { if (testing.isEmpty() && pageNodes.isNotEmpty()) dialog = "speed" })
                     }
+                    if (favCount > 0 && !showPolicies) BarIcon(NbIcons.Star, if (onlyFav) T("正在只看收藏，点一下看全部") else T("只看收藏"), { onlyFav = !onlyFav }, tint = if (onlyFav) Nb.c.accentInk else Nb.c.text)
                     BarIcon(NbIcons.Search, T("搜索节点"), { query = if (query == null) "" else null })
                     Box {
                         BarIcon(NbIcons.More, T("更多"), { menu = true })
@@ -943,7 +949,11 @@ fun NodesScreen(
                         testing = p.id in testing,
                         picked = sel?.contains(p.id),
                         highlight = asked.words,
-                        groupName = if (allMode || (query != null && search.allGroups)) groupNames[p.groupId] else null,
+                        // under the name: its group (looking at all of them), that its subscription lists
+                        // it no more, or which of the subscription's links it came from
+                        groupName = if (allMode || (query != null && search.allGroups)) groupNames[p.groupId]
+                        else if (p.gone) T("已不在订阅中")
+                        else if (shownGroup?.moreUrls?.isNotEmpty() == true) T("链接 %d", p.link + 1) else null,
                         lifted = drag.key == p.id,
                         flash = flash == p.id,
                         first = at == 0, last = at == shown.lastIndex,
@@ -964,6 +974,10 @@ fun NodesScreen(
                             dev.efah.nextbox.ui.RiskNote(p.risk, advice = false, modifier = Modifier.width(248.dp).padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp))
                         }
                         NbMenuItem(T("编辑"), NbIcons.Edit, { rowMenu = false; onEdit(p.id) })
+                        NbMenuItem(if (p.favorite) T("取消收藏") else T("收藏"), NbIcons.Star, {
+                            rowMenu = false
+                            scope.launch { Repo.setFavorite(listOf(p.id), !p.favorite).onFailure { toast.error(it.message ?: T("保存失败")) } }
+                        }, enabled = !p.info)
                         NbMenuItem(T("测延迟"), NbIcons.Bolt, { rowMenu = false; Repo.testLatency(listOf(p.id)) }, enabled = !p.info)
                         // A20: this one node's download speed
                         NbMenuItem(T("测下载速度"), NbIcons.Download, { rowMenu = false; speedIds = listOf(p.id); dialog = "speed" }, enabled = !p.info && !speedActive && testing.isEmpty())
@@ -1173,9 +1187,27 @@ fun NodesScreen(
         }
         "edit-group" -> if (dg != null) {
             var editedUa by remember(dg.id) { mutableStateOf(dg.userAgent) }
+            // 3.0.6: a subscription can have several links (one a line), and keep what still works
+            var keep by remember(dg.id) { mutableStateOf(dg.keepWorking) }
             TwoFieldDialog(
-                title = if (dg.isSubscription) T("编辑订阅") else T("编辑分组"), first = T("名称"), second = if (dg.isSubscription) T("订阅地址") else null,
-                initialFirst = dg.name, initialSecond = dg.url, confirm = T("保存"), onDismiss = { dialog = null },
+                title = if (dg.isSubscription) T("编辑订阅") else T("编辑分组"), first = T("名称"), second = if (dg.isSubscription) T("订阅链接") else null,
+                initialFirst = dg.name, initialSecond = dg.links.joinToString("\n"), confirm = T("保存"), onDismiss = { dialog = null },
+                secondLines = dg.isSubscription,
+                secondHint = if (dg.isSubscription) T("每行一条。日期可以写 {yyyy} {mm} {dd}") else null,
+                extra = if (!dg.isSubscription) null else ({
+                    // how the last update went for each link
+                    if (dg.linkState.size > 1) Text(
+                        dg.linkState.mapIndexed { i, st -> T("链接 %d", i + 1) + "：" + (st.error.ifEmpty { T("%d 个", st.nodes) }) }.joinToString(" · "),
+                        style = NbType.small, color = if (dg.linkState.any { it.error.isNotEmpty() }) Nb.c.bad else Nb.c.muted,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(T("保留仍可用的节点"), style = NbType.body, color = Nb.c.text)
+                            Text(T("订阅里没有、但上次测试通过的节点留下"), style = NbType.small, color = Nb.c.muted)
+                        }
+                        dev.efah.nextbox.ui.NbSwitch(keep, { keep = it }, Modifier.padding(start = 8.dp))
+                    }
+                }),
                 third = if (dg.isSubscription) T("节点域名 DNS（可选）") else null,
                 initialThird = dg.dns?.resolver.orEmpty(),
                 thirdPlaceholder = dg.suggestedDns?.resolver?.takeIf { it.isNotEmpty() } ?: T("留空用直连 DNS"),
@@ -1194,7 +1226,16 @@ fun NodesScreen(
                 onFourth = { editedUa = it },
             ) { name, url ->
                 dialog = null
-                scope.launch { Repo.editGroup(dg, name, url, if (dg.isSubscription) editedUa else dg.userAgent).onFailure { toast.error(it.message ?: T("保存失败")) } }
+                scope.launch {
+                    if (dg.isSubscription) {
+                        val before = dg.links
+                        Repo.editSubscription(dg, name, url, editedUa, keep)
+                            .onSuccess { if (url.lines().map { it.trim() }.filter { it.isNotEmpty() } != before) Repo.updateInBackground(dg.id) }
+                            .onFailure { toast.error(it.message ?: T("保存失败")) }
+                    } else {
+                        Repo.editGroup(dg, name, url, dg.userAgent).onFailure { toast.error(it.message ?: T("保存失败")) }
+                    }
+                }
             }
         }
         "order" -> ChoiceSheet(
@@ -1204,6 +1245,7 @@ fun NodesScreen(
                 ChoiceOption("name", T("按名称"), T("名称里的数字按大小排")),
                 ChoiceOption("type", T("按协议"), T("同一种协议排在一起")),
                 ChoiceOption("region", T("按地区"), T("同一地区的排在一起")),
+                ChoiceOption("favorite", T("收藏在前"), T("带星标的排在最前")),
             ),
             current = group?.takeIf { it.sortDir.isNotEmpty() }?.sortBy ?: "default",
             onDismiss = { dialog = null }, sub = T("点分组卡片上的「最快延迟」「最快下载」按延迟或速度排序；也可以长按节点拖动排序"),
@@ -1390,10 +1432,14 @@ private fun NodeRow(
             if (flag.isNotEmpty()) dev.efah.nextbox.ui.FlagText(flag, fontSize = 15.sp, style = line.copy(lineHeight = 20.sp))
         }
         Column(Modifier.weight(1f)) {
-            dev.efah.nextbox.ui.FlagText(
-                bare, color = nameColor, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight, style = line.copy(lineHeight = 20.sp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // the user's star
+                if (p.favorite) Icon(NbIcons.Star, T("已收藏"), tint = StarInk, modifier = Modifier.padding(end = 5.dp).size(14.dp))
+                dev.efah.nextbox.ui.FlagText(
+                    bare, color = nameColor, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight, style = line.copy(lineHeight = 20.sp),
+                )
+            }
             if (groupName != null) Text(groupName, style = line.copy(fontSize = 11.sp, lineHeight = 15.sp), color = c.accentInk, maxLines = 1)
             Row(Modifier.padding(top = 3.dp).height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 // a tight line height: the default one made the tag, and the row, taller than the text
@@ -1540,6 +1586,11 @@ fun TwoFieldDialog(
     note: String? = null,
     /** a line under the first field (what leaving it empty means) */
     firstHint: String? = null,
+    /** the second field takes several lines (a subscription's links, one a line), with a line under it */
+    secondLines: Boolean = false,
+    secondHint: String? = null,
+    /** more, under the second field */
+    extra: (@Composable () -> Unit)? = null,
     /** an optional third field (a subscription's node domain DNS), given to [onThird] before [onConfirm] */
     third: String? = null,
     initialThird: String = "",
@@ -1567,8 +1618,12 @@ fun TwoFieldDialog(
                 if (note != null) Text(note, style = NbType.small, color = Nb.c.muted)
                 NbField(a, { a = it }, label = { Text(first) }, singleLine = true, modifier = Modifier.fillMaxWidth(), supportingText = firstHint?.let { hint -> { Text(hint) } })
                 if (second != null) {
-                    NbField(b, { b = it }, label = { Text(second) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    NbField(
+                        b, { b = it }, label = { Text(second) }, singleLine = !secondLines, maxLines = if (secondLines) 6 else 1, modifier = Modifier.fillMaxWidth(),
+                        supportingText = secondHint?.let { hint -> { Text(hint) } },
+                    )
                 }
+                extra?.invoke()
                 if (third != null) {
                     dev.efah.nextbox.ui.NbLabeledField(third, c3, { c3 = it }, placeholder = thirdPlaceholder, hint = thirdHint, mono = true)
                 }
@@ -1620,3 +1675,6 @@ private fun subQrDetails(g: Group): List<Pair<String, String>> {
         if (u != null && u.total > 0) T("已用") to (dev.efah.nextbox.ui.fmtBytes(u.upload + u.download) + " / " + dev.efah.nextbox.ui.fmtBytes(u.total)) else null,
     )
 }
+
+/** The colour of a favourite's star: amber on both themes. */
+private val StarInk = androidx.compose.ui.graphics.Color(0xFFE0A21B)

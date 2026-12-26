@@ -51,7 +51,9 @@ the same rules route the same way on your phone and your PC, encrypted backups m
 **Subscriptions and nodes**
 
 - Base64, Clash and sing-box subscriptions; a Clash subscription's groups, rules and DNS can come along and update with it
-- Shadowsocks, VMess, VLESS (Reality), Trojan, Hysteria, Hysteria2, TUIC, AnyTLS, NaiveProxy, Snell, WireGuard and more, plus proxy chains; Cloudflare WARP nodes with one tap
+- A subscription can have several links, and a link can carry the date (`{yyyy}{mm}{dd}`); an update can keep old nodes that still work
+- Favourite nodes: kept over updates, shown alone when wanted
+- Shadowsocks, VMess, VLESS (Reality), Trojan, Hysteria, Hysteria2, TUIC, AnyTLS, NaiveProxy, Snell, WireGuard, OpenVPN (import a .ovpn file) and more, plus proxy chains; Cloudflare WARP nodes with one tap
 - Import by QR code, clipboard or a tapped share link
 - Latency tests, download speed tests and unlock checks (Netflix, Disney+, YouTube Premium, ChatGPT, Gemini, TikTok)
 - Flags in front of nodes; filter by availability, region and protocol, and search; long-press to reorder, or sort by latency, name or region

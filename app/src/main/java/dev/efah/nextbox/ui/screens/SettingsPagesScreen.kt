@@ -645,7 +645,7 @@ private fun ColumnScope.CreditsPage() {
         Triple("Simple Icons", "CC0-1.0", "https://github.com/simple-icons/simple-icons"),
         Triple("NekoBox for PC", "GPL-3.0", "https://github.com/MatsuriDayo/nekoray"),
     )
-    SetGroup(foot = T("内核 %s", coreLine()) + "\nwith_quic · with_utls · with_wireguard · with_naive_outbound") {
+    SetGroup(foot = T("内核 %s", coreLine()) + "\nwith_quic · with_utls · with_wireguard · with_naive_outbound · with_openvpn") {
         credits.forEachIndexed { i, (name, license, url) ->
             if (i > 0) SetLine()
             SetNav(name, license) { open(url) }
