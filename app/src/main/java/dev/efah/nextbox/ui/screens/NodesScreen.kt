@@ -333,6 +333,8 @@ fun NodesScreen(
             "name" -> if (dir == "desc") nodes.sortedByDescending { it.name.lowercase() } else nodes.sortedBy { it.name.lowercase() }
             "region" -> if (dir == "desc") nodes.sortedByDescending { it.region } else nodes.sortedBy { it.region.ifEmpty { "~" } }
             "type" -> if (dir == "desc") nodes.sortedByDescending { it.type } else nodes.sortedBy { it.type }
+            // the starred ones first, the rest as they were (both sorts keep the order of equals)
+            "favorite" -> nodes.sortedBy { groupOrder[it.groupId] ?: Int.MAX_VALUE }.sortedByDescending { it.favorite }
             else -> nodes.sortedBy { groupOrder[it.groupId] ?: Int.MAX_VALUE }
         }
     }
@@ -520,7 +522,7 @@ fun NodesScreen(
                         ) {
                             Text(
                                 if (showPolicies) T("分组代理") else if (allMode) T("全部节点") else group?.displayName.orEmpty(), color = c.accentInk, fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp),
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 120.dp),
                             )
                             Icon(NbIcons.ChevronDown, T("切换分组"), tint = c.accentInk, modifier = Modifier.size(16.dp))
                         }
@@ -543,7 +545,6 @@ fun NodesScreen(
                         if (on) BarIcon(NbIcons.Close, T("停止测下载速度"), { Repo.cancelTest() })
                         else BarIcon(NbIcons.Download, T("测下载速度"), { if (testing.isEmpty() && pageNodes.isNotEmpty()) dialog = "speed" })
                     }
-                    if (favCount > 0 && !showPolicies) BarIcon(NbIcons.Star, if (onlyFav) T("正在只看收藏，点一下看全部") else T("只看收藏"), { onlyFav = !onlyFav }, tint = if (onlyFav) Nb.c.accentInk else Nb.c.text)
                     BarIcon(NbIcons.Search, T("搜索节点"), { query = if (query == null) "" else null })
                     Box {
                         BarIcon(NbIcons.More, T("更多"), { menu = true })
@@ -553,6 +554,8 @@ fun NodesScreen(
                             } else {
                                 NbMenuItem(T("多选"), NbIcons.CheckBox, { menu = false; picked = emptySet() })
                                 NbMenuItem(T("排列方式…"), NbIcons.Sort, { menu = false; dialog = "order" })
+                                // 只看收藏: here and not in the bar, which has no room for one more button
+                                if (favCount > 0) NbMenuItem(if (onlyFav) T("显示全部节点") else T("只看收藏"), NbIcons.Star, { menu = false; onlyFav = !onlyFav })
                                 NbMenuItem(T("删除重复节点"), NbIcons.Copy, { menu = false; dialog = "duplicates" })
                             }
                             NbMenuDivider()
@@ -763,7 +766,8 @@ fun NodesScreen(
                         onOpenList = { groupPulled = false; groupSheet = true },
                         onSortBy = { key ->
                             val cur = if (allSort.first == key) allSort.second else ""
-                            val dir = if (key.isEmpty()) "" else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
+                            // (收藏在前 is on or off: it has one direction)
+                            val dir = if (key.isEmpty()) "" else if (key == "favorite") (if (cur.isEmpty()) "asc" else "") else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
                             allSort = (if (dir.isEmpty()) "" else key) to dir
                         },
                         modifier = nbItem(itemMotion).padding(bottom = 10.dp),
@@ -789,7 +793,7 @@ fun NodesScreen(
                             onSortBy = { g, key ->
                                 // A3: the tiles sort; latency starts low → high, speed high → low
                                 val cur = if (g.sortBy == key) g.sortDir else ""
-                                val dir = if (key.isEmpty()) "" else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
+                                val dir = if (key.isEmpty()) "" else if (key == "favorite") (if (cur.isEmpty()) "asc" else "") else if (key == "speed") dev.efah.nextbox.ui.Sorting.nextHighFirst(cur) else dev.efah.nextbox.ui.Sorting.next(cur)
                                 scope.launch {
                                     Repo.sortGroup(if (dir.isEmpty()) "" else key, dir).onFailure { toast.error(it.message ?: T("保存失败")) }
                                 }
@@ -949,11 +953,12 @@ fun NodesScreen(
                         testing = p.id in testing,
                         picked = sel?.contains(p.id),
                         highlight = asked.words,
-                        // under the name: its group (looking at all of them), that its subscription lists
-                        // it no more, or which of the subscription's links it came from
-                        groupName = if (allMode || (query != null && search.allGroups)) groupNames[p.groupId]
-                        else if (p.gone) T("已不在订阅中")
-                        else if (shownGroup?.moreUrls?.isNotEmpty() == true) T("链接 %d", p.link + 1) else null,
+                        groupName = if (allMode || (query != null && search.allGroups)) groupNames[p.groupId] else null,
+                        // in the line under the name: that its subscription lists it no more, or, for a
+                        // node of the second link and later ones, which link it came from (the first
+                        // link's nodes, most of them, say nothing: the list stays quiet)
+                        tag = if (p.gone) T("已不在订阅中") else if (p.link > 0 && shownGroup?.moreUrls?.isNotEmpty() == true) T("链接 %d", p.link + 1) else null,
+                        tagWarn = p.gone,
                         lifted = drag.key == p.id,
                         flash = flash == p.id,
                         first = at == 0, last = at == shown.lastIndex,
@@ -991,6 +996,19 @@ fun NodesScreen(
                         NbMenuItem(T("多选"), NbIcons.CheckBox, { rowMenu = false; picked = setOf(p.id) })
                         NbMenuDivider()
                         NbMenuItem(T("删除"), NbIcons.Trash, { rowMenu = false; deleting = setOf(p.id); dialog = "delete-nodes" }, danger = true)
+                    }
+                }
+            }
+            // only the favourites are shown: said under them, with the way back
+            if (onlyFav && query == null && picked == null && !showPolicies) {
+                item(key = "only-fav") {
+                    Row(
+                        nbItem(itemMotion).fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(NbIcons.StarFilled, null, tint = StarInk, modifier = Modifier.size(16.dp))
+                        Text(T("只显示收藏的 %d 个节点", favCount), style = NbType.small, color = c.muted, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        dev.efah.nextbox.ui.NbTextButton(T("显示全部"), { onlyFav = false })
                     }
                 }
             }
@@ -1199,13 +1217,15 @@ fun NodesScreen(
                     if (dg.linkState.size > 1) Text(
                         dg.linkState.mapIndexed { i, st -> T("链接 %d", i + 1) + "：" + (st.error.ifEmpty { T("%d 个", st.nodes) }) }.joinToString(" · "),
                         style = NbType.small, color = if (dg.linkState.any { it.error.isNotEmpty() }) Nb.c.bad else Nb.c.muted,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // (set in like the fields' own labels, and as quiet as they are)
+                    Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(T("保留仍可用的节点"), style = NbType.body, color = Nb.c.text)
-                            Text(T("订阅里没有、但上次测试通过的节点留下"), style = NbType.small, color = Nb.c.muted)
+                            Text(T("保留仍可用的节点"), style = NbType.small, color = Nb.c.text)
+                            Text(T("上次测试通过的旧节点留下"), style = NbType.small, color = Nb.c.muted)
                         }
-                        dev.efah.nextbox.ui.NbSwitch(keep, { keep = it }, Modifier.padding(start = 8.dp))
+                        dev.efah.nextbox.ui.NbSwitch(keep, { keep = it }, Modifier.padding(start = 8.dp), scale = 0.85f)
                     }
                 }),
                 third = if (dg.isSubscription) T("节点域名 DNS（可选）") else null,
@@ -1311,9 +1331,15 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
 
 /** "host:port" of a node, "" for a chain or a node without one. */
 internal fun serverOf(p: Profile): String {
-    val host = runCatching { p.outbound["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    var from: kotlinx.serialization.json.JsonObject = p.outbound
+    var host = runCatching { from["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    if (host.isEmpty()) {
+        // an OpenVPN node made from a profile with several servers has them in a list: the first one
+        from = runCatching { (p.outbound["servers"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return ""
+        host = runCatching { from["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    }
     if (host.isEmpty()) return ""
-    val port = runCatching { p.outbound["server_port"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    val port = runCatching { from["server_port"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
     val h = if (':' in host) "[$host]" else host
     return if (port.isEmpty()) h else "$h:$port"
 }
@@ -1347,6 +1373,9 @@ private fun NodeRow(
     highlight: List<String> = emptyList(),
     /** Searching all groups: the group the node is in. */
     groupName: String? = null,
+    /** A word in the line under the name (which link it came from, or that its subscription lists it no more). */
+    tag: String? = null,
+    tagWarn: Boolean = false,
     lifted: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
@@ -1433,12 +1462,13 @@ private fun NodeRow(
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // the user's star
-                if (p.favorite) Icon(NbIcons.Star, T("已收藏"), tint = StarInk, modifier = Modifier.padding(end = 5.dp).size(14.dp))
                 dev.efah.nextbox.ui.FlagText(
                     bare, color = nameColor, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, highlight = highlight, style = line.copy(lineHeight = 20.sp),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                // the user's star, after the name: every name starts at the same place
+                if (p.favorite) Icon(NbIcons.StarFilled, T("已收藏"), tint = StarInk, modifier = Modifier.padding(start = 5.dp).size(13.dp))
             }
             if (groupName != null) Text(groupName, style = line.copy(fontSize = 11.sp, lineHeight = 15.sp), color = c.accentInk, maxLines = 1)
             Row(Modifier.padding(top = 3.dp).height(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1448,6 +1478,14 @@ private fun NodeRow(
                     style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
                     modifier = Modifier.border(1.dp, c.muted.copy(alpha = 0.45f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
+                if (tag != null) {
+                    val ink = if (tagWarn) c.mid else c.muted
+                    Text(
+                        tag, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = ink, maxLines = 1, softWrap = false,
+                        style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
+                        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(5.dp)).background(ink.copy(alpha = 0.14f)).padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
                 // transport and encryption beyond the protocol's defaults ("WS · TLS")
                 val transport = if (p.isChain || p.info) "" else dev.efah.nextbox.ui.transportLabel(p.type, p.outbound)
                 if (transport.isNotEmpty()) {

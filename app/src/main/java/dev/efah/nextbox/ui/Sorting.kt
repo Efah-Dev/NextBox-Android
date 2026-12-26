@@ -59,6 +59,7 @@ object Sorting {
         "type" -> T("协议")
         "region" -> T("地区")
         "speed" -> T("下载速度")
+        "favorite" -> T("收藏在前")
         else -> T("默认排序")
     }
 

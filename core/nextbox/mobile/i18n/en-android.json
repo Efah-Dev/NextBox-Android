@@ -1412,5 +1412,9 @@
   "订阅里没有、但上次测试通过的节点留下": "Nodes the subscription no longer lists stay while their last test passed",
   "收藏在前": "Favourites first",
   "带星标的排在最前": "Nodes with a star come first",
-  "已收藏": "Favourite"
+  "已收藏": "Favourite",
+  "显示全部节点": "Show all nodes",
+  "只显示收藏的 %d 个节点": "Showing only the %d favourites",
+  "显示全部": "Show all",
+  "上次测试通过的旧节点留下": "Old nodes that passed the last test stay"
 }

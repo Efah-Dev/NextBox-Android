@@ -48,6 +48,8 @@ object NbIcons {
     )
     val Bolt = stroke("bolt", "M13 3 5 13.5h6L10 21l8-10.5h-6z")
     val Star = stroke("star", "M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.9l-5.3 2.7 1-5.8-4.2-4.1 5.9-.9z")
+    /** the star a favourite carries: filled */
+    val StarFilled = fill("star-filled", "M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.9l-5.3 2.7 1-5.8-4.2-4.1 5.9-.9z")
     val Download = stroke("download", "M12 4v11", "M7 10l5 5 5-5", "M5 20h14")
     // clearing results: an eraser on a line (as NextBox for Windows)
     val Eraser = stroke("eraser", "M7 20h13", "M4.6 13.4 13.4 4.6a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 19H8.2l-3.6-3.6a1.4 1.4 0 0 1 0-2z", "M9 9l6 6")

@@ -242,7 +242,7 @@ private fun CardPage(
                             Icon(NbIcons.Sort, T("排列方式"), tint = selColor(other, Color.White, c.accentInk), modifier = Modifier.size(17.dp))
                         }
                         dev.efah.nextbox.ui.NbMenu(sortMenu, { sortMenu = false }, minWidth = 0.dp) {
-                            for (key in listOf("latency", "speed", "name", "region", "type", "")) {
+                            for (key in listOf("latency", "speed", "name", "region", "type", "favorite", "")) {
                                 val on = g.sortBy == key && (key.isEmpty() || g.sortDir.isNotEmpty())
                                 Row(
                                     Modifier.width(132.dp).height(38.dp).clip(RoundedCornerShape(10.dp))
@@ -255,7 +255,7 @@ private fun CardPage(
                                         color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (on && key.isNotEmpty()) Text(if (g.sortDir == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    if (on && key.isNotEmpty() && key != "favorite") Text(if (g.sortDir == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             // 3.0.5: what the list leaves out goes with how it is ordered
@@ -466,7 +466,7 @@ fun AllNodesCard(
                         Icon(NbIcons.Sort, T("排列方式"), tint = selColor(other, Color.White, c.accentInk), modifier = Modifier.size(17.dp))
                     }
                     dev.efah.nextbox.ui.NbMenu(sortMenu, { sortMenu = false }, minWidth = 0.dp) {
-                        for (key in listOf("latency", "speed", "name", "region", "type", "")) {
+                        for (key in listOf("latency", "speed", "name", "region", "type", "favorite", "")) {
                             val on = sort.first == key && (key.isEmpty() || sort.second.isNotEmpty())
                             Row(
                                 Modifier.width(132.dp).height(38.dp).clip(RoundedCornerShape(10.dp))
@@ -479,7 +479,7 @@ fun AllNodesCard(
                                     color = if (on) c.accentInk else c.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (on && key.isNotEmpty()) Text(if (sort.second == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                if (on && key.isNotEmpty() && key != "favorite") Text(if (sort.second == "desc") "↓" else "↑", color = c.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

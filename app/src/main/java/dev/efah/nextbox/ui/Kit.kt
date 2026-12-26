@@ -122,7 +122,9 @@ fun ToastHost(state: ToastState, modifier: Modifier = Modifier) {
     if (data != null) last[0] = data
     LaunchedEffect(data) {
         if (data != null) {
-            delay(if (data.action != null) 4000 else 2600)
+            // a long message (two lines: what to do next) stays long enough to be read
+            val more = ((data.text.length - 20).coerceAtLeast(0) * 90L).coerceAtMost(3000L)
+            delay((if (data.action != null) 4000L else 2600L) + more)
             if (state.current === data) state.dismiss()
         }
     }

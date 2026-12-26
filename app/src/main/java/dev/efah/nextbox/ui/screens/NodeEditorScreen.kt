@@ -250,14 +250,16 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
 
     Section(T("基本")) {
         NbField(name, onName, label = { Text(T("名称")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Choice(T("协议"), type, types.map { it to protocolName(it) }) { t ->
+        // (a type that is not made by hand, an OpenVPN profile, is in the list while it is the node's)
+        Choice(T("协议"), type, (types + type).distinct().map { it to protocolName(it) }) { t ->
             if (t != type) set(blank(t).with("server", ob.at("server")).with("server_port", ob.at("server_port")))
         }
         Field(T("服务器地址"), "server", hint = "example.com")
         Field(T("端口"), "server_port", number = true)
     }
 
-    Section(T("认证")) {
+    // (a type with nothing to fill in here, WireGuard or MASQUE, gets no empty card)
+    if (type in types || type == "openvpn-client") Section(T("认证")) {
         when (type) {
             "vless" -> {
                 Field("UUID", "uuid", mono = true)
@@ -340,6 +342,11 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
             "socks", "http" -> {
                 Field(T("用户名（可选）"), "username")
                 Field(T("密码（可选）"), "password", mono = true)
+            }
+            // made from a .ovpn file: what is asked of the user is the login; the rest is in the JSON
+            "openvpn-client" -> {
+                Field(T("用户名"), "username")
+                Field(T("密码"), "password", mono = true)
             }
         }
     }
