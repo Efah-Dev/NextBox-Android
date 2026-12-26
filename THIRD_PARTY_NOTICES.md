@@ -46,6 +46,7 @@ listener in turn derives from [shadowsocks-android](https://github.com/shadowsoc
 |---|---|---|
 | `geosite-cn.srs`, `geoip-cn.srs` (embedded, unmodified) | See the upstream repositories | `rule-set` branches of https://github.com/SagerNet/sing-geosite and https://github.com/SagerNet/sing-geoip |
 | Other geosite / geoip rule-sets (downloaded on demand) | See the upstream repositories | same as above |
+| Ad lists a user can choose in place of the built-in one: anti-AD, AdRules, 217heidai adblockfilters, AWAvenue Ads Rule (downloaded when chosen, not bundled) | See the upstream repositories | https://github.com/privacy-protection-tools/anti-ad.github.io, https://github.com/Cats-Team/AdRules, https://github.com/217heidai/adblockfilters, https://github.com/TG-Twilight/AWAvenue-Ads-Rule |
 
 ## Origin
 

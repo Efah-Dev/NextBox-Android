@@ -207,8 +207,13 @@ private fun CardPage(
                         else -> T("%d 个节点", nodes.size) + " · " + T("自建")
                     }
                     // an update under way takes the line's place, and gives it back, with a fade
-                    NbSwap(busy) { updating ->
-                        Text(if (updating) T("节点正在更新，请等待……") else sub, style = NbType.small, color = if (updating) c.accentInk else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // (3.0.6) and so does the reason its last update failed, until one gets through
+                    val failed = g?.updateError.orEmpty()
+                    NbSwap(if (busy) "busy" else failed) { what ->
+                        Text(
+                            when (what) { "busy" -> T("节点正在更新，请等待……"); "" -> sub; else -> T("更新失败：%s", what) },
+                            style = NbType.small, color = when (what) { "busy" -> c.accentInk; "" -> c.muted; else -> c.bad }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 }

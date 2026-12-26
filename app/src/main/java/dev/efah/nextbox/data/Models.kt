@@ -70,6 +70,8 @@ data class Group(
     val excluded: List<String> = emptyList(),
     /** 隐藏失效节点: the nodes whose last test failed are left out of the group's list (3.0.5). */
     val hideDead: Boolean = false,
+    /** Why the last update of the subscription failed, in a few words; "" once one got through (3.0.6). */
+    val updateError: String = "",
 ) {
     val isSubscription: Boolean get() = url.isNotEmpty()
     /**
@@ -180,6 +182,8 @@ data class Policy(
     val times: List<String> = emptyList(),
     /** How many members a speed group tests the download of (0 = 5). */
     val speedTop: Int = 0,
+    /** A group that chooses by itself leaves the nodes with a security hint out (3.0.6). */
+    val skipRisky: Boolean = false,
 )
 
 /**
@@ -228,12 +232,14 @@ data class PolicyView(
     val schedule: String = "",
     val times: List<String> = emptyList(),
     val speedTop: Int = 0,
+    val skipRisky: Boolean = false,
     val nodes: List<PolicyNode> = emptyList(),
     val rules: Int = 0,
 ) {
     fun toPolicy() = Policy(
         id = id, name = name, match = match, country = country, keyword = keyword, members = members, groupId = groupId,
         mode = mode, selected = selected, pinned = pinned, from = from, interval = interval, schedule = schedule, times = times, speedTop = speedTop,
+        skipRisky = skipRisky,
     )
 }
 

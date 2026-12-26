@@ -231,6 +231,14 @@ fun PolicyEditorScreen(id: Long, onSaved: ((Policy) -> Unit)? = null, onClose: (
                         style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
                     )
                 }
+                // 3.0.6: not the nodes with a security hint
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(T("跳过有安全提示的节点"), style = NbType.section, color = c.muted)
+                        Text(T("未加密、跳过证书验证或加密方式过时的节点"), style = NbType.small, color = c.muted)
+                    }
+                    dev.efah.nextbox.ui.NbSwitch(p.skipRisky, { p = p.copy(skipRisky = it) }, Modifier.padding(start = 8.dp))
+                }
             }
             } }
 
@@ -265,7 +273,7 @@ fun PolicyEditorScreen(id: Long, onSaved: ((Policy) -> Unit)? = null, onClose: (
 
             NbButton(T("保存"), {
                     scope.launch {
-                        Repo.savePolicy(p).onSuccess { saved -> onSaved?.invoke(saved); onClose() }.onFailure { toast.error(it.message ?: T("保存失败")) }
+                        Repo.savePolicy(if (p.mode == "select") p.copy(skipRisky = false) else p).onSuccess { saved -> onSaved?.invoke(saved); onClose() }.onFailure { toast.error(it.message ?: T("保存失败")) }
                     }
                 }, Modifier.fillMaxWidth().height(50.dp))
         }

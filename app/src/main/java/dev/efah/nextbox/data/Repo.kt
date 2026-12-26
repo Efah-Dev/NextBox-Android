@@ -136,6 +136,13 @@ object Repo {
 
     fun buildConfig(): String = Nbcore.buildConfig(ruleSetDir, coreOptions())
 
+    /**
+     * The configuration as it would be built now, only to compare with an earlier one (see
+     * reloadIfConfigChanges). Two of [buildConfig] always differ: each has a new port and
+     * password for the exit check.
+     */
+    private fun configPrint(): String = Nbcore.configPrint(ruleSetDir, coreOptions())
+
     /** The selected node as lists show it: its name with the flag of its region ("" when none). */
     fun selectedNodeLabel(): String = runCatching {
         val id = _state.value.selectedId
@@ -213,9 +220,10 @@ object Repo {
     suspend fun addSubscription(name: String, url: String): Result<String> =
         call { Nbcore.addSubscription(name, url, Box.subscriptionProxy()) }
 
-    suspend fun updateSubscription(groupId: Long): Result<String> = reloadIfConfigChanges {
-        call { Nbcore.updateSubscription(groupId, Box.subscriptionProxy()) }
-    }
+    suspend fun updateSubscription(groupId: Long): Result<String> = reloadIfConfigChanges { fetchSubscription(groupId) }
+
+    /** The update itself; whoever calls it sees to the running core (reloadIfConfigChanges). */
+    private suspend fun fetchSubscription(groupId: Long): Result<String> = call { Nbcore.updateSubscription(groupId, Box.subscriptionProxy()) }
 
     /** A message for the user from work that goes on after the page that started it. */
     class Notice(val text: String, val ok: Boolean?, val skipped: Skipped? = null, val deduped: Deduped? = null) // ok null: neither a success nor a failure
@@ -283,24 +291,33 @@ object Repo {
         _updateAll.value = 0 to subs.size
         scope.launch {
             var ok = 0
-            var failed = 0
+            val failed = mutableListOf<Long>()
             try {
-                for ((i, id) in subs.withIndex()) {
-                    _updateAll.value = i + 1 to subs.size
-                    if (id in _updating.value) continue // being updated by hand right now
-                    _updating.update { it + id }
-                    try {
-                        updateSubscription(id).onSuccess { ok++ }.onFailure { failed++ }
-                    } finally {
-                        _updating.update { it - id }
+                // the running core is reloaded once, after the last of them (3.0.6): reloaded
+                // after each, it cut off the download of the next
+                reloadIfConfigChanges {
+                    for ((i, id) in subs.withIndex()) {
+                        _updateAll.value = i + 1 to subs.size
+                        if (id in _updating.value) continue // being updated by hand right now
+                        _updating.update { it + id }
+                        try {
+                            fetchSubscription(id).onSuccess { ok++ }.onFailure { failed += id }
+                        } finally {
+                            _updating.update { it - id }
+                        }
                     }
                 }
             } finally {
                 _updateAll.value = null
             }
+            // which one failed is said by name; why is on its row
+            val first = _state.value.groups.firstOrNull { it.id == failed.firstOrNull() }?.displayName.orEmpty()
             _notices.tryEmit(
-                if (failed == 0) Notice(T("%d 个订阅已更新", ok), true)
-                else Notice(T("%d 个订阅已更新，%d 个失败", ok, failed), ok > 0),
+                when {
+                    failed.isEmpty() -> Notice(T("%d 个订阅已更新", ok), true)
+                    failed.size == 1 -> Notice(T("%d 个已更新，「%s」失败", ok, first), ok > 0)
+                    else -> Notice(T("%d 个已更新，「%s」等 %d 个失败", ok, first, failed.size), ok > 0)
+                },
             )
         }
     }
@@ -488,10 +505,10 @@ object Repo {
      * user reconnects.
      */
     private suspend fun <T> reloadIfConfigChanges(block: suspend () -> T): T {
-        val before = if (Box.isRunning) withContext(Dispatchers.IO) { runCatching { buildConfig() }.getOrNull() } else null
+        val before = if (Box.isRunning) withContext(Dispatchers.IO) { runCatching { configPrint() }.getOrNull() } else null
         val result = block()
         if (before != null && Box.isRunning) {
-            val after = withContext(Dispatchers.IO) { runCatching { buildConfig() }.getOrNull() }
+            val after = withContext(Dispatchers.IO) { runCatching { configPrint() }.getOrNull() }
             if (after != null && after != before) Box.reloadIfRunning()
         }
         return result

@@ -144,9 +144,31 @@ docs/render/      README 主页图的源文件（HTML 绘制，用无头 Chrome 
 
 ## 致谢
 
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box)：代理内核；部分 Android 平台代码参考了 [sing-box-for-android](https://github.com/SagerNet/sing-box-for-android)
+NextBox 用到了这些开源项目，感谢它们的作者。
+
+**内核与协议**
+
+- [SagerNet/sing-box](https://github.com/SagerNet/sing-box)：代理内核的基础
+- [XTLS/Xray-core](https://github.com/XTLS/Xray-core)：VLESS 加密和 XHTTP
+- [enfein/mieru](https://github.com/enfein/mieru)、[juicity/juicity](https://github.com/juicity/juicity)、[TrustTunnel](https://github.com/TrustTunnel/TrustTunnel)：对应的协议
+- [SagerNet/cronet-go](https://github.com/SagerNet/cronet-go)：NaiveProxy
+- [Diniboy1123/usque](https://github.com/Diniboy1123/usque)：WARP MASQUE 的参考实现
+- [SagerNet/sing-box-for-android](https://github.com/SagerNet/sing-box-for-android)：部分 Android 平台代码的参考；[SagerNet/gomobile](https://github.com/SagerNet/gomobile)：内核库的绑定
+
+**规则数据**
+
+- [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite)、[sing-geoip](https://github.com/SagerNet/sing-geoip)：分流规则集
+- 广告规则：[anti-AD](https://github.com/privacy-protection-tools/anti-ad.github.io)、[AdRules](https://github.com/Cats-Team/AdRules)、[217heidai/adblockfilters](https://github.com/217heidai/adblockfilters)、[秋风广告规则](https://github.com/TG-Twilight/AWAvenue-Ads-Rule)
+
+**应用**
+
+- [Jetpack Compose](https://developer.android.com/compose) 和 AndroidX：界面
+- [ZXing](https://github.com/zxing/zxing)：二维码；[Simple Icons](https://github.com/simple-icons/simple-icons)：服务图标
+- [gorilla/websocket](https://github.com/gorilla/websocket)、[smux](https://github.com/xtaci/smux)
+
+**来源**
+
 - [MatsuriDayo/nekoray](https://github.com/MatsuriDayo/nekoray)：NextBox 的原项目
-- [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite)、[sing-geoip](https://github.com/SagerNet/sing-geoip)：规则集
 - 由 Claude（Anthropic）协助开发
 
 各组件的许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

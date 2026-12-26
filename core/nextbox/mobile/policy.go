@@ -55,7 +55,7 @@ func Places() string {
 func policyMembers(s *store.Store, p store.Policy) []store.Profile {
 	var out []store.Profile
 	add := func(n store.Profile) bool {
-		if chainError(s, n) != nil {
+		if chainError(s, n) != nil || p.Skips(n) {
 			return true
 		}
 		out = append(out, n)
@@ -76,7 +76,7 @@ func policyMembers(s *store.Store, p store.Policy) []store.Profile {
 			return nil
 		}
 		for _, n := range s.Profiles(p.GroupID) {
-			if !n.Info && chainError(s, n) == nil {
+			if !n.Info && chainError(s, n) == nil && !p.Skips(n) {
 				out = append(out, n)
 			}
 		}

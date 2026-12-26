@@ -16,10 +16,11 @@ import (
 	"nextbox/internal/store"
 )
 
-// A subscription is never requested without a User-Agent, and when the first
-// request fails while a core runs, the second one goes through the core's
-// direct account instead of straight out (which, inside the VPN, would be
-// the node again).
+// A subscription is never requested without a User-Agent. While a core runs
+// the first request goes through the node's account of the core's own
+// inbound (3.0.6), and when that fails the second one through its direct
+// account instead of straight out (which, inside the VPN, would be the node
+// again).
 func TestSubscriptionFetchFallback(t *testing.T) {
 	var mu sync.Mutex
 	var agents []string
@@ -58,7 +59,9 @@ func TestSubscriptionFetchFallback(t *testing.T) {
 		out, _ := http.NewRequest(r.Method, r.URL.String(), nil)
 		out.Header = r.Header.Clone()
 		out.Header.Del("Proxy-Authorization")
-		out.Header.Set("X-Direct", "1")
+		if user == config.ProbeDirectUser {
+			out.Header.Set("X-Direct", "1")
+		}
 		resp, err := http.DefaultTransport.RoundTrip(out)
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
@@ -79,8 +82,8 @@ func TestSubscriptionFetchFallback(t *testing.T) {
 	if err != nil || len(res.Nodes) != 1 {
 		t.Fatalf("with a core: %v", err)
 	}
-	if len(asked) != 1 || asked[0] != config.ProbeDirectUser+":pw" {
-		t.Errorf("the direct account was not used: %q", asked)
+	if len(asked) != 2 || asked[0] != probeUser+":pw" || asked[1] != config.ProbeDirectUser+":pw" {
+		t.Errorf("want the node's account, then the direct one: %q", asked)
 	}
 	for _, a := range agents {
 		if a != store.DefaultSubUserAgent {
@@ -91,8 +94,8 @@ func TestSubscriptionFetchFallback(t *testing.T) {
 	mu.Lock()
 	fail, asked = false, nil
 	mu.Unlock()
-	if _, err := fetchWithFallback(context.Background(), web.URL, "clash.meta", ""); err != nil || len(asked) != 0 {
-		t.Errorf("working request: %v, direct account asked %d times", err, len(asked))
+	if _, err := fetchWithFallback(context.Background(), web.URL, "clash.meta", ""); err != nil || len(asked) != 1 || asked[0] != probeUser+":pw" {
+		t.Errorf("working request: %v, asked as %q", err, asked)
 	}
 	if agents[len(agents)-1] != "clash.meta" {
 		t.Errorf("own User-Agent: %q", agents[len(agents)-1])

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"nextbox/internal/clash"
 	"nextbox/internal/config"
+	"nextbox/internal/errtext"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -320,15 +321,31 @@ func fetchSubscription(rawURL, ua, proxy string) (*sub.Result, error) {
 	return fetchWithFallback(ctx, rawURL, ua, proxy)
 }
 
-// fetchWithFallback is the download of fetchSubscription. With the VPN up a
-// request of NextBox itself is inside the VPN like any other app's and goes
-// where the rules send it, usually to the node: no proxy is given then, and
-// "directly" has to mean the running core's direct account (directProxy),
-// which leaves by the phone's own network.
+// subNodeWait is how long the download through the node may take before the
+// direct one is tried: not the half minute of a download with no second way.
+const subNodeWait = 15 * time.Second
+
+// fetchWithFallback is the download of fetchSubscription. While a core runs
+// it goes to the node itself first (nodeProxy, since 3.0.6), whatever the
+// routing rules say about the site: left to the rules, as before, the
+// download of a site that counts as mainland went out directly in rule mode,
+// which from many networks is the slow way or no way at all. "Directly", the
+// second try, has to mean the running core's direct account (directProxy):
+// with the VPN up a request of NextBox itself is inside the VPN like any
+// other app's.
 func fetchWithFallback(ctx context.Context, rawURL, ua, proxy string) (*sub.Result, error) {
 	if ua = strings.TrimSpace(ua); ua == "" {
 		// never without one: some sites answer 403, others choose the format by it
 		ua = store.DefaultSubUserAgent
+	}
+	if node := nodeProxy(); node != "" {
+		first, cancel := context.WithTimeout(ctx, subNodeWait)
+		res, err := sub.Fetch(first, rawURL, ua, node)
+		cancel()
+		if err == nil {
+			return res, nil
+		}
+		return sub.Fetch(ctx, rawURL, ua, directProxy())
 	}
 	res, err := sub.Fetch(ctx, rawURL, ua, proxy)
 	if err == nil {
@@ -362,10 +379,15 @@ func UpdateSubscription(groupID int64, proxy string) (string, error) {
 		ua = s.Settings().SubUserAgent
 	}
 	res, err := fetchSubscription(g.URL, ua, proxy)
-	if err != nil {
-		return "", err
+	if err == nil {
+		var msg string
+		if msg, err = applySubscription(s, groupID, res); err == nil {
+			return msg, nil
+		}
 	}
-	return applySubscription(s, groupID, res)
+	// why it failed stays with the subscription until an update gets through
+	s.SetUpdateError(groupID, errtext.Short(err.Error()))
+	return "", err
 }
 
 // applySubscription puts a downloaded subscription into its group.
@@ -400,6 +422,7 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result) (string, 
 	g.NodeHosts = res.NodeHosts()
 	// what this update left out, kept with the subscription (shown on its card)
 	g.Skipped = store.SummariseSkipped(res.Skipped)
+	g.UpdateError = ""
 	if err := s.UpdateGroup(g); err != nil {
 		return "", err
 	}

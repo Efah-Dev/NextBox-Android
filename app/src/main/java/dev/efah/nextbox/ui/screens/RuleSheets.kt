@@ -240,7 +240,7 @@ fun AddRuleSheet(draft: RuleDraft, onDismiss: () -> Unit) {
         // the sheet slides away, then the rules are saved
         sheet.close {
             onDismiss()
-            scope.launch {
+            dev.efah.nextbox.ui.AfterClose.launch {
                 Repo.saveRules(next)
                     .onSuccess { toast.ok(T("已添加，走「%s」", RuleUi.targetLabel(target, policies))) }
                     .onFailure { toast.error(it.message ?: T("保存失败")) }
@@ -369,7 +369,7 @@ fun ConnectionRuleSheet(host: String, pkg: String, appLabel: String, proxied: Bo
 
     fun add(kind: String, value: String, target: String, what: String) = sheet.close {
         onDismiss()
-        scope.launch {
+        dev.efah.nextbox.ui.AfterClose.launch {
             Repo.saveRules(RuleUi.place(state.settings.rules, kind, listOf(value), target))
                 .onSuccess { toast.ok(T("已添加：%s 走「%s」", what, RuleUi.targetLabel(target, policies))) }
                 .onFailure { toast.error(it.message ?: T("保存失败")) }

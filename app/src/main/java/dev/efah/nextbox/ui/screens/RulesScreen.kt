@@ -954,7 +954,7 @@ private fun RuleEditSheet(index: Int, onDismiss: () -> Unit) {
     // the sheet slides away, then the rules are saved
     fun save(next: List<Rule>, msg: String) = sheet.close {
         onDismiss()
-        scope.launch { Repo.saveRules(next).onSuccess { toast.ok(msg) }.onFailure { toast.error(it.message ?: T("保存失败")) } }
+        dev.efah.nextbox.ui.AfterClose.launch { Repo.saveRules(next).onSuccess { toast.ok(msg) }.onFailure { toast.error(it.message ?: T("保存失败")) } }
     }
 
     NbSheet(onDismiss, closer = sheet) {

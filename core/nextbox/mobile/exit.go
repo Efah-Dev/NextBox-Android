@@ -71,6 +71,26 @@ func directProxy() string {
 	return u.String()
 }
 
+// nodeProxy is the way a request of NextBox itself goes straight to the node
+// (or policy group) in use, past the routing rules: the first account of the
+// same inbound. "" when no core is running.
+func nodeProxy() string {
+	probe.Lock()
+	port, secret := probe.port, probe.secret
+	probe.Unlock()
+	if port == 0 {
+		return ""
+	}
+	addr := "127.0.0.1:" + strconv.Itoa(port)
+	c, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
+	if err != nil {
+		return ""
+	}
+	c.Close()
+	u := url.URL{Scheme: "http", User: url.UserPassword(probeUser, secret), Host: addr}
+	return u.String()
+}
+
 type exitInfo struct {
 	IP      string `json:"ip"`
 	Country string `json:"country"`

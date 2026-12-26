@@ -144,9 +144,31 @@ docs/render/      source of the README images (drawn in HTML, rendered with head
 
 ## Thanks
 
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box), the proxy core; some Android platform code follows [sing-box-for-android](https://github.com/SagerNet/sing-box-for-android)
-- [MatsuriDayo/nekoray](https://github.com/MatsuriDayo/nekoray), the project NextBox started from
-- [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite) and [sing-geoip](https://github.com/SagerNet/sing-geoip), the rule sets
+NextBox uses these open-source projects. Thanks to their authors.
+
+**Core and protocols**
+
+- [SagerNet/sing-box](https://github.com/SagerNet/sing-box): the base of the proxy core
+- [XTLS/Xray-core](https://github.com/XTLS/Xray-core): VLESS encryption and XHTTP
+- [enfein/mieru](https://github.com/enfein/mieru), [juicity/juicity](https://github.com/juicity/juicity), [TrustTunnel](https://github.com/TrustTunnel/TrustTunnel): their protocols
+- [SagerNet/cronet-go](https://github.com/SagerNet/cronet-go): NaiveProxy
+- [Diniboy1123/usque](https://github.com/Diniboy1123/usque): the reference for WARP over MASQUE
+- [SagerNet/sing-box-for-android](https://github.com/SagerNet/sing-box-for-android): some Android platform code follows it; [SagerNet/gomobile](https://github.com/SagerNet/gomobile): the bindings of the core library
+
+**Rule data**
+
+- [SagerNet/sing-geosite](https://github.com/SagerNet/sing-geosite), [sing-geoip](https://github.com/SagerNet/sing-geoip): the routing rule sets
+- Ad lists: [anti-AD](https://github.com/privacy-protection-tools/anti-ad.github.io), [AdRules](https://github.com/Cats-Team/AdRules), [217heidai/adblockfilters](https://github.com/217heidai/adblockfilters), [AWAvenue Ads Rule](https://github.com/TG-Twilight/AWAvenue-Ads-Rule)
+
+**App**
+
+- [Jetpack Compose](https://developer.android.com/compose) and AndroidX: the interface
+- [ZXing](https://github.com/zxing/zxing): QR codes; [Simple Icons](https://github.com/simple-icons/simple-icons): service icons
+- [gorilla/websocket](https://github.com/gorilla/websocket), [smux](https://github.com/xtaci/smux)
+
+**Origin**
+
+- [MatsuriDayo/nekoray](https://github.com/MatsuriDayo/nekoray): the project NextBox started from
 - Developed with help from Claude (Anthropic)
 
 Licenses of all components are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

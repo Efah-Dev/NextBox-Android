@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -172,7 +173,8 @@ func TestDirectNodeServersIDN(t *testing.T) {
 	cfg := map[string]any{"route": map[string]any{"rules": []any{map[string]any{"action": "sniff"}}}}
 	directNodeServers(cfg, []store.Profile{{Outbound: map[string]any{"server": "sg1.例子.com"}}})
 	rule := cfg["route"].(map[string]any)["rules"].([]any)[0].(map[string]any)
-	if d := rule["domain"].([]string); len(d) != 2 || d[1] != "sg1.xn--fsqu00a.com" {
+	// (both forms, in whatever order: the list is sorted since 3.0.6)
+	if d := rule["domain"].([]string); len(d) != 2 || !slices.Contains(d, "sg1.xn--fsqu00a.com") || !slices.Contains(d, "sg1.例子.com") {
 		t.Fatalf("domains: %v", d)
 	}
 }

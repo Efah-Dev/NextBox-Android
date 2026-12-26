@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,27 @@ var ruleSetMu sync.Mutex
 //
 // options is JSON with Android-only switches (see androidOptions).
 func BuildConfig(ruleSetDir, options string) (string, error) {
+	return buildConfig(ruleSetDir, options, true)
+}
+
+// ConfigPrint is the configuration BuildConfig would make now, to tell
+// whether a change (a subscription updated, nodes deleted) calls for a reload
+// of the running core: the same text for the same nodes, rules and settings.
+//
+// BuildConfig itself cannot be compared (3.0.6): it gives the exit check's
+// inbound a new port and password every time, so two of its configurations
+// always differed and every update of a subscription restarted the core,
+// changed or not, with the next update of a row failing in that restart. It
+// also left the port of a configuration that was never started as the one
+// directProxy asks. Here that inbound has fixed values, and nothing the
+// running core goes by is touched.
+func ConfigPrint(ruleSetDir, options string) (string, error) {
+	return buildConfig(ruleSetDir, options, false)
+}
+
+// buildConfig makes the configuration: live for a core that is about to be
+// started with it, otherwise only to be compared (ConfigPrint).
+func buildConfig(ruleSetDir, options string, live bool) (string, error) {
 	s, err := current()
 	if err != nil {
 		return "", err
@@ -58,21 +80,27 @@ func BuildConfig(ruleSetDir, options string) (string, error) {
 		return "", err
 	}
 	in.RuleSetDir, in.SkipMissingRuleSets = ruleSetDir, true
-	in.Probe = newProbe() // the exit check's own way in, straight to the node (exit.go)
+	if live {
+		in.Probe = newProbe() // the exit check's own way in, straight to the node (exit.go)
+	} else {
+		in.Probe = &config.Probe{Port: 1, User: probeUser, Password: "print"}
+	}
 	var skipped, unusedSets []string
 	in.SkippedDNS, in.UnusedRuleSets = &skipped, &unusedSets
 	cfg, err := config.Build(in)
 	if err != nil {
 		return "", err
 	}
-	setRuleSetsUnused(set, unusedSets)
-	dnsSkipMu.Lock()
-	dnsSkipped = skipped
-	dnsSkipMu.Unlock()
-	watchLookups(s, in)
-	autoMu.Lock()
-	autoGroups = config.AutoTestGroups(in, cfg)
-	autoMu.Unlock()
+	if live {
+		setRuleSetsUnused(set, unusedSets)
+		dnsSkipMu.Lock()
+		dnsSkipped = skipped
+		dnsSkipMu.Unlock()
+		watchLookups(s, in)
+		autoMu.Lock()
+		autoGroups = config.AutoTestGroups(in, cfg)
+		autoMu.Unlock()
+	}
 	adaptForAndroid(cfg, set, opt)
 	if set.TunEnabled {
 		privateDNSViaProxy(cfg, set)
@@ -168,6 +196,12 @@ func directNodeServers(cfg map[string]any, profiles []store.Profile) {
 	if len(domains)+len(cidrs) == 0 {
 		return
 	}
+	// in an order of their own, not the store's: an update puts a
+	// subscription's nodes behind the others, and the same servers in another
+	// order made the configuration "another one", for which the running core
+	// was restarted after every update (3.0.6)
+	slices.Sort(domains)
+	slices.Sort(cidrs)
 	rule := map[string]any{"outbound": config.TagDirect}
 	if len(domains) > 0 {
 		rule["domain"] = domains

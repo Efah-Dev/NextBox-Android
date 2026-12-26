@@ -622,14 +622,28 @@ private fun ColumnScope.CreditsPage() {
     fun open(url: String) {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
     }
+    // (the same projects as the README's 致谢)
     val credits = listOf(
         Triple("NextBox-core", "GPL-3.0", "https://github.com/Efah-Dev/NextBox-core"),
         Triple("sing-box", "GPL-3.0", "https://github.com/SagerNet/sing-box"),
+        Triple("Xray-core", "MPL-2.0", "https://github.com/XTLS/Xray-core"),
+        Triple("mieru", "GPL-3.0", "https://github.com/enfein/mieru"),
+        Triple("Juicity", T("协议参考"), "https://github.com/juicity/juicity"),
+        Triple("TrustTunnel", T("协议参考"), "https://github.com/TrustTunnel/TrustTunnel"),
+        Triple("cronet-go", "GPL-3.0", "https://github.com/SagerNet/cronet-go"),
+        Triple("usque", T("协议参考"), "https://github.com/Diniboy1123/usque"),
+        Triple("sing-box-for-android", "GPL-3.0", "https://github.com/SagerNet/sing-box-for-android"),
+        Triple("gomobile", "BSD-3-Clause", "https://github.com/SagerNet/gomobile"),
+        Triple("sing-geosite · sing-geoip", T("分流规则集"), "https://github.com/SagerNet/sing-geosite"),
+        Triple("anti-AD", T("广告规则"), "https://github.com/privacy-protection-tools/anti-ad.github.io"),
+        Triple("AdRules", T("广告规则"), "https://github.com/Cats-Team/AdRules"),
+        Triple("217heidai/adblockfilters", T("广告规则"), "https://github.com/217heidai/adblockfilters"),
+        Triple(T("秋风广告规则"), T("广告规则"), "https://github.com/TG-Twilight/AWAvenue-Ads-Rule"),
         Triple("Jetpack Compose", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
         Triple("kotlinx.serialization", "Apache-2.0", "https://github.com/Kotlin/kotlinx.serialization"),
         Triple("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
-        Triple("sing-geosite · sing-geoip", T("分流规则集"), "https://github.com/SagerNet/sing-geosite"),
-        Triple("anti-AD · AdRules · 217heidai · AWAvenue", T("广告规则"), "https://github.com/privacy-protection-tools/anti-AD"),
+        Triple("Simple Icons", "CC0-1.0", "https://github.com/simple-icons/simple-icons"),
+        Triple("NekoBox for PC", "GPL-3.0", "https://github.com/MatsuriDayo/nekoray"),
     )
     SetGroup(foot = T("内核 %s", coreLine()) + "\nwith_quic · with_utls · with_wireguard · with_naive_outbound") {
         credits.forEachIndexed { i, (name, license, url) ->
