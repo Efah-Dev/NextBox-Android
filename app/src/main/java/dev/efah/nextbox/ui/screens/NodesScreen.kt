@@ -163,6 +163,15 @@ fun NodesScreen(
     var warpPage by remember { mutableStateOf(false) }
     var receiving by remember { mutableStateOf(false) }
     var fileDoc by remember { mutableStateOf<BackupDoc?>(null) }
+    // an OpenVPN node written back as a .ovpn file, where the user says
+    var ovpnText by remember { mutableStateOf("") }
+    val ovpnSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val text = ovpnText
+        ovpnText = ""
+        if (uri == null || text.isEmpty()) return@rememberLauncherForActivityResult
+        runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
+            .onSuccess { toast.ok(T("已导出")) }.onFailure { toast.error(it.message ?: T("导出失败")) }
+    }
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         // a backup, a list of links, a Clash or sing-box file: all text, never large
@@ -1001,6 +1010,16 @@ fun NodesScreen(
                             // (an OpenVPN profile with its certificates is more than a code holds)
                             if (link.length > 2300) toast.error(T("内容太长，放不进二维码")) else qr = QrShow(p.name, link, nodeQrDetails(p))
                         } })
+                        if (p.type == "openvpn-client") NbMenuItem(T("导出 .ovpn 文件"), NbIcons.File, {
+                            rowMenu = false
+                            scope.launch {
+                                Repo.exportOvpn(p.id).onSuccess { text ->
+                                    ovpnText = text
+                                    val name = p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "openvpn" }
+                                    runCatching { ovpnSaver.launch("$name.ovpn") }.onFailure { toast.error(it.message ?: T("导出失败")) }
+                                }.onFailure { toast.error(it.message ?: T("导出失败")) }
+                            }
+                        })
                         if (!p.isChain) NbMenuItem(T("经过其他节点连接…"), NbIcons.Chain, { rowMenu = false; onNewChain(p.id) })
                         NbMenuItem(T("多选"), NbIcons.CheckBox, { rowMenu = false; picked = setOf(p.id) })
                         NbMenuDivider()

@@ -20,11 +20,14 @@ var lanRanges6 = []string{"fc00::/7", "fe80::/10", "ff00::/8"}
 // excludeLAN adds the LAN ranges to the TUN inbound's route_exclude_address,
 // leaving out the VPN's own addresses (172.19.0.0/30 is inside 172.16.0.0/12,
 // the IPv6 one inside fc00::/7): the DNS server the phone is given lives
-// there.
-func excludeLAN(tun map[string]any, ipv6 bool) {
+// there. inside are further ranges that must stay in the VPN: the fake
+// addresses of FakeIP. Its IPv6 ones (fc00::/18) are in fc00::/7 too, and
+// left out with it they never reached the core: with IPv6 on, a connection
+// to a proxied name's fake AAAA waited until it timed out (3.0.7).
+func excludeLAN(tun map[string]any, ipv6 bool, inside []string) {
 	var own []netip.Prefix
 	addrs, _ := tun["address"].([]string)
-	for _, a := range addrs {
+	for _, a := range append(append([]string{}, addrs...), inside...) {
 		if p, err := netip.ParsePrefix(a); err == nil {
 			own = append(own, p.Masked())
 		}
@@ -58,6 +61,25 @@ func excludeLAN(tun map[string]any, ipv6 bool) {
 		}
 	}
 	tun["route_exclude_address"] = out
+}
+
+// fakeRanges are the address ranges the config's FakeIP server answers with.
+func fakeRanges(cfg map[string]any) []string {
+	var out []string
+	dns, _ := cfg["dns"].(map[string]any)
+	servers, _ := dns["servers"].([]any)
+	for _, sv := range servers {
+		m, ok := sv.(map[string]any)
+		if !ok || m["type"] != "fakeip" {
+			continue
+		}
+		for _, k := range []string{"inet4_range", "inet6_range"} {
+			if r, _ := m[k].(string); r != "" {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
 }
 
 // without returns p minus keep, as the fewest prefixes.

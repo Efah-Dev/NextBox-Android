@@ -1426,5 +1426,7 @@
   "只用于下载这个订阅。": "Only used to download this subscription.",
   "删除这条链接": "Remove this link",
   "上次读取失败：%s": "Last read failed: %s",
-  "今天读取：%s": "Read today from: %s"
+  "今天读取：%s": "Read today from: %s",
+  "已导出": "Exported",
+  "导出 .ovpn 文件": "Export .ovpn file"
 }

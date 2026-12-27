@@ -602,6 +602,9 @@ object Repo {
 
     suspend fun exportLinks(ids: Collection<Long>): Result<String> = call { Nbcore.exportLinks(ids.joinToString(",")) }
 
+    /** An OpenVPN node as the text of a .ovpn profile. */
+    suspend fun exportOvpn(id: Long): Result<String> = call { Nbcore.exportOVPN(id) }
+
     suspend fun profile(id: Long): Profile? = withContext(Dispatchers.IO) {
         if (id == 0L) null else runCatching { NbJson.decodeFromString<Profile>(Nbcore.profile(id)) }.getOrNull()
     }

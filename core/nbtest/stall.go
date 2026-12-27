@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 	box "github.com/sagernet/sing-box/experimental/libbox"
 
 	nbcore "nextbox/mobile"
@@ -51,10 +51,9 @@ func (stallProbe) Conns() string {
 		if c == nil {
 			continue
 		}
-		direct := c.OutboundType == "" || c.OutboundType == "direct" || c.OutboundType == "block" || c.OutboundType == "dns"
 		out = append(out, conn{
 			ID: c.ID.String(), Up: c.Upload.Load(), Down: c.Download.Load(), Start: c.CreatedAt.UnixMilli(),
-			Proxy: !direct, TCP: c.Metadata.Network == "tcp",
+			Proxy: trafficcontrol.IsProxyType(c.OutboundType), TCP: c.Metadata.Network == "tcp",
 		})
 	}
 	b, err := json.Marshal(out)
@@ -67,7 +66,9 @@ func (stallProbe) Conns() string {
 // Reset closes the connections of the running core that go through a node
 // and has every node forget the connections it keeps open to its server
 // (what a node does when the phone moves to another network); the direct
-// connections stay. With all, everything is closed and the network reset.
+// connections stay: the core's own ResetProxied, which NextBox for Windows
+// reaches through the core's API. With all, everything is closed and the
+// network reset.
 func (stallProbe) Reset(all bool) bool {
 	server := running.Load()
 	if server == nil || server.StartedService == nil {
@@ -86,34 +87,10 @@ func (stallProbe) Reset(all bool) bool {
 		return true
 	}
 	core := instance.Box()
-	if core == nil {
+	if core == nil || manager == nil {
 		return false
 	}
-	direct := func(kind string) bool { return kind == "" || kind == "direct" || kind == "block" || kind == "dns" }
-	if manager != nil {
-		for _, c := range manager.Connections() {
-			if c == nil || direct(c.OutboundType) {
-				continue
-			}
-			if tracked := manager.Connection(c.ID); tracked != nil {
-				tracked.Close()
-			}
-		}
-	}
-	ctx := context.Background()
-	for _, outbound := range core.Outbound().Outbounds() {
-		if direct(outbound.Type()) {
-			continue
-		}
-		if listener, ok := outbound.(adapter.InterfaceUpdateListener); ok {
-			listener.InterfaceUpdated(ctx)
-		}
-	}
-	for _, endpoint := range core.Endpoint().Endpoints() {
-		if listener, ok := endpoint.(adapter.InterfaceUpdateListener); ok {
-			listener.InterfaceUpdated(ctx)
-		}
-	}
+	manager.ResetProxied(context.Background(), core.Outbound().Outbounds(), core.Endpoint().Endpoints())
 	return true
 }
 

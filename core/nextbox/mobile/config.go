@@ -302,7 +302,7 @@ func adaptForAndroid(cfg map[string]any, s store.Settings, opt androidOptions) {
 			// taken by default (udp_mapping and udp_filtering are
 			// endpoint_independent unless set), so nothing is written for that.
 			delete(m, "stack")
-			excludeLAN(m, s.EnableIPv6)
+			excludeLAN(m, s.EnableIPv6, fakeRanges(cfg))
 		}
 		cfg["inbounds"] = kept
 	}

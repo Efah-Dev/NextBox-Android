@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -87,11 +88,32 @@ func NodeLookupFailed(line string) string {
 // dnsDownTold is when RemoteDNSDown last gave its text (unix seconds).
 var dnsDownTold atomic.Int64
 
+// ovDownTold is the same for the server of each DNS override.
+var ovDownTold sync.Map
+
 // RemoteDNSDown takes a line of the core's log: when it says that neither the
 // remote DNS nor its backup answered through the node in use (config.RemoteDNSDown), the
 // text to show the user, at most once in ten minutes; "" otherwise. The
 // connections go on by their names meanwhile.
 func RemoteDNSDown(line string) string {
+	if n, down := config.OverrideDNSDown(line); down {
+		// the server of a DNS override is silent and the default DNS answers
+		// in its place: told once in a while, with the server it is about
+		s, err := current()
+		if err != nil {
+			return ""
+		}
+		list := s.Settings().DNSOverrides
+		if n >= len(list) {
+			return ""
+		}
+		server, now := strings.TrimSpace(list[n].Server), time.Now().Unix()
+		if last, told := ovDownTold.Load(server); told && now-last.(int64) <= 600 {
+			return ""
+		}
+		ovDownTold.Store(server, now)
+		return config.OverrideDNSDownText(server)
+	}
 	if !config.RemoteDNSDown(line) {
 		return ""
 	}

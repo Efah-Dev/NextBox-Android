@@ -743,6 +743,21 @@ func ReorderGroups(ids string) error {
 	return s.ReorderGroups(parseIDs(ids))
 }
 
+// ExportOVPN returns an OpenVPN node as a profile (.ovpn) that other OpenVPN
+// clients read; the app writes it where the user says.
+func ExportOVPN(id int64) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	list := s.ProfilesByIDs([]int64{id})
+	if len(list) == 0 {
+		return "", errors.New(i18n.T("节点不存在"))
+	}
+	text, _, err := link.ExportOVPN(list[0].Outbound)
+	return text, err
+}
+
 // ExportLinks returns the share links of the given nodes, one per line. As
 // in the Windows app, a node that has no share link fails a single export;
 // among several it is left out (the app counts the lines), so the others

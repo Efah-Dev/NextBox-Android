@@ -13,7 +13,7 @@ func TestLANOutsideVPN(t *testing.T) {
 		s.TunEnabled = true
 		s.EnableIPv6 = ipv6
 		s.TunExclude = "203.0.113.0/24"
-		cfg := buildAndroid(t, s, androidOptions{})
+		cfg := buildAndroid(t, s, androidOptions{FakeIP: true})
 		var tun map[string]any
 		for _, in := range cfg["inbounds"].([]any) {
 			if m := in.(map[string]any); m["type"] == "tun" {
@@ -52,6 +52,21 @@ func TestLANOutsideVPN(t *testing.T) {
 			if covered("fdfe:dcba:9876::2") || covered("2001:db8::1") {
 				t.Error("the VPN's IPv6 address or a public one left the VPN")
 			}
+			// FakeIP's IPv6 addresses are in the range of the LAN's: they stay in
+			// the VPN, the rest of that range does not
+			if fake := fakeRanges(cfg); len(fake) != 2 {
+				t.Fatalf("the config's FakeIP ranges: %v", fake)
+			}
+			for _, a := range []string{"fc00::8", "fc00:3fff:ffff::1"} {
+				if covered(a) {
+					t.Errorf("the fake address %s left the VPN", a)
+				}
+			}
+			for _, a := range []string{"fc00:4000::1", "fd00::1", "fc80::1"} {
+				if !covered(a) {
+					t.Errorf("%s stays in the VPN", a)
+				}
+			}
 		} else if covered("fe80::1") {
 			t.Error("IPv6 ranges without IPv6")
 		}
@@ -69,5 +84,31 @@ func TestWithout(t *testing.T) {
 	}
 	if total != 1<<20-4 {
 		t.Fatalf("covers %d addresses, want %d: %v", total, 1<<20-4, got)
+	}
+}
+
+// Without FakeIP nothing of the LAN's IPv6 range is kept in the VPN but the
+// VPN's own address.
+func TestLANOutsideVPNWithoutFakeIP(t *testing.T) {
+	s := store.DefaultSettings()
+	s.TunEnabled, s.EnableIPv6 = true, true
+	cfg := buildAndroid(t, s, androidOptions{})
+	if fake := fakeRanges(cfg); len(fake) != 0 {
+		t.Fatalf("FakeIP ranges without FakeIP: %v", fake)
+	}
+	for _, in := range cfg["inbounds"].([]any) {
+		m := in.(map[string]any)
+		if m["type"] != "tun" {
+			continue
+		}
+		inside := true
+		for _, r := range m["route_exclude_address"].([]string) {
+			if netip.MustParsePrefix(r).Contains(netip.MustParseAddr("fc00::8")) {
+				inside = false
+			}
+		}
+		if inside {
+			t.Error("fc00::8 stays in the VPN though nothing answers with it")
+		}
 	}
 }
