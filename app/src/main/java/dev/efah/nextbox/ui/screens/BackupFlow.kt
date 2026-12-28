@@ -149,7 +149,11 @@ fun ExportSheet(onDismiss: () -> Unit) {
         Text(T("导出备份"), style = NbType.big, color = c.text)
         Text(T("用密码加密备份文件。Android 版与 Windows 版的备份可以互相导入。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         PartRow(nodes, T("节点与订阅"), T("含链式代理和分组代理")) { nodes = it }
-        PartRow(rules, T("分流规则"), T("%d 条规则", RuleUi.count(state.settings.rules) { true })) { rules = it }
+        val schemes = Repo.schemes.collectAsState().value.list
+        PartRow(
+            rules, T("分流规则"),
+            if (schemes.size > 1) T("%d 个方案 · %d 条规则", schemes.size, schemes.sumOf { it.rules }) else T("%d 条规则", RuleUi.count(state.settings.rules) { true }),
+        ) { rules = it }
         PartRow(look, T("外观"), T("主题、主题色、语言")) { look = it }
         PartRow(other, T("其他设置"), T("DNS、代理范围、通知等")) { other = it }
         val pw = androidx.compose.ui.text.input.PasswordVisualTransformation()
@@ -184,8 +188,13 @@ internal fun PartRow(checked: Boolean, title: String, sub: String, onChange: (Bo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked, onChange, colors = CheckboxDefaults.colors(checkedColor = c.accentStrong))
-        Text(title, style = NbType.body, color = c.text, modifier = Modifier.weight(1f))
-        Text(sub, style = NbType.small.copy(fontSize = 12.5.sp), color = c.muted, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
+        // the name stays whole; what is said about it takes the rest and wraps
+        Text(title, style = NbType.body, color = c.text, maxLines = 1, softWrap = false)
+        Text(
+            sub, style = NbType.small.copy(fontSize = 12.5.sp, lineBreak = androidx.compose.ui.text.style.LineBreak.Heading), color = c.muted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
+        )
     }
 }
 
@@ -223,7 +232,7 @@ internal fun ImportSheet(i: BackupInfo, onDismiss: () -> Unit, onImport: (Backup
                         (if (s.policies > 0) T("，%d 个分组代理", s.policies) else ""),
                 ) { nodes = it }
             }
-            if (i.hasRules) PartRow(rules, T("分流规则"), T("%d 条，会替换现有规则", i.rules)) { rules = it }
+            if (i.hasRules) PartRow(rules, T("分流规则"), if (i.schemes > 1) T("%d 个方案，%d 条，会替换现有规则", i.schemes, i.rules) else T("%d 条，会替换现有规则", i.rules)) { rules = it }
             if (i.hasAppearance) PartRow(look, T("外观"), T("主题、主题色、语言")) { look = it }
             if (i.hasSettings) PartRow(other, T("其他设置"), if (fromOther) T("DNS、测速") else T("全部，包括代理范围")) { other = it }
         }

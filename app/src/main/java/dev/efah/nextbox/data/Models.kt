@@ -76,6 +76,9 @@ data class Group(
     val moreUrls: List<String> = emptyList(),
     /** An update keeps the nodes the subscription no longer lists while their last test got through. */
     val keepWorking: Boolean = false,
+    /** 前置代理 and 落地代理 (3.1): the nodes, by id, every node of the group is dialed through and leaves through; 0 = none. */
+    val front: Long = 0,
+    val landing: Long = 0,
     /** How the last update went for each link, in the order of [links]; empty with one link. */
     val linkState: List<LinkState> = emptyList(),
 ) {
@@ -121,6 +124,9 @@ data class Profile(
     val info: Boolean = false,
     /** The user's star (3.0.6): kept when an update of its subscription no longer lists it. */
     val favorite: Boolean = false,
+    /** The front and landing proxy its group gives it (set by the core, see [Group.front]); 0 = none. */
+    val front: Long = 0,
+    val landing: Long = 0,
     /** The subscription no longer lists it; it stays as a favourite, or because it still works. */
     val gone: Boolean = false,
     /** Which link of its subscription it came from, from 0. */
@@ -303,6 +309,8 @@ data class BackupInfo(
     val hasAppearance: Boolean = false,
     val summary: DataSummary = DataSummary(),
     val rules: Int = 0,
+    /** How many routing schemes it holds (their rules are all counted in [rules]). */
+    val schemes: Int = 1,
     /** Program rules of the desktop app: kept, but only Windows uses them. */
     val desktopRules: Int = 0,
     /** The desktop app's scenes that are on and become rule sets here ("ai", "media"). */
@@ -403,6 +411,15 @@ data class Settings(
     val sortAfterTest: String = "",
     /** Switches the marks on risky nodes ([Profile.risk]) off; shown unless set. Shared with Windows. */
     val hideRisk: Boolean = false,
+    /** Keeps the server addresses out of the node lists and the home page (3.1). Shared with Windows. */
+    val hideServer: Boolean = false,
+    /** The connections through the node are closed when the network changes and when the phone wakes, unless these are set (3.1). */
+    val noResetOnNetwork: Boolean = false,
+    val noResetOnWake: Boolean = false,
+    /** 订阅的复写不拦 FakeIP (3.1): with FakeIP on, overrides a subscription brought that are asked directly are not used. */
+    val fakeOverSubDns: Boolean = false,
+    /** The routing scheme in use (3.1); its table is [rules], [scenes] and [finalTarget]. */
+    val schemeId: Long = 0,
     /** The download speed test: the file ("" = Cloudflare's), and at most how many seconds and MB per node (0 = 10 s, 100 MB). Shared with Windows. */
     val speedTestUrl: String = "",
     val speedTestSeconds: Int = 0,
@@ -492,6 +509,16 @@ data class AppState(
     val selectedPolicy: Long = 0,
     val settings: Settings = Settings(),
 )
+
+/** A routing scheme (分流方案, 3.1) as the core lists it. */
+@Serializable
+data class SchemeInfo(val id: Long = 0, val name: String = "", val from: Long = 0, val active: Boolean = false, val steps: Int = 0, val rules: Int = 0)
+
+/** The schemes, and how many subscriptions still have their rules in a scheme that is not their own. */
+@Serializable
+data class SchemesInfo(val list: List<SchemeInfo> = emptyList(), val mixed: Int = 0) {
+    val current: SchemeInfo get() = list.firstOrNull { it.active } ?: SchemeInfo(active = true)
+}
 
 @Serializable
 data class Traffic(val up: Long = 0, val down: Long = 0) {

@@ -114,7 +114,8 @@ func ApplyClash(groupID int64, options, proxy string) (string, error) {
 	if ex == nil {
 		return "", nil
 	}
-	sum, err := clash.Apply(s, ex, g, opt)
+	// (the user chose to take them over: a scheme made for its rules is used at once)
+	sum, err := clash.Apply(s, ex, g, opt, true)
 	if err != nil {
 		return "", err
 	}

@@ -43,12 +43,15 @@ type backupDoc struct {
 // backup takes it along by default, also to and from the other system.
 var appearanceSettings = []string{
 	"theme", "accentColor", "themeStyle", "accentColor2", "language", "lightLevel", "darkLevel", "themeScale", "recentColors",
-	"nodeView", "trayItems", "trayScheme", "mica", // the desktop app's, kept for its backups
+	"nodeView", "trayItems", "trayScheme", "mica", "solidUI", // the desktop app's, kept for its backups
+	"glassLevel", "background", "backgroundOpacity", "backgroundBlur", // the desktop app's too
+	"hideServer", "hideRisk",
 }
 
 // Other settings that mean the same on every platform (as in the desktop app).
 var portableSettings = []string{
-	"remoteDns", "directDns", "dnsOverrides", "enableIpv6", "sniff",
+	"remoteDns", "remoteDnsBackup", "directDns", "dnsOverrides", "fakeOverSubDns", "enableIpv6", "sniff",
+	"stallMonitorOff", "stallQuiet",
 	"testUrl", "testTimeout", "testConcurrency", "testMode",
 	"subUserAgent", "subUpdateByProxy", "subAutoUpdate", "subUpdateHours", "keepDuplicates",
 	"countrySource", "autoCheckUpdate", "updateMode", "sortAfterTest",
@@ -57,7 +60,7 @@ var portableSettings = []string{
 
 // Settings that make up the routing rules (分流规则), as in the desktop app.
 var ruleSettings = []string{
-	"routeMode", "blockAds", "adBlockSource", "rules", "scenes", "finalTarget", "ruleSetMirror", "bypassResolve", "bypassDns",
+	"routeMode", "blockAds", "adBlockSource", "rules", "scenes", "finalTarget", "schemes", "schemeId", "ruleSetMirror", "bypassResolve", "bypassDns",
 	"routeView", "routeHideOff", // how the desktop page looks
 	"directRules", "proxyRules", "blockRules", // v1.2 and Android 1.0
 }
@@ -176,7 +179,8 @@ type backupInfo struct {
 	// it was a part of its own have it with the other settings).
 	HasAppearance bool              `json:"hasAppearance"`
 	Summary       store.DataSummary `json:"summary"`
-	Rules         int               `json:"rules"`
+	Rules         int               `json:"rules"` // of every scheme
+	Schemes       int               `json:"schemes"`
 	// DesktopRules counts the rules by program ("chrome.exe"), which only
 	// the desktop app can use; they are kept anyway.
 	DesktopRules int `json:"desktopRules"`
@@ -224,7 +228,8 @@ func InspectBackup(content, password string) (string, error) {
 		set.Rules = nil
 		if json.Unmarshal(doc.Settings, &set) == nil {
 			set.Normalize()
-			for _, r := range set.Rules {
+			info.Schemes = set.SchemeCount()
+			for _, r := range set.AllRules() {
 				switch {
 				case r.IsStep():
 				case r.Kind == "process":
@@ -318,7 +323,7 @@ func ImportBackup(content, options string) (string, error) {
 		if !imported && len(doc.Profiles) > 0 {
 			theirs, _ = s.MatchData(doc.Profiles)
 		}
-		store.RemapImported(&next, theirs, ids, o.Rules, slices.Contains(keys, "trayHiddenGroups"))
+		store.RemapImported(&next, theirs, ids, o.Rules, slices.Contains(keys, "trayHiddenGroups"), slices.Contains(keys, "dnsOverrides"))
 		if o.Rules {
 			foldScenes(&next)
 		}
@@ -345,7 +350,7 @@ func ImportBackup(content, options string) (string, error) {
 	} else if imported {
 		// only the node list: the routing here stays, and has to find its
 		// policy groups and nodes again when the list under it was replaced
-		if set := s.Settings(); store.RemapImported(&set, ids, ids, false, false) {
+		if set := s.Settings(); store.RemapImported(&set, ids, ids, false, false, false) {
 			if err := s.SaveSettings(set); err != nil {
 				return "", err
 			}
@@ -418,6 +423,11 @@ func mergeSettings(cur store.Settings, imported json.RawMessage, keys []string, 
 		// so does its last step (a backup without one: the selected node)
 		if _, ok := in["finalTarget"]; !ok {
 			out["finalTarget"] = json.RawMessage(`""`)
+		}
+		// and its schemes (a backup made before there were any has one)
+		if _, ok := in["schemes"]; !ok {
+			delete(out, "schemes")
+			delete(out, "schemeId")
 		}
 	}
 	b, _ = json.Marshal(out)

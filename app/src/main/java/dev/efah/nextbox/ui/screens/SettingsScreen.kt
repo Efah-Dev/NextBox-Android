@@ -183,6 +183,8 @@ fun SettingsScreen(onPerApp: () -> Unit, onOpen: (String) -> Unit) {
             dialog = null
             Prefs.setLanguage(v)
             Lang.apply(v)
+            // (what the core names itself, as the first routing scheme, follows)
+            scope.launch { Repo.call { } }
         }
     }
 }

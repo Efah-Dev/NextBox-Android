@@ -370,6 +370,9 @@ object Prefs {
             put("glass", kotlinx.serialization.json.JsonPrimitive(glass.value))
             put("language", kotlinx.serialization.json.JsonPrimitive(language.value))
             put("hideRecents", kotlinx.serialization.json.JsonPrimitive(hideRecents.value))
+            // (the picture itself is a file of this phone and stays; how it is shown travels)
+            put("bgOpacity", kotlinx.serialization.json.JsonPrimitive(bgOpacity.value))
+            put("bgBlur", kotlinx.serialization.json.JsonPrimitive(bgBlur.value))
         }
         if (!settings) return@buildJsonObject
         put("routeScope", kotlinx.serialization.json.JsonPrimitive(routeScope.value))
@@ -377,6 +380,7 @@ object Prefs {
         put("perAppList", kotlinx.serialization.json.JsonArray(perAppList.value.sorted().map { kotlinx.serialization.json.JsonPrimitive(it) }))
         put("notifySpeed", kotlinx.serialization.json.JsonPrimitive(notifySpeed.value))
         put("notifyStats", kotlinx.serialization.json.JsonPrimitive(notifyStats.value))
+        put("notifyStyle", kotlinx.serialization.json.JsonPrimitive(notifyStyle.value))
         put("billingDay", kotlinx.serialization.json.JsonPrimitive(billingDay.value))
         // for versions before 2.2.1, which kept the test method here
         put("latencyMode", kotlinx.serialization.json.JsonPrimitive(Repo.state.value.settings.testMode))
@@ -399,6 +403,8 @@ object Prefs {
             bool("glass")?.let { setGlass(it) }
             str("language")?.takeIf { it == "auto" || it == "zh-CN" || it == "zh-TW" || it == "en" }?.let { setLanguage(it); dev.efah.nextbox.ui.Lang.apply(it) }
             bool("hideRecents")?.let { setHideRecents(it) }
+            int("bgOpacity")?.takeIf { it in 0..100 }?.let { setBgOpacity(it) }
+            str("bgBlur")?.takeIf { it.length <= 16 }?.let { setBgBlur(it) }
         }
         if (!settings) return
         // "direct" (everything direct) was a scope in 1.x; it is a routing mode now, set with the rules (see ImportBackup)
@@ -407,6 +413,7 @@ object Prefs {
         (o["perAppList"] as? kotlinx.serialization.json.JsonArray)?.let { a -> setPerAppList(a.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.toSet()) }
         bool("notifySpeed")?.let { setNotifySpeed(it) }
         bool("notifyStats")?.let { setNotifyStats(it) }
+        str("notifyStyle")?.takeIf { it.length <= 16 }?.let { setNotifyStyle(it) }
         int("billingDay")?.let { setBillingDay(it) }
         bool("fakeIp")?.let { setFakeIp(it) }
         int("subAutoHours")?.let { setSubAutoHours(it) }

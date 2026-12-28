@@ -158,7 +158,35 @@ object Repo {
         val all = NbJson.decodeFromString<List<Profile>>(Nbcore.profiles(0))
         _allNodes.value = all
         _profiles.value = all.filter { it.groupId == st.currentGroupId }
+        _schemes.value = runCatching { NbJson.decodeFromString<SchemesInfo>(Nbcore.schemes()) }.getOrDefault(SchemesInfo())
     }
+
+    // ---------------------------------------------------------------- routing schemes (3.1)
+
+    private val _schemes = MutableStateFlow(SchemesInfo())
+    val schemes: StateFlow<SchemesInfo> = _schemes.asStateFlow()
+
+    /** Makes a scheme the one in use; a running core follows. */
+    suspend fun useScheme(id: Long): Result<Unit> = schemeCall { Nbcore.useScheme(id) }
+
+    /** A new scheme, a copy of [copyOf] or an empty one (below 0); it is used at once. */
+    suspend fun addScheme(name: String, copyOf: Long): Result<Long> = schemeCall { Nbcore.addScheme(name, copyOf) }
+
+    suspend fun renameScheme(id: Long, name: String): Result<Unit> = call { Nbcore.renameScheme(id, name) }
+
+    suspend fun deleteScheme(id: Long): Result<Unit> = schemeCall { Nbcore.deleteScheme(id) }
+
+    /** Moves the rules of subscriptions out of the schemes they were mixed into; says what it did. */
+    suspend fun splitSchemes(): Result<String> = schemeCall { Nbcore.splitSchemes() }
+
+    private suspend fun <T> schemeCall(block: () -> T): Result<T> {
+        val r = call(block)
+        if (r.isSuccess) Box.reloadIfRunning()
+        return r
+    }
+
+    /** The front and landing proxy of a group (前置代理, 落地代理); 0 = none. */
+    suspend fun setGroupThrough(id: Long, front: Long, landing: Long): Result<Unit> = reloadIfConfigChanges { call { Nbcore.setGroupThrough(id, front, landing) } }
 
     /** Runs a nbcore call on the IO dispatcher, then refreshes the flows. */
     suspend fun <T> call(block: () -> T): Result<T> = withContext(Dispatchers.IO) {
@@ -228,8 +256,10 @@ object Repo {
     suspend fun setFavorite(ids: Collection<Long>, on: Boolean): Result<Unit> =
         call { Nbcore.setFavorite(ids.joinToString(",", "[", "]"), on) }
 
-    suspend fun addSubscription(name: String, url: String): Result<String> =
-        call { Nbcore.addSubscription(name, url, Box.subscriptionProxy()) }
+    /** [userAgent]: the one this subscription is downloaded with ("" follows the settings). */
+    suspend fun addSubscription(name: String, url: String, userAgent: String = ""): Result<String> =
+        if (userAgent.isBlank()) call { Nbcore.addSubscription(name, url, Box.subscriptionProxy()) }
+        else call { NbJson.decodeFromString<SubscriptionAdd>(Nbcore.addSubscriptionUA(url, name, userAgent.trim(), Box.subscriptionProxy())).message }
 
     suspend fun updateSubscription(groupId: Long): Result<String> = reloadIfConfigChanges { fetchSubscription(groupId) }
 
@@ -288,7 +318,7 @@ object Repo {
     val updateAll: StateFlow<Pair<Int, Int>?> = _updateAll.asStateFlow()
 
     /**
-     * Updates every subscription, one after the other, the way one is updated by hand; says
+     * Updates every subscription, several at a time (3.1), the way one is updated by hand; says
      * at the end how many came through. (A subscription never asked about its Clash parts is
      * not asked here: several dialogs in a row would come up.)
      */
@@ -307,16 +337,26 @@ object Repo {
                 // the running core is reloaded once, after the last of them (3.0.6): reloaded
                 // after each, it cut off the download of the next
                 reloadIfConfigChanges {
-                    for ((i, id) in subs.withIndex()) {
-                        _updateAll.value = i + 1 to subs.size
-                        if (id in _updating.value) continue // being updated by hand right now
-                        _updating.update { it + id }
-                        try {
-                            fetchSubscription(id).onSuccess { ok++ }.onFailure { failed += id }
-                        } finally {
-                            _updating.update { it - id }
+                    // (3.1) downloaded several at a time and applied in their order: one that
+                    // did not answer used to hold up all the others for its whole timeout
+                    val now = subs.filter { it !in _updating.value } // the others are being updated by hand
+                    _updating.update { it + now }
+                    try {
+                        // each is shown done the moment it ends: one that does not answer keeps only itself waiting
+                        val ended = java.util.concurrent.atomic.AtomicInteger(subs.size - now.size)
+                        val each = object : dev.efah.nextbox.nbcore.SubProgress {
+                            override fun done(id: Long, failed: Boolean) {
+                                _updating.update { it - id }
+                                _updateAll.value = ended.incrementAndGet() to subs.size
+                                runCatching { refreshNow() }
+                            }
                         }
+                        val went = call { NbJson.decodeFromString<List<SubUpdate>>(Nbcore.updateSubscriptionsEach(now.joinToString(",", "[", "]"), Box.subscriptionProxy(), each)) }
+                        went.getOrNull()?.forEach { if (it.error.isEmpty()) ok++ else failed += it.id } ?: run { failed += now }
+                    } finally {
+                        _updating.update { it - now.toSet() }
                     }
+                    _updateAll.value = subs.size to subs.size
                 }
             } finally {
                 _updateAll.value = null
@@ -348,11 +388,11 @@ object Repo {
     }
 
     /** Adds a subscription in the background, as [updateInBackground]; the new group becomes the current one. */
-    fun addInBackground(name: String, url: String) {
+    fun addInBackground(name: String, url: String, userAgent: String = "") {
         _updating.update { it + ADDING }
         scope.launch {
             try {
-                addSubscription(name, url)
+                addSubscription(name, url, userAgent)
                     // (the new group is the current one now)
                     .onSuccess { _notices.tryEmit(Notice(it, true, takeSkipped(), deduped(_state.value.currentGroupId))); askClashOnce(_state.value.currentGroupId) }
                     .onFailure { _notices.tryEmit(Notice(T("获取订阅失败：") + (it.message ?: T("未知错误")), false)) }
@@ -367,11 +407,11 @@ object Repo {
      * or the link itself carries (Classified.named), else "": the subscription is then called
      * what its server calls it, else by the host of its address, and nobody is asked.
      */
-    fun addAuto(url: String, name: String) {
+    fun addAuto(url: String, name: String, userAgent: String = "") {
         _updating.update { it + ADDING }
         scope.launch {
             try {
-                call { NbJson.decodeFromString<SubscriptionAdd>(Nbcore.addSubscriptionAuto(url, name, Box.subscriptionProxy())) }
+                call { NbJson.decodeFromString<SubscriptionAdd>(Nbcore.addSubscriptionUA(url, name, userAgent, Box.subscriptionProxy())) }
                     .onSuccess { r ->
                         _notices.tryEmit(Notice(r.message, true, deduped = deduped(_state.value.currentGroupId)))
                         askClashOnce(_state.value.currentGroupId)
@@ -385,6 +425,9 @@ object Repo {
 
     @kotlinx.serialization.Serializable
     private data class SubscriptionAdd(val message: String = "")
+
+    @kotlinx.serialization.Serializable
+    private data class SubUpdate(val id: Long = 0, val message: String = "", val error: String = "")
 
     /** Asks about a Clash subscription's other parts the first time only. */
     private suspend fun askClashOnce(groupId: Long) {
@@ -543,12 +586,10 @@ object Repo {
             }
             if (due.isEmpty()) return@withContext
             reloadIfConfigChanges {
-                for (g in due) {
-                    lastAttempt[g.id] = now
-                    runCatching { Nbcore.updateSubscription(g.id, Box.subscriptionProxy()) }
-                    // nobody is watching this update: what it left out shows on the group's card only
-                    runCatching { Nbcore.takeSkipped() }
-                }
+                due.forEach { lastAttempt[it.id] = now }
+                runCatching { Nbcore.updateSubscriptions(due.joinToString(",", "[", "]") { it.id.toString() }, Box.subscriptionProxy()) }
+                // nobody is watching these updates: what they left out shows on the groups' cards only
+                runCatching { Nbcore.takeSkipped() }
             }
             runCatching { refreshNow() }
         } finally {

@@ -82,19 +82,50 @@ class BoxRunner(
                     runCatching { Nbcore.stallPause(false) }
                     scope.launch { connectStatus() }
                     checkNow("screen on")
+                    // dark for a long while: what was open through the node may be dead by now
+                    val off = screenOffAt
+                    screenOffAt = 0
+                    if (off > 0 && android.os.SystemClock.elapsedRealtime() - off >= WAKE_RESET_AFTER_MS) resetAfterWake("screen on")
                 }
                 // nobody looks at the speed with the screen off: stop the stream
                 // (the totals catch up when it reconnects). The stall monitor rests too:
                 // with the screen off Android lets the network sleep, and that is no stall
                 Intent.ACTION_SCREEN_OFF -> {
+                    screenOffAt = android.os.SystemClock.elapsedRealtime()
                     runCatching { Nbcore.stallPause(true) }
                     disconnectStatus()
                 }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                     val pm = service.getSystemService(PowerManager::class.java)
-                    scope.launch { if (pm.isDeviceIdleMode) server?.pause() else server?.wake() }
+                    val idle = pm.isDeviceIdleMode
+                    scope.launch { if (idle) server?.pause() else server?.wake() }
+                    if (!idle) resetAfterWake("left doze")
                 }
             }
+        }
+    }
+
+    // When the screen went dark (elapsedRealtime), 0 while it is on.
+    private var screenOffAt = 0L
+    private var lastWakeReset = 0L
+
+    /**
+     * The phone slept, or its screen was off for a long while: a connection through the node
+     * that nothing was sent on in that time is often dead (the server or a router on the way
+     * dropped it, and nobody told this side), and an app waits on it until it times out; the
+     * Play Store then loads nothing until the VPN is switched off and on. So the core closes
+     * the connections that go through a node, the direct ones stay, and the apps open new
+     * ones (3.1). Off with 设置 → 高级 → 唤醒时重置连接.
+     */
+    private fun resetAfterWake(why: String) {
+        if (Repo.state.value.settings.noResetOnWake) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastWakeReset < 30_000) return // leaving doze and the screen coming on are one waking
+        lastWakeReset = now
+        scope.launch {
+            delay(1_500) // the network comes back a moment after the phone does
+            val done = runCatching { Nbcore.resetThroughNode() }.getOrDefault(false)
+            Log.i(TAG, "woke ($why): connections through the node reset: $done")
         }
     }
 
@@ -128,8 +159,15 @@ class BoxRunner(
             Repo.noteRuleSetsUnused(connected = true)
             Box.ownerLookup = needsOwner(config)
             DefaultNetworkMonitor.onSameInterfaceChange = {
-                Log.i(TAG, "default network changed on the same interface: resetting connections")
-                scope.launch { runCatching { server?.resetNetwork() } }
+                // (from Wi-Fi to mobile data and back the core resets by itself: connections of
+                // the interface that is gone cannot go on. This is the other case, another
+                // hotspot or address on the same kind of network, which a switch can leave alone)
+                if (Repo.state.value.settings.noResetOnNetwork) {
+                    Log.i(TAG, "default network changed on the same interface: left alone (switched off)")
+                } else {
+                    Log.i(TAG, "default network changed on the same interface: resetting connections")
+                    scope.launch { runCatching { server?.resetNetwork() } }
+                }
             }
             DefaultNetworkMonitor.onNetworkChange = { onNetworkChange() }
             DefaultNetworkMonitor.start()
@@ -653,6 +691,8 @@ class BoxRunner(
     override fun connectSSHAgent(): Int = -1
 
     companion object {
+        /** The screen was dark this long: its coming on counts as a waking (resetAfterWake). */
+        private const val WAKE_RESET_AFTER_MS = 10 * 60_000L
         private const val TAG = "BoxRunner"
     }
 }

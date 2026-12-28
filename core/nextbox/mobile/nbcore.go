@@ -143,6 +143,17 @@ func SaveSettings(js string) error {
 		}
 	}
 	set.TunEnabled = true // the phone always runs as a VPN (3.0)
+	// The app edits the table in use and never the list of schemes
+	// (schemes.go). Settings it kept from before another scheme came into use
+	// hold that scheme's table: its rules must not land in this one.
+	var told struct {
+		SchemeID *int64 `json:"schemeId"`
+	}
+	json.Unmarshal([]byte(js), &told)
+	if told.SchemeID != nil && *told.SchemeID != old.SchemeID {
+		set.Rules, set.Scenes, set.FinalTarget = old.Rules, old.Scenes, old.FinalTarget
+	}
+	set.Schemes, set.SchemeID = old.Schemes, old.SchemeID
 	// a site category or an IP region that does not exist is refused, by name
 	if err := config.CheckRuleNames(old, set); err != nil {
 		return err
@@ -281,7 +292,15 @@ func DeleteGroup(id int64) error {
 	if err != nil {
 		return err
 	}
-	return s.DeleteGroup(id)
+	g, had := s.Group(id)
+	if err := s.DeleteGroup(id); err != nil {
+		return err
+	}
+	// what it brought goes with it (its scheme, rule sets, policy groups, DNS overrides)
+	if had {
+		dropSubscription(s, g)
+	}
+	return nil
 }
 
 // AddSubscription adds a subscription group and downloads it. proxy is an
@@ -292,6 +311,10 @@ func DeleteGroup(id int64) error {
 // (store.Group.AutoName). A download that fails leaves the group, which can
 // then be updated again.
 func AddSubscription(name, rawURL, proxy string) (string, error) {
+	return addSubscription(name, rawURL, "", proxy)
+}
+
+func addSubscription(name, rawURL, userAgent, proxy string) (string, error) {
 	s, err := current()
 	if err != nil {
 		return "", err
@@ -300,7 +323,7 @@ func AddSubscription(name, rawURL, proxy string) (string, error) {
 	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 		return "", errors.New(i18n.T("订阅地址必须以 http:// 或 https:// 开头"))
 	}
-	g := store.Group{Name: strings.TrimSpace(name), URL: rawURL}
+	g := store.Group{Name: strings.TrimSpace(name), URL: rawURL, UserAgent: strings.TrimSpace(userAgent)}
 	if g.Name == "" {
 		// the host for now: the update below renames it when the server sends a title
 		g.Name, g.AutoName = hostName(rawURL), true
@@ -332,9 +355,16 @@ type subscriptionAdd struct {
 // asked. Without a name it is downloaded first, so that an address that does
 // not answer adds nothing. The answer is JSON ({"message"}).
 func AddSubscriptionAuto(rawURL, name, proxy string) (string, error) {
-	rawURL = strings.TrimSpace(rawURL)
+	return AddSubscriptionUA(rawURL, name, "", proxy)
+}
+
+// AddSubscriptionUA is AddSubscriptionAuto for a subscription that is to be
+// downloaded with a User-Agent of its own from the start (3.1: some servers
+// only answer the client they expect); "" is the one of the settings.
+func AddSubscriptionUA(rawURL, name, userAgent, proxy string) (string, error) {
+	rawURL, userAgent = strings.TrimSpace(rawURL), strings.TrimSpace(userAgent)
 	if strings.TrimSpace(name) != "" {
-		msg, err := AddSubscription(name, rawURL, proxy)
+		msg, err := addSubscription(name, rawURL, userAgent, proxy)
 		if err != nil {
 			return "", err
 		}
@@ -347,11 +377,15 @@ func AddSubscriptionAuto(rawURL, name, proxy string) (string, error) {
 	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 		return "", errors.New(i18n.T("订阅地址必须以 http:// 或 https:// 开头"))
 	}
-	res, err := fetchSubscription(rawURL, s.Settings().SubUserAgent, proxy)
+	ua := userAgent
+	if ua == "" {
+		ua = s.Settings().SubUserAgent
+	}
+	res, err := fetchSubscription(rawURL, ua, proxy)
 	if err != nil {
 		return "", err
 	}
-	g, err := s.AddGroup(store.Group{Name: hostName(rawURL), AutoName: true, URL: rawURL})
+	g, err := s.AddGroup(store.Group{Name: hostName(rawURL), AutoName: true, URL: rawURL, UserAgent: userAgent})
 	if err != nil {
 		return "", err
 	}
@@ -447,6 +481,85 @@ func UpdateSubscription(groupID int64, proxy string) (string, error) {
 	return "", err
 }
 
+// subUpdateWorkers is how many subscriptions are downloaded at a time when
+// several are updated (3.1; one after another before, where one that did not
+// answer held up all the others for its whole timeout).
+const subUpdateWorkers = 8
+
+// subUpdate is how the update of one subscription went.
+type subUpdate struct {
+	ID      int64  `json:"id"`
+	Message string `json:"message,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// SubProgress hears of each subscription the moment its update has ended.
+type SubProgress interface {
+	Done(id int64, failed bool)
+}
+
+// UpdateSubscriptions updates the subscriptions ids names (a JSON array):
+// downloaded several at a time, each put into its group as soon as it is
+// there. It returns how each went, as a JSON array in the order of ids.
+func UpdateSubscriptions(ids, proxy string) (string, error) {
+	return UpdateSubscriptionsEach(ids, proxy, nil)
+}
+
+// UpdateSubscriptionsEach is UpdateSubscriptions that tells each of every
+// subscription as it ends (one that does not answer keeps only itself
+// waiting, and the page shows the others done).
+func UpdateSubscriptionsEach(ids, proxy string, each SubProgress) (string, error) {
+	s, err := current()
+	if err != nil {
+		return "", err
+	}
+	var list []int64
+	if err := json.Unmarshal([]byte(ids), &list); err != nil {
+		return "", err
+	}
+	out := make([]subUpdate, len(list))
+	sem := make(chan struct{}, subUpdateWorkers)
+	var wg sync.WaitGroup
+	var apply sync.Mutex // one group is changed at a time
+	for i, id := range list {
+		out[i].ID = id
+		g, ok := s.Group(id)
+		if !ok || g.URL == "" {
+			out[i].Error = i18n.T("这个分组不是订阅")
+			if each != nil {
+				each.Done(id, true)
+			}
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			ua := g.UserAgent
+			if ua == "" {
+				ua = s.Settings().SubUserAgent
+			}
+			res, how, err := sub.FetchLinks(g.Links(), func(u string) (*sub.Result, error) { return fetchSubscription(u, ua, proxy) })
+			apply.Lock()
+			if err == nil {
+				out[i].Message, err = applySubscription(s, g.ID, res, how)
+			}
+			if err != nil {
+				// why it failed stays with the subscription until an update gets through
+				s.SetUpdateError(g.ID, errtext.Short(err.Error()))
+				out[i].Error = err.Error()
+			}
+			apply.Unlock()
+			if each != nil {
+				each.Done(id, err != nil)
+			}
+		}()
+	}
+	wg.Wait()
+	return marshal(out)
+}
+
 // applySubscription puts a downloaded subscription into its group. how is
 // how each of its links went (nil: it has one, and that one was read).
 func applySubscription(s *store.Store, groupID int64, res *sub.Result, how []sub.LinkResult) (string, error) {
@@ -515,7 +628,7 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result, how []sub
 	if res.Clash != nil {
 		setClashExtras(groupID, res.Clash)
 		if g.Clash != nil {
-			if sum, err := clash.Apply(s, res.Clash, g, *g.Clash); err == nil {
+			if sum, err := clash.Apply(s, res.Clash, g, *g.Clash, false); err == nil {
 				msg += "；" + sum.String()
 			}
 		}

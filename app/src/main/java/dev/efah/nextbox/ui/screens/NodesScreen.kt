@@ -487,7 +487,8 @@ fun NodesScreen(
             "hide-dead" -> scope.launch { Repo.setHideDead(g.id, !g.hideDead).onFailure { toast.error(it.message ?: T("保存失败")) } }
             "restore-excluded" -> scope.launch { Repo.restoreExcluded(g.id).onFailure { toast.error(it.message ?: T("保存失败")) } }
             // (3.0.6: a subscription has a page; the dialog below is for a group that is none)
-            "edit-group" -> if (g.isSubscription) onEditSubscription(g.id) else { dialogGroup = g; dialog = action }
+            // (3.1) a group of one's own is edited on that page too: its name, and the nodes its nodes go through
+            "edit-group" -> onEditSubscription(g.id)
             else -> { dialogGroup = g; dialog = action }
         }
     }
@@ -1178,13 +1179,23 @@ fun NodesScreen(
                 dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
-        "sub" -> TwoFieldDialog(
-            title = T("添加订阅"), first = T("名称"), second = T("订阅地址"), initialFirst = "", initialSecond = "",
-            confirm = T("添加"), onDismiss = { dialog = null }, firstHint = T("留空则使用订阅自带的名称"),
-        ) { name, url ->
-            dialog = null
-            // (an empty name: the core takes the server's title, else the host)
-            Repo.addInBackground(name, url)
+        "sub" -> {
+            // (3.1) the User-Agent it is downloaded with: the settings' one, or one of the common ones
+            var ua by remember { mutableStateOf("") }
+            TwoFieldDialog(
+                title = T("添加订阅"), first = T("名称"), second = T("订阅地址"), initialFirst = "", initialSecond = "",
+                confirm = T("添加"), onDismiss = { dialog = null }, firstHint = T("留空则使用订阅自带的名称"),
+                extra = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("User-Agent", style = NbType.small, color = c.muted)
+                        UaChoices(ua) { ua = it }
+                    }
+                },
+            ) { name, url ->
+                dialog = null
+                // (an empty name: the core takes the server's title, else the host)
+                Repo.addInBackground(name, url, ua)
+            }
         }
         "delete-policies" -> {
             val ids = policySel.picked.orEmpty()
@@ -1525,7 +1536,9 @@ private fun NodeRow(
                         modifier = Modifier.padding(start = 6.dp).size(14.dp),
                     )
                 }
-                val detail = if (p.isChain) p.members.joinToString(" → ") { it.name.ifEmpty { T("已删除") } } else serverOf(p)
+                // (设置 → 隐藏服务器地址: the address stays out of the list; the editor still shows it)
+                val hideServer = Repo.state.collectAsState().value.settings.hideServer
+                val detail = if (p.isChain) p.members.joinToString(" → ") { it.name.ifEmpty { T("已删除") } } else if (hideServer) "" else serverOf(p)
                 if (detail.isNotEmpty()) {
                     Text(
                         detail, style = NbType.small.copy(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = if (p.isChain) FontFamily.Default else FontFamily.Monospace),

@@ -21,8 +21,9 @@ class App : Application() {
         app = this
         CrashLog.install()
         Prefs.init(this)
-        Repo.init(this)
+        // the language first: what the core names itself (the first routing scheme) is read with the state
         Lang.apply(Prefs.language.value)
+        Repo.init(this)
         // subscriptions that are due get updated shortly after the app starts
         Repo.scope.launch {
             delay(4000)

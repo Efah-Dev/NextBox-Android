@@ -132,6 +132,8 @@ private sealed interface Overlay {
     data class Subscription(val id: Long) : Overlay
     data class Chain(val id: Long, val exit: Long = 0) : Overlay
     data class Page(val key: String) : Overlay
+    /** 分流方案 (3.1). */
+    data object Schemes : Overlay
 }
 
 /** Set once "connect when the app opens" has run in this process. */
@@ -526,7 +528,9 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                         onPerApp = { open(Overlay.PerApp) },
                                         onEditSet = { open(Overlay.RuleSet(it)) },
                                         onEditPolicy = { open(Overlay.Policy(it)) },
+                                        onSchemes = { open(Overlay.Schemes) },
                                     )
+                                    Overlay.Schemes -> dev.efah.nextbox.ui.screens.SchemesScreen { close() }
                                     is Overlay.RuleSet -> RuleSetScreen(ov.index) { close() }
                                     is Overlay.RouteTest -> RouteTestScreen(ov.host, ov.pkg) { close() }
                                     is Overlay.Policy -> PolicyEditorScreen(ov.id) { close() }
@@ -610,6 +614,7 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                                                 onPerApp = { open(Overlay.PerApp) },
                                                 onEditSet = { open(Overlay.RuleSet(it)) },
                                                 onEditPolicy = { open(Overlay.Policy(it)) },
+                                                onSchemes = { open(Overlay.Schemes) },
                                             )
                                             Tab.Activity -> ActivityScreen(onShowPath = { host, pkg -> open(Overlay.RouteTest(host, pkg)) })
                                             Tab.Settings -> SettingsScreen(
@@ -695,10 +700,10 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
 
         dev.efah.nextbox.ui.screens.UpdateDialogs()
 
-        subDialog?.let { sub -> SubscriptionDialog(sub, onDismiss = { subDialog = null }, onAsNode = { subDialog = null; importNodes(sub.url) }) { name ->
+        subDialog?.let { sub -> SubscriptionDialog(sub, onDismiss = { subDialog = null }, onAsNode = { subDialog = null; importNodes(sub.url) }) { name, ua ->
             subDialog = null
             // no name typed: the subscription's own (what its server calls it), else its host
-            if (name.isEmpty()) Repo.addAuto(sub.url, "") else Repo.addInBackground(name, sub.url)
+            Repo.addAuto(sub.url, name, ua)
             closeAll()
             tab = Tab.Nodes
         } }
@@ -814,10 +819,12 @@ private fun GlassNavBar(tab: Tab, backdrop: Backdrop, onSelect: (Tab) -> Unit, m
 
 /** A subscription address that may be an HTTP proxy, or a link shared by another app. */
 @Composable
-private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss: () -> Unit, onAsNode: () -> Unit, onAdd: (String) -> Unit) {
+private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss: () -> Unit, onAsNode: () -> Unit, onAdd: (String, String) -> Unit) {
     val c = Nb.c
     // the link's own name to begin with; the host is no name (it shows as what an empty field stands for)
     var name by remember { mutableStateOf(if (sub.named) sub.name else "") }
+    // (3.1) the User-Agent it is downloaded with: the settings' one, or one of the common ones
+    var ua by remember { mutableStateOf("") }
     val host = remember(sub.url) { runCatching { android.net.Uri.parse(sub.url).host }.getOrNull().orEmpty() }
     val sheet = rememberCloser()
     dev.efah.nextbox.ui.screens.NbSheet(onDismiss = onDismiss, closer = sheet) {
@@ -835,9 +842,11 @@ private fun SubscriptionDialog(sub: dev.efah.nextbox.data.Classified, onDismiss:
         }
         Spacer(Modifier.height(16.dp))
         dev.efah.nextbox.ui.NbLabeledField(T("订阅名称"), name, { name = it }, placeholder = host, hint = T("留空则使用订阅自带的名称"))
+        Text("User-Agent", style = dev.efah.nextbox.ui.theme.NbType.small, color = c.muted, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+        dev.efah.nextbox.ui.screens.UaChoices(ua) { ua = it }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NbButton(T("取消"), { sheet.dismiss() }, Modifier.weight(1f), kind = BtnKind.Secondary)
-            NbButton(T("添加订阅"), { sheet.close { onAdd(name.trim()) } }, Modifier.weight(1f))
+            NbButton(T("添加订阅"), { sheet.close { onAdd(name.trim(), ua) } }, Modifier.weight(1f))
         }
         if (sub.likelyProxy) {
             NbButton(T("这是一个 HTTP 代理，作为单个节点导入"), { sheet.close(onAsNode) }, Modifier.fillMaxWidth().padding(top = 8.dp), kind = BtnKind.Text)

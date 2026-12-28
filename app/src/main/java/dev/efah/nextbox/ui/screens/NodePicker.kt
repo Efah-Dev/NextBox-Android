@@ -110,9 +110,12 @@ fun NodePicker(
     val shown = Sorting.byLatency(matched, sortDir, latencyOf)
     val busy = shown.any { it.id in testing }
 
+    // one node only (a front or landing proxy): a tap moves the tick
+    val single = max == 1
     fun toggle(id: Long) {
         picked = when {
             id in picked -> picked - id
+            single -> listOf(id)
             picked.size >= max -> {
                 toast(T("最多再加 %d 个", max))
                 picked
@@ -125,7 +128,7 @@ fun NodePicker(
     val page = dev.efah.nextbox.ui.rememberCloser()
     val leave = { if (picked != initial) leaving = true else page.dismiss() }
 
-    PickerPage(title, picked.size, onDone = { onDone(picked) }, onDismiss = onDismiss, closer = page, onBack = leave) {
+    PickerPage(title, if (single) 0 else picked.size, onDone = { onDone(picked) }, onDismiss = onDismiss, closer = page, onBack = leave) {
         NbField(
             query, { query = it }, singleLine = true,
             placeholder = { Text(T("搜索节点")) },
@@ -157,7 +160,7 @@ fun NodePicker(
         // how many are ticked, testing and sorting what is shown, ticking all of it
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (ordered) T("按点选的顺序加入") else T("已选 %d 个", picked.size),
+                if (ordered) T("按点选的顺序加入") else if (single) T("选一个节点") else T("已选 %d 个", picked.size),
                 fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.muted, maxLines = 1,
             )
             Spacer(Modifier.size(6.dp))
@@ -169,7 +172,7 @@ fun NodePicker(
             }
             SortChip(sortDir, null, T("按延迟排序") + " · " + Sorting.dirLabel(sortDir), onClick = { sortDir = Sorting.next(sortDir) })
             Spacer(Modifier.weight(1f))
-            if (!ordered && shown.isNotEmpty()) {
+            if (!ordered && !single && shown.isNotEmpty()) {
                 val all = shown.all { it.id in picked }
                 Text(
                     if (all) T("取消全选") else T("全选这 %d 个", shown.size),
@@ -194,7 +197,7 @@ fun NodePicker(
             )
         }
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().dragSelect(select, list, keys, picked.toSet()) { now ->
+            Modifier.weight(1f).fillMaxWidth().then(if (single) Modifier else Modifier.dragSelect(select, list, keys, picked.toSet()) { now ->
                 val kept = picked.filter { it in now }
                 // new ticks in the order the finger reached them
                 val added = keys.filter { it in now && it !in picked }
@@ -202,7 +205,7 @@ fun NodePicker(
                 val room = (max - kept.size).coerceAtLeast(0)
                 if (added.size > room) toast(T("最多再加 %d 个", max))
                 picked = kept + added.take(room)
-            },
+            }),
             state = list,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
         ) {
@@ -240,7 +243,7 @@ fun NodePicker(
                             style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Box(Modifier.fadeInOnChange(p.id in testing)) {
+                    Box(Modifier.padding(start = 8.dp).fadeInOnChange(p.id in testing)) {
                         if (p.id in testing) {
                             CircularProgressIndicator(Modifier.padding(end = 4.dp).size(14.dp), strokeWidth = 2.dp, color = c.accent)
                         } else {

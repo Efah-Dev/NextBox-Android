@@ -101,7 +101,7 @@ private val modeOptions = listOf("global" to "全局代理", "rule" to "规则�
  * same rules are edited as text instead.
  */
 @Composable
-fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -> Unit, onEditSet: (Int) -> Unit, onEditPolicy: (Long) -> Unit) {
+fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -> Unit, onEditSet: (Int) -> Unit, onEditPolicy: (Long) -> Unit, onSchemes: () -> Unit = {}) {
     // 多选 of the policy groups (分组代理 below the rules)
     val policySel = dev.efah.nextbox.ui.rememberSelection<Long>()
     var deletingPolicies by remember { mutableStateOf(false) }
@@ -156,6 +156,23 @@ fun RulesScreen(onClose: (() -> Unit)?, onTest: (String) -> Unit, onPerApp: () -
         TopBar(if (onClose == null) T("分流") else T("分流规则"), leading = if (onClose != null) ({ BarIcon(NbIcons.Back, T("返回"), onClose) }) else null) {
             // 3.0 (design D): the page shows the path and nothing else; its choices are in this menu
             var barMenu by remember { mutableStateOf(false) }
+            // 3.1: the scheme in use, and the way to the others (分流方案)
+            val schemes by Repo.schemes.collectAsState()
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .padding(end = 2.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                    .background(Nb.c.accentSoft)
+                    .clickable(onClick = onSchemes)
+                    .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    schemes.current.name.ifEmpty { T("默认") }, style = NbType.small, color = Nb.c.accentInk, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 132.dp),
+                )
+                Icon(NbIcons.ChevronDown, T("分流方案"), tint = Nb.c.accentInk, modifier = Modifier.size(16.dp))
+            }
             Box {
                 BarIcon(NbIcons.More, T("更多"), { barMenu = true })
                 dev.efah.nextbox.ui.NbMenu(barMenu, { barMenu = false }) {

@@ -1,6 +1,7 @@
 package dev.efah.nextbox.ui.screens
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,10 @@ import kotlinx.coroutines.launch
  * with what the last update read from each, what an update keeps, and the
  * two settings few need. Before, the links were lines of one text field in a
  * dialog.
+ *
+ * 3.1: the nodes the group's nodes are dialed through and leave through
+ * (前置代理, 落地代理), and the common User-Agents to pick from. A group of
+ * one's own is edited here too: its name and those two nodes.
  */
 @Composable
 fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
@@ -72,19 +77,36 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
     var keep by remember { mutableStateOf(group.keepWorking) }
     var dns by remember { mutableStateOf(group.dns?.resolver.orEmpty()) }
     var ua by remember { mutableStateOf(group.userAgent) }
+    val sub = group.isSubscription
+    var front by remember { mutableStateOf(group.front) }
+    var landing by remember { mutableStateOf(group.landing) }
+    var pick by remember { mutableStateOf<String?>(null) } // "front" or "landing": the node picker is open for it
+    val nodes by Repo.allNodes.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     // what the last update read from a link, found by the link's text (rows come and go)
     val read = remember { group.links.withIndex().associate { (i, l) -> l to group.linkState.getOrNull(i) } }
 
     fun save() {
         val kept = links.map { it.trim() }.filter { it.isNotEmpty() }
-        if (kept.isEmpty()) {
+        if (sub && kept.isEmpty()) {
             error = T("请填写订阅链接")
             return
         }
+        if (name.isBlank()) {
+            error = T("请填写名称")
+            return
+        }
         scope.launch {
-            Repo.editSubscription(group, name.trim(), kept.joinToString("\n"), ua.trim(), keep)
+            (if (sub) Repo.editSubscription(group, name.trim(), kept.joinToString("\n"), ua.trim(), keep) else Repo.editGroup(group, name.trim(), ""))
                 .onSuccess {
+                    if (front != group.front || landing != group.landing) {
+                        Repo.setGroupThrough(group.id, front, landing).onFailure { toast.error(it.message ?: T("保存失败")) }
+                    }
+                    if (!sub) {
+                        toast.ok(T("已保存"))
+                        onClose()
+                        return@onSuccess
+                    }
                     if (dns.trim() != group.dns?.resolver.orEmpty()) {
                         Repo.setGroupDns(group.id, group.dns?.remote.orEmpty(), dns.trim()).onFailure { toast.error(it.message ?: T("保存失败")) }
                     }
@@ -97,7 +119,7 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        TopBar(T("编辑订阅"), leading = { BarIcon(NbIcons.Back, T("返回"), onClose) }) {
+        TopBar(if (sub) T("编辑订阅") else T("编辑分组"), leading = { BarIcon(NbIcons.Back, T("返回"), onClose) }) {
             NbButton(T("保存"), ::save, Modifier.padding(end = 8.dp))
         }
         Column(
@@ -115,7 +137,7 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
             Part(T("基本")) {
                 NbField(name, { name = it }, label = { Text(T("名称")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-            Part(T("订阅链接")) {
+            if (sub) Part(T("订阅链接")) {
                 links.forEachIndexed { i, link ->
                     LinkRow(
                         index = i, link = link, many = links.size > 1,
@@ -135,7 +157,22 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
                 }
                 Text(T("日期可以写 {yyyy} {mm} {dd}"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp))
             }
-            Part(T("更新")) {
+            Part(T("经过其他节点")) {
+                fun nameOf(id: Long) = if (id == 0L) T("无") else nodes.firstOrNull { it.id == id }?.let { dev.efah.nextbox.ui.flagged(it.name, it.region) } ?: T("节点已不存在")
+                ThroughRow(T("前置代理"), nameOf(front)) { pick = "front" }
+                ThroughRow(T("落地代理"), nameOf(landing)) { pick = "landing" }
+                if (front != 0L || landing != 0L) {
+                    Text(
+                        when {
+                            front != 0L && landing != 0L -> T("先连前置，再连本组节点，最后经落地节点出去。")
+                            front != 0L -> T("先连前置，再连本组节点。前置要支持 UDP，本组里走 UDP 的节点才连得上。")
+                            else -> T("先连本组节点，再经落地节点出去。")
+                        },
+                        style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
+            if (sub) Part(T("更新")) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { keep = !keep },
                     verticalAlignment = Alignment.CenterVertically,
@@ -147,7 +184,7 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
                     NbSwitch(keep, { keep = it }, Modifier.padding(start = 8.dp))
                 }
             }
-            Part(T("高级")) {
+            if (sub) Part(T("高级")) {
                 NbField(
                     dns, { dns = it }, label = { Text(T("节点域名 DNS（可选）")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text(group.suggestedDns?.resolver?.takeIf { it.isNotEmpty() } ?: T("留空用直连 DNS")) },
@@ -162,7 +199,62 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
                     ua, { ua = it }, label = { Text(T("User-Agent（可选）")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text(T("留空用设置里的")) },
                 )
+                UaChoices(ua) { ua = it }
                 Text(T("只用于下载这个订阅。"), style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+    }
+    // 前置 / 落地: one node of any group, none when nothing is ticked
+    pick?.let { which ->
+        val other = if (which == "front") landing else front
+        val now = if (which == "front") front else landing
+        NodePicker(
+            nodes.filter { !it.isChain && !it.info && it.id != other },
+            title = if (which == "front") T("前置代理") else T("落地代理"),
+            initial = listOfNotNull(now.takeIf { it != 0L }), max = 1,
+            onDismiss = { pick = null },
+        ) { ids ->
+            if (which == "front") front = ids.firstOrNull() ?: 0L else landing = ids.firstOrNull() ?: 0L
+            pick = null
+        }
+    }
+}
+/** 前置代理 / 落地代理: the label, the node chosen, and the way to the picker. */
+@Composable
+private fun ThroughRow(label: String, value: String, onClick: () -> Unit) {
+    val c = Nb.c
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = NbType.body, color = c.text)
+        Text(
+            value, style = NbType.body, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
+        Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+    }
+}
+
+/** The User-Agents subscriptions commonly ask for; "" follows the one of the settings. */
+internal val commonUserAgents = listOf("" to "跟随设置", "clash-verge/v2.4.2" to "Clash Verge", "clash.meta" to "Clash Meta", "sing-box" to "sing-box", "v2rayN" to "v2rayN")
+
+/** The common User-Agents as chips under the field; the one in the field is marked. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun UaChoices(current: String, onPick: (String) -> Unit) {
+    val c = Nb.c
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        commonUserAgents.forEach { (value, label) ->
+            val on = current.trim() == value
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .then(if (on) Modifier.background(c.accentSoft) else Modifier.background(c.line.copy(alpha = 0.5f)))
+                    .clickable { onPick(value) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Text(if (value.isEmpty()) T(label) else label, style = NbType.small, color = if (on) c.accentInk else c.text)
             }
         }
     }

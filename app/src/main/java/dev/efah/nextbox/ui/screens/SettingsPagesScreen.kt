@@ -224,6 +224,8 @@ private fun ColumnScope.TestPage() {
         SetLine()
         // 3.0.5: the marks on nodes whose own parameters make them risky (Risk.kt)
         SetSwitch(T("节点安全提示"), !s.hideRisk, sub = T("标记未加密、跳过证书验证的节点")) { on -> patch(false) { put("hideRisk", !on) } }
+        SetLine()
+        SetSwitch(T("隐藏服务器地址"), s.hideServer, sub = T("节点列表不显示地址")) { on -> patch(false) { put("hideServer", on) } }
     }
     // the download speed test (节点页顶栏的下载按钮), the same settings as NextBox for Windows
     SetGroup(T("下载测速")) {
@@ -454,9 +456,25 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
             Prefs.setFakeIp(on)
             dev.efah.nextbox.bg.Box.reloadIfRunning()
         }
+        // (3.1) only where a subscription brought overrides: whether they hold names back from FakeIP
+        if (s.dnsOverrides.any { it.from != 0L }) {
+            SetLine()
+            SetSwitch(
+                T("订阅的复写不拦 FakeIP"), s.fakeOverSubDns, sub = T("订阅带来的复写让给 FakeIP"),
+                info = T("开着 FakeIP 时，订阅带来、直连查询的复写不使用，域名交给节点解析。你自己加的、经代理查询的和内网服务器的不受影响。"),
+            ) { on -> patch(true) { put("fakeOverSubDns", on) } }
+        }
     }
     SetGroup(T("网络")) {
         SetSwitch("IPv6", s.enableIpv6, sub = T("为 VPN 分配 IPv6 地址并解析 IPv6")) { on -> patch(true) { put("enableIpv6", on) } }
+        SetLine()
+        // (3.1) what was open through the node is closed at these moments: it is often dead by then
+        SetSwitch(T("网络变化时重置连接"), !s.noResetOnNetwork, sub = T("换了热点或地址以后")) { on -> patch(false) { put("noResetOnNetwork", !on) } }
+        SetLine()
+        SetSwitch(
+            T("唤醒时重置连接"), !s.noResetOnWake, sub = T("手机休眠过以后"),
+            info = T("手机休眠，或者熄屏超过 10 分钟后，经过节点的旧连接常常已经失效，应用会一直等到超时。打开后这时重置它们，直连的不动。"),
+        ) { on -> patch(false) { put("noResetOnWake", !on) } }
         SetLine()
         SetNav(
             T("本地代理端口"), s.mixedPort.toString(), sub = T("HTTP + SOCKS5 混合端口"),
@@ -490,8 +508,8 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
         SetNav(T("占用"), T("内存、CPU"), sub = T("NextBox 自己用了多少")) { onOpen(SettingsPages.SELF) }
     }
     when (edit) {
-        "remoteDnsBackup" -> TextDialog(T("备用远程 DNS"), s.remoteDnsBackup, T("留空自动选择（现在是 %s）", runCatching { dev.efah.nextbox.nbcore.Nbcore.autoBackupDNS(s.remoteDns) }.getOrDefault("")), { edit = null }) { v -> edit = null; patch(true) { put("remoteDnsBackup", v.trim()) } }
-        "remoteDns" -> TextDialog(T("远程 DNS"), s.remoteDns, T("例如 https://1.1.1.1/dns-query"), { edit = null }) { v -> edit = null; patch(true) { put("remoteDns", v) } }
+        "remoteDnsBackup" -> DnsAddressDialog(T("备用远程 DNS"), s.remoteDnsBackup, T("留空自动选择（现在是 %s）", runCatching { dev.efah.nextbox.nbcore.Nbcore.autoBackupDNS(s.remoteDns) }.getOrDefault("")), { edit = null }, allowEmpty = true) { v -> edit = null; patch(true) { put("remoteDnsBackup", v.trim()) } }
+        "remoteDns" -> DnsAddressDialog(T("远程 DNS"), s.remoteDns, "1.1.1.1", { edit = null }) { v -> edit = null; patch(true) { put("remoteDns", v) } }
         // encrypted (the default), the system's, or one typed in
         "directDnsMode" -> dev.efah.nextbox.ui.ChoiceSheet(
             T("直连 DNS"),
@@ -508,7 +526,7 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
                 else -> edit = "directDns"
             }
         }
-        "directDns" -> TextDialog(T("直连 DNS"), if (directDnsMode(s.directDns) == "custom") s.directDns else "", T("例如 223.5.5.5、tls://223.5.5.5、https://doh.pub/dns-query"), { edit = null }) { v -> edit = null; patch(true) { put("directDns", v) } }
+        "directDns" -> DnsAddressDialog(T("直连 DNS"), if (directDnsMode(s.directDns) == "custom") s.directDns else "", "223.5.5.5", { edit = null }) { v -> edit = null; patch(true) { put("directDns", v) } }
         "mixedPort" -> TextDialog(T("本地代理端口"), s.mixedPort.toString(), "1024 - 65535", { edit = null }, number = true) { v ->
             edit = null
             val port = v.toIntOrNull()

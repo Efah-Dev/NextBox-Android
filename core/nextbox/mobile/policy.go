@@ -271,14 +271,7 @@ func DeletePolicy(id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := s.DeletePolicy(id); err != nil {
-		return err
-	}
-	set := s.Settings()
-	if set.DropPolicy(id) {
-		return s.SaveSettings(set)
-	}
-	return nil
+	return deletePolicy(s, id)
 }
 
 // PolicyUsed reports whether the rules send traffic to the policy group, or
