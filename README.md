@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/NextBox--core-sing--box%201.15-5B6678" alt="NextBox-core">
+  <img src="https://img.shields.io/badge/NextBox--core-1.0.6-5B6678" alt="NextBox-core">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -35,35 +35,38 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 **分流**
 
 - **路由路径**：屏蔽广告、绕过中国大陆、规则和规则集按顺序排列，长按拖动调整；卡片可选简约或详细
+- **分流方案**：路由路径可以存成几套方案，在「分流」页顶部切换；Clash 订阅带来的规则放在它自己的方案里
 - **试一试**：输入网址或选一个应用，路径上标出它停在哪一步、为什么；常用网址和最近记录一点即测
 - **规则集**：域名、IP、应用、网站分类、IP 归属地和网上的规则集归到一起，统一指定去向；去向可以是直连、代理、屏蔽、分组代理或单个节点
 - **绕过中国大陆**：内置国内规则，无需下载；新安装默认「接管 DNS」，域名经代理解析，不怕 DNS 污染；也可以改用「智能解析」，国内网站连到最近的 CDN
-- **屏蔽广告**：内置规则，也可以换用 anti-AD、AdRules 等第三方列表，每天自动更新
-- **代理范围**：所有应用、只代理选中的，或排除选中的；常用国内应用可以按类别一键勾选
+- **屏蔽广告**：内置规则随应用自带，第一次启动没有网络也能用；也可以换用 anti-AD、AdRules 等第三方列表，每天自动更新
+- **代理范围**：所有应用、只代理选中的，或排除选中的；「只代理选中的」一个应用都没选时，没有应用走代理；常用国内应用可以按类别一键勾选
 
 **分组代理**
 
 - 按地区、关键字或手动挑选把节点组成分组，让不同网站走不同分组，也可以直接用一个分组连接
 - 四种选择方式：延迟最低、下载最快、按顺序（前面的节点恢复后自动换回）、手动选择
 - 自动选择的分组也能固定一个节点：测试照常进行但不会自动切换，固定的节点连续两次测试失败时恢复自动选择
-- 按间隔或每天定时测试，换网络后马上重测
+- 按间隔或每天定时测试，换网络后马上重测；WireGuard 和 WARP 成员同样参加测试
 
 **订阅与节点**
 
 - 支持 Base64、Clash、sing-box 格式的订阅；Clash 订阅的分组、规则和 DNS 可以一起转换，随订阅更新
-- 一个订阅可以填多条链接，链接里可以带日期（`{yyyy}{mm}{dd}`）；更新时可以保留仍可用的旧节点
+- 一个订阅可以填多条链接，链接里可以带日期（`{yyyy}{mm}{dd}`）；更新时可以保留仍可用的旧节点；有来源没下载到时，它原来的节点先留着
 - 节点可以收藏：更新订阅不丢，可以只看收藏
-- 支持 Shadowsocks、VMess、VLESS（Reality）、Trojan、Hysteria、Hysteria2、TUIC、AnyTLS、NaiveProxy、Snell、WireGuard、OpenVPN（导入 .ovpn 文件）等协议，以及链式代理；一键生成 Cloudflare WARP 节点
-- 扫码、剪贴板、点击分享链接导入
+- 支持 Shadowsocks、VMess、VLESS（Reality）、Trojan、Hysteria、Hysteria2、TUIC、AnyTLS、NaiveProxy、Snell、WireGuard 和 AmneziaWG（导入 .conf 文件）、OpenVPN（导入 .ovpn 文件）等协议，以及链式代理；一键生成 Cloudflare WARP 节点
+- 扫码、剪贴板、文件、点击分享链接导入
 - 延迟测试、下载测速、解锁检测（Netflix、Disney+、YouTube Premium、ChatGPT、Gemini、TikTok）
 - 节点前显示国旗，可以按可用、地区、协议筛选和搜索；长按拖动或按延迟、名称、地区排序
 - 订阅专属 DNS、节点域名 DNS 和 DNS 复写，应对要求用自己 DNS 解析节点的机场
+- 前置代理和落地代理：一个分组的节点先经前置节点连接，再经落地节点出去
 
 **日常使用**
 
 - 首页一屏看完：连接按钮、落地 IP、地区和所属网络（ASN）
 - 通知栏实时网速和流量，可以直接断开、切换节点；快捷磁贴一键开关
 - 用量页按天、按月和按节点统计流量；活动页显示每个连接命中的规则和出口节点，并按应用统计流量
+- 断流监控：连接着却不通时记录经过，区分是节点、本地网络还是内核的问题；只是到节点的旧连接断了时自动重置
 - 单进程、FakeIP，省电不折腾
 
 **备份与同步**
@@ -98,9 +101,9 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 1. 「节点」页点右下角「+」，添加订阅、扫码，或从剪贴板导入分享链接。
 2. 点一个节点选中它，可以先点右上角的闪电图标测一下。
 3. 回到首页点连接按钮。第一次会请求 VPN 权限，Android 13 及以上还会询问通知权限（用来显示网速）。
-4. 想让国内网站直连，打开首页的「绕过中国大陆」；只想让部分应用走代理，在「代理范围」里选「只代理选中的」。
+4. 想让国内网站直连，打开首页的「绕过中国大陆」；只想让部分应用走代理，在「代理范围」里选「只代理选中的」并勾选应用（一个都不选，就没有应用走代理）。
 
-电脑上已经在用 Windows 版？在手机的「设置 → 备份与恢复」里选「从电脑接收」，再在电脑的「设置 → 数据与备份」里点「发送到手机」，输入手机上显示的配对码，节点、规则和设置就都过来了。
+电脑上已经在用 Windows 版？在手机的「设置 → 备份与恢复」里选「从电脑接收」，再在电脑的「设置 → 备份与安全」里点「发送到手机」，输入手机上显示的配对码，节点、规则和设置就都过来了。
 
 ## 交流
 
@@ -123,7 +126,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core) 1.0.6：以 sing-box 1.15.0-beta.7 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard, with_openvpn`（完整的一行见 `core/build-core.ps1`）。
+内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core) 1.0.6：以 sing-box 1.15.0-beta.7 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel、WARP over MASQUE 和 AmneziaWG。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard, with_openvpn`（完整的一行见 `core/build-core.ps1`）。
 
 <details>
 <summary>目录结构</summary>

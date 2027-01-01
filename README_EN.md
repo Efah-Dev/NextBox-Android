@@ -12,7 +12,7 @@
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases/latest"><img src="https://img.shields.io/github/v/release/Efah-Dev/NextBox-Android?label=Release&color=f472b6" alt="Release"></a>
   <a href="https://github.com/Efah-Dev/NextBox-Android/releases"><img src="https://img.shields.io/github/downloads/Efah-Dev/NextBox-Android/total?label=Downloads&color=8b8cf8" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/NextBox--core-sing--box%201.15-5B6678" alt="NextBox-core">
+  <img src="https://img.shields.io/badge/NextBox--core-1.0.6-5B6678" alt="NextBox-core">
   <a href="https://t.me/nextboxofficial"><img src="https://img.shields.io/badge/Telegram-nextboxofficial-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License"></a>
 </p>
@@ -35,35 +35,38 @@ the same rules route the same way on your phone and your PC, encrypted backups m
 **Routing**
 
 - **Route path**: ad blocking, bypassing mainland China, rules and rule sets in one order; long-press to drag, simple or detailed cards
+- **Routing schemes**: the route path can be kept as several schemes, switched at the top of the Routing page; the rules a Clash subscription brings go into a scheme of their own
 - **Try it**: type a URL or pick an app and see the step it stops at, and why; common sites and recent tries are one tap away
 - **Rule sets**: domains, IPs, apps, site categories, IP regions and online rule sets grouped under one target; a target can be direct, the proxy, blocked, a policy group or a single node
 - **Bypass mainland China**: built-in rules, nothing to download; a new installation resolves names through the proxy (*Remote DNS*), out of reach of DNS poisoning; *Smart resolve*, which sends Chinese sites to the nearest CDN, can be chosen instead
-- **Ad blocking**: built-in rules, or third-party lists such as anti-AD and AdRules, updated daily
-- **Per-app proxy** (*Apps*): all apps, only the chosen ones, or all but the chosen ones; common Chinese apps can be ticked by category
+- **Ad blocking**: built-in rules that come with the app and work on a first start without network; or third-party lists such as anti-AD and AdRules, updated daily
+- **Per-app proxy** (*Apps*): all apps, only the chosen ones, or all but the chosen ones; *Only selected* with no app chosen proxies no app; common Chinese apps can be ticked by category
 
 **Policy groups**
 
 - Group nodes by region, keyword or by hand, send different sites through different groups, or connect through a group directly
 - Four ways to choose: lowest latency, fastest download, in order (an earlier node is used again once it recovers), or your pick
 - Pin a node in an automatic group: tests go on, but the group no longer switches by itself; two failed tests of the pinned node in a row hand the choice back
-- Tests run at an interval or at set times each day, and again right after the network changes
+- Tests run at an interval or at set times each day, and again right after the network changes; WireGuard and WARP members are tested like the others
 
 **Subscriptions and nodes**
 
 - Base64, Clash and sing-box subscriptions; a Clash subscription's groups, rules and DNS can come along and update with it
-- A subscription can have several links, and a link can carry the date (`{yyyy}{mm}{dd}`); an update can keep old nodes that still work
+- A subscription can have several links, and a link can carry the date (`{yyyy}{mm}{dd}`); an update can keep old nodes that still work; when a source could not be downloaded, its earlier nodes are kept
 - Favourite nodes: kept over updates, shown alone when wanted
-- Shadowsocks, VMess, VLESS (Reality), Trojan, Hysteria, Hysteria2, TUIC, AnyTLS, NaiveProxy, Snell, WireGuard, OpenVPN (import a .ovpn file) and more, plus proxy chains; Cloudflare WARP nodes with one tap
-- Import by QR code, clipboard or a tapped share link
+- Shadowsocks, VMess, VLESS (Reality), Trojan, Hysteria, Hysteria2, TUIC, AnyTLS, NaiveProxy, Snell, WireGuard and AmneziaWG (import a .conf file), OpenVPN (import a .ovpn file) and more, plus proxy chains; Cloudflare WARP nodes with one tap
+- Import by QR code, clipboard, file or a tapped share link
 - Latency tests, download speed tests and unlock checks (Netflix, Disney+, YouTube Premium, ChatGPT, Gemini, TikTok)
 - Flags in front of nodes; filter by availability, region and protocol, and search; long-press to reorder, or sort by latency, name or region
 - Subscription DNS, node domain DNS and DNS overrides for providers that require their own DNS for their nodes
+- Front and landing proxies: the nodes of a group connect through a front node first and go out through a landing node
 
 **Every day**
 
 - Home fits one screen: the connect button, exit IP, region and network (ASN)
 - Live speed and traffic in the notification, where you can also disconnect or switch nodes; a quick settings tile
 - Usage counts traffic by day, by month and by node; Activity shows the rule and exit node of every connection and the traffic of each app
+- Stall monitor: when the connection is up but nothing gets through, it records what happened and tells node, local network and core apart; when only the old connections to the node went dead, they are reset automatically
 - One process and FakeIP, light on the battery
 
 **Backup and sync**
@@ -98,9 +101,9 @@ Android 10 or later. Installing over an older version keeps your nodes and setti
 1. On the Nodes page tap "+" to add a subscription, scan a QR code or import a share link from the clipboard.
 2. Tap a node to select it; the bolt icon at the top tests the latency.
 3. Go back to Home and tap the connect button. The first time Android asks for the VPN permission, and Android 13+ also for notifications (for the speed display).
-4. To reach sites in mainland China directly, turn on "Bypass mainland China" on Home; to proxy only some apps, use *Apps → Only selected* on Home.
+4. To reach sites in mainland China directly, turn on "Bypass mainland China" on Home; to proxy only some apps, use *Apps → Only selected* on Home and tick the apps (with none ticked, no app uses the proxy).
 
-Already using NextBox on Windows? Choose *Receive from computer* in *Settings → Backup and restore* on the phone, then *Send to phone* in *Settings → Data & backup* on the computer and enter the pairing code the phone shows: your nodes, rules and settings come across.
+Already using NextBox on Windows? Choose *Receive from computer* in *Settings → Backup and restore* on the phone, then *Send to phone* in *Settings → Backup & security* on the computer and enter the pairing code the phone shows: your nodes, rules and settings come across.
 
 ## Community
 
@@ -123,7 +126,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core) 1.0.6: sing-box 1.15.0-beta.7 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard, with_openvpn` (the whole line is in `core/build-core.ps1`).
+The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core) 1.0.6: sing-box 1.15.0-beta.7 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel, WARP over MASQUE and AmneziaWG added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard, with_openvpn` (the whole line is in `core/build-core.ps1`).
 
 <details>
 <summary>Layout</summary>
