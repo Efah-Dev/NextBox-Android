@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +84,7 @@ func buildConfig(ruleSetDir, options string, live bool) (string, error) {
 	in.RuleSetDir, in.SkipMissingRuleSets = ruleSetDir, true
 	if live {
 		in.Probe = newProbe() // the exit check's own way in, straight to the node (exit.go)
+		builtDNSOwner.Store(dnsOwner(in))
 	} else {
 		in.Probe = &config.Probe{Port: 1, User: probeUser, Password: "print"}
 	}
@@ -160,61 +163,216 @@ func privateDNSViaProxy(cfg map[string]any, s store.Settings) {
 }
 
 // directNodeServers routes every node server direct. NextBox stays inside its
-// own VPN (the TUN stack needs it), so without this rule latency tests of
-// other nodes would be relayed through the current node.
+// own VPN (the TUN stack needs it), so without these rules latency tests of
+// other nodes would be relayed through the current node. Only the ports the
+// nodes use go direct: the same address may serve something else that the
+// user's rules send elsewhere.
 func directNodeServers(cfg map[string]any, profiles []store.Profile) {
 	route, ok := cfg["route"].(map[string]any)
 	if !ok {
 		return
 	}
-	var domains, cidrs []string
-	seen := map[string]bool{}
-	var servers []string
+	hosts := map[string]*nodePorts{}
 	for _, p := range profiles {
 		// each hop of a node reached through another (Clash dialer-proxy)
 		for _, h := range link.Hops(p.Outbound) {
-			if host, _ := h["server"].(string); host != "" {
-				servers = append(servers, host)
+			for _, sv := range serversOf(h) {
+				at := hosts[sv.host]
+				if at == nil {
+					at = &nodePorts{ports: map[string]bool{}}
+					hosts[sv.host] = at
+				}
+				at.add(sv)
 			}
 		}
 	}
-	for _, host := range servers {
-		if seen[host] {
-			continue
-		}
-		seen[host] = true
-		if ip, err := netip.ParseAddr(host); err == nil {
-			cidrs = append(cidrs, netip.PrefixFrom(ip, ip.BitLen()).String())
-		} else {
-			domains = append(domains, host)
-			// connections carry the ASCII form of an international domain name
-			if ascii, err := idna.Lookup.ToASCII(host); err == nil && ascii != host {
-				domains = append(domains, ascii)
-			}
-		}
-	}
-	if len(domains)+len(cidrs) == 0 {
-		return
+	// one rule for the hosts that share their ports (the many servers of a
+	// subscription on 443, the many ports of one relay), so the pairs stay
+	// exact without a rule for each node
+	groups := map[string][]string{}
+	for host, at := range hosts {
+		key := at.key()
+		groups[key] = append(groups[key], host)
 	}
 	// in an order of their own, not the store's: an update puts a
 	// subscription's nodes behind the others, and the same servers in another
 	// order made the configuration "another one", for which the running core
 	// was restarted after every update (3.0.6)
-	slices.Sort(domains)
-	slices.Sort(cidrs)
-	rule := map[string]any{"outbound": config.TagDirect}
-	if len(domains) > 0 {
-		rule["domain"] = domains
+	keys := slices.Sorted(maps.Keys(groups))
+	var direct []any
+	for _, key := range keys {
+		var domains, cidrs []string
+		for _, host := range groups[key] {
+			if ip, err := netip.ParseAddr(host); err == nil {
+				cidrs = append(cidrs, netip.PrefixFrom(ip, ip.BitLen()).String())
+			} else {
+				domains = append(domains, host)
+				// connections carry the ASCII form of an international domain name
+				if ascii, err := idna.Lookup.ToASCII(host); err == nil && ascii != host {
+					domains = append(domains, ascii)
+				}
+			}
+		}
+		slices.Sort(domains)
+		slices.Sort(cidrs)
+		rule := map[string]any{"outbound": config.TagDirect}
+		if len(domains) > 0 {
+			rule["domain"] = domains
+		}
+		if len(cidrs) > 0 {
+			rule["ip_cidr"] = cidrs
+		}
+		ports, ranges := hosts[groups[key][0]].lists()
+		if len(ports) > 0 {
+			rule["port"] = ports
+		}
+		if len(ranges) > 0 {
+			rule["port_range"] = ranges
+		}
+		direct = append(direct, rule)
 	}
-	if len(cidrs) > 0 {
-		rule["ip_cidr"] = cidrs
+	if len(direct) == 0 {
+		return
 	}
 	rules, _ := route["rules"].([]any)
 	// First, before sniffing: a sniffed TLS name (Reality, CDN fronting) often
 	// differs from the server address, and once sniffed the rules match that
 	// name instead of the destination. Node traffic is never DNS, so going
 	// ahead of hijack-dns is harmless.
-	route["rules"] = append([]any{rule}, rules...)
+	route["rules"] = append(direct, rules...)
+}
+
+// nodeServer is one address a node connects to, with the ports it uses
+// there: single ones, and ranges as route rules write them ("from:to").
+// None at all means the ports are not known.
+type nodeServer struct {
+	host   string
+	ports  []int
+	ranges []string
+}
+
+// serversOf lists where an outbound connects to: its server, each peer of a
+// WireGuard node (which has no server of its own), each remote of an OpenVPN
+// profile that names several.
+func serversOf(ob map[string]any) []nodeServer {
+	port := func(v any) int {
+		switch n := v.(type) {
+		case float64:
+			return int(n)
+		case int:
+			return n
+		case int64:
+			return int(n)
+		}
+		return 0
+	}
+	// a range the core would not take as a rule's must not get into one: the
+	// core would refuse the whole configuration
+	portRange := func(text, sep string) string {
+		from, to, ok := strings.Cut(strings.TrimSpace(text), sep)
+		a, errA := strconv.Atoi(strings.TrimSpace(from))
+		z, errZ := strconv.Atoi(strings.TrimSpace(to))
+		if !ok || errA != nil || errZ != nil || a < 1 || z > 65535 || a > z {
+			return ""
+		}
+		return strconv.Itoa(a) + ":" + strconv.Itoa(z)
+	}
+	one := func(host, p any) (nodeServer, bool) {
+		sv := nodeServer{}
+		if sv.host, _ = host.(string); sv.host == "" {
+			return sv, false
+		}
+		if n := port(p); n > 0 && n <= 65535 {
+			sv.ports = append(sv.ports, n)
+		}
+		return sv, true
+	}
+	var out []nodeServer
+	if sv, ok := one(ob["server"], ob["server_port"]); ok {
+		// port hopping (Hysteria): the ranges it moves between
+		hop, _ := ob["server_ports"].([]any)
+		if text, isText := ob["server_ports"].(string); isText {
+			hop = []any{text}
+		}
+		for _, v := range hop {
+			text, _ := v.(string)
+			if r := portRange(text, ":"); r != "" {
+				sv.ranges = append(sv.ranges, r)
+			}
+		}
+		// mieru: several ports, or ranges of them
+		bindings, _ := ob["port_bindings"].([]any)
+		for _, v := range bindings {
+			b, _ := v.(map[string]any)
+			if n := port(b["port"]); n > 0 && n <= 65535 {
+				sv.ports = append(sv.ports, n)
+			}
+			text, _ := b["port_range"].(string)
+			if r := portRange(text, "-"); r != "" {
+				sv.ranges = append(sv.ranges, r)
+			}
+		}
+		out = append(out, sv)
+	}
+	peers, _ := ob["peers"].([]any)
+	for _, v := range peers {
+		peer, _ := v.(map[string]any)
+		if sv, ok := one(peer["address"], peer["port"]); ok {
+			out = append(out, sv)
+		}
+	}
+	remotes, _ := ob["servers"].([]any)
+	for _, v := range remotes {
+		remote, _ := v.(map[string]any)
+		if sv, ok := one(remote["server"], remote["server_port"]); ok {
+			out = append(out, sv)
+		}
+	}
+	return out
+}
+
+// nodePorts collects the ports the nodes use at one address.
+type nodePorts struct {
+	// every port: some node at this address does not say which it uses
+	all   bool
+	ports map[string]bool // "443", and ranges as "2000:3000"
+}
+
+func (n *nodePorts) add(sv nodeServer) {
+	if len(sv.ports)+len(sv.ranges) == 0 {
+		n.all = true
+	}
+	for _, p := range sv.ports {
+		n.ports[strconv.Itoa(p)] = true
+	}
+	for _, r := range sv.ranges {
+		n.ports[r] = true
+	}
+}
+
+// key is the same for addresses with the same ports ("" = every port).
+func (n *nodePorts) key() string {
+	if n.all {
+		return ""
+	}
+	return strings.Join(slices.Sorted(maps.Keys(n.ports)), ",")
+}
+
+// lists are the single ports and the ranges, each in order; none for every port.
+func (n *nodePorts) lists() (ports []int, ranges []string) {
+	if n.all {
+		return nil, nil
+	}
+	for p := range n.ports {
+		if strings.Contains(p, ":") {
+			ranges = append(ranges, p)
+		} else if v, err := strconv.Atoi(p); err == nil {
+			ports = append(ports, v)
+		}
+	}
+	slices.Sort(ports)
+	slices.Sort(ranges)
+	return ports, ranges
 }
 
 // androidOptions are the Android-only knobs of BuildConfig.
@@ -460,7 +618,11 @@ func ensureRuleSets(dir string, s store.Settings, proxy string) {
 // fetchRuleSets makes the named .srs files available: bundled copies for the
 // local mirror, downloads for everything else (falling back to a bundled copy
 // when the download fails and no file exists yet), and the rule-sets that
-// rule sets name by their address.
+// rule sets name by their address. A bundled copy that only stands in
+// (ruleset.StandIn: the ad list, inside the app since 3.1.1 so that ads are
+// blocked on a first start without a network) is taken when there is no file
+// yet; once there is one the list is downloaded as before it was bundled
+// (RefreshRuleSets asks for it after connecting).
 func fetchRuleSets(dir string, set store.Settings, names []string, proxy string) error {
 	mirror := set.RuleSetMirror
 	urls := config.URLRuleSets(set)
@@ -487,7 +649,7 @@ func fetchRuleSets(dir string, set store.Settings, names []string, proxy string)
 			}
 			continue
 		}
-		if mirror == store.LocalRuleSetMirror && ruleset.Has(name) {
+		if _, statErr := os.Stat(dest); mirror == store.LocalRuleSetMirror && ruleset.Has(name) && !(ruleset.StandIn(name) && statErr == nil) {
 			if err := ruleset.Install(name, dest); err != nil {
 				errs = append(errs, err)
 			}
@@ -527,7 +689,10 @@ func download(client *http.Client, rawURL, dest string) error {
 	if err != nil {
 		return err
 	}
-	if len(b) == 0 || strings.HasPrefix(strings.TrimSpace(string(b[:min(len(b), 16)])), "<") {
+	// What came is looked at first: a page in its place (a network that wants
+	// a login, a mirror's error page) leaves the file that is there alone. The
+	// core refuses to start with a file that is no rule-set.
+	if !ruleset.IsBinary(b) {
 		return errors.New(i18n.T("下载的规则集无效"))
 	}
 	tmp := dest + ".tmp"

@@ -74,9 +74,12 @@ import java.util.Locale
 /** The page key of the record [id] (SettingsPageScreen). */
 fun stallPage(id: String) = "stall/$id"
 
-/** A stall's verdict (stall.Ours, stall.Reportable): the program may be at fault; the record is worth sending to us. */
+/**
+ * A stall's verdict (stall.Ours, stall.Reportable): the program may be at fault; the record is worth
+ * sending to us, unless it says itself that it is not ([noReport]: the cause could not be looked for).
+ */
 private fun stallOurs(verdict: String) = verdict == "core" || verdict == "stuck"
-private fun stallReportable(verdict: String) = stallOurs(verdict) || verdict == "tun" || verdict == "unknown"
+private fun stallReportable(verdict: String, noReport: Boolean) = !noReport && (stallOurs(verdict) || verdict == "tun" || verdict == "unknown")
 
 @Composable
 private fun stallTone(verdict: String): Color {
@@ -185,7 +188,7 @@ fun StallHomeCard(onOpen: (String) -> Unit, onNodes: () -> Unit) {
             } else {
                 NbButton(T("查看"), { onOpen(stallPage(it.id)) }, Modifier.weight(1f), BtnKind.Secondary)
                 // (what the node or the network did is not for us: no button asks for it)
-                if (stallReportable(it.verdict)) NbButton(
+                if (stallReportable(it.verdict, it.noReport)) NbButton(
                     T("去反馈"), { scope.launch { stallFeedback(ctx, it.id, false, toast) } }, Modifier.weight(1f),
                     if (ours) BtnKind.Primary else BtnKind.Secondary, icon = NbIcons.Bug,
                 )
@@ -213,7 +216,8 @@ fun ColumnScope.StallRecordPage(id: String) {
     val probes = rec.probes.orEmpty()
     NbCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(T("断流 %s", rec.dur), fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = c.text)
+            // (a record is kept from the moment the stall is declared: it may still be going on)
+            Text(if (rec.end == 0L) T("还在断流") else T("断流 %s", rec.dur), fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = c.text)
             StallPill(rec.label, rec.verdict)
         }
         Text(
@@ -249,8 +253,10 @@ fun ColumnScope.StallRecordPage(id: String) {
             CheckRow(it.ok, it.label, it.result, if (it.kind == "node") rec.info.nodeName else "")
         } + listOfNotNull(
             if (rec.pending > 0) CheckRow(false, T("卡住的连接"), T("%d 条一直没有收到数据", rec.pending)) else null,
+            // (what happened meanwhile is not a fault by itself, a reset that was made least of all:
+            // only one that could not be made is)
             rec.notes.orEmpty().let { n ->
-                CheckRow(n.isEmpty(), T("期间的变动"), if (n.isEmpty()) T("无") else n.joinToString("；") { clock(it.at) + " " + it.text })
+                CheckRow(n.none { it.text == T("重置没有成功") }, T("期间的变动"), if (n.isEmpty()) T("无") else n.joinToString("；") { clock(it.at) + " " + it.text })
             },
             if (rec.endedBy.isNotEmpty()) CheckRow(true, T("结束于"), rec.endedBy) else null,
         )
@@ -303,11 +309,11 @@ fun ColumnScope.StallRecordPage(id: String) {
                 if (r == null) toast.error(T("读取记录失败")) else { copyToClipboard(r.title + "\n\n" + r.body); toast.ok(T("报告已复制")) }
             }
         }, Modifier.weight(1f), BtnKind.Secondary, icon = NbIcons.Copy)
-        if (stallReportable(rec.verdict)) NbButton(T("去反馈"), { scope.launch { stallFeedback(ctx, rec.id, keep, toast) } }, Modifier.weight(1f), BtnKind.Primary, icon = NbIcons.Bug)
+        if (stallReportable(rec.verdict, rec.noReport)) NbButton(T("去反馈"), { scope.launch { stallFeedback(ctx, rec.id, keep, toast) } }, Modifier.weight(1f), BtnKind.Primary, icon = NbIcons.Bug)
     }
 }
 
-/** 设置 › 断流监控: the two switches, and the stalls kept. */
+/** 设置 › 断流监控: the three switches, and the stalls kept. */
 @Composable
 fun ColumnScope.StallSettingsPage(onOpen: (String) -> Unit) {
     val c = Nb.c
@@ -323,7 +329,13 @@ fun ColumnScope.StallSettingsPage(onOpen: (String) -> Unit) {
     SetGroup(foot = T("平时只看内核里的连接，不额外发请求；只在屏幕亮着的时候工作。")) {
         SetSwitch(T("断流监控"), !s.stallMonitorOff, icon = NbIcons.Activity, sub = T("连接着却不通时，记下情况并判断原因")) { patch("stallMonitorOff", !it) }
         SetLine()
-        SetSwitch(T("恢复后提示"), !s.stallQuiet, icon = NbIcons.Bell, sub = T("关掉后只记录，首页不出现卡片"), enabled = !s.stallMonitorOff) { patch("stallQuiet", !it) }
+        // (dropping the connections is the switch below's business, not this one's)
+        SetSwitch(T("恢复后提示"), !s.stallQuiet, icon = NbIcons.Bell, sub = T("断流结束后，首页出现一张卡片"), enabled = !s.stallMonitorOff) { patch("stallQuiet", !it) }
+        SetLine()
+        SetSwitch(
+            T("自动恢复"), !s.stallNoRecover, icon = NbIcons.Refresh, sub = T("查出只是旧连接断了时，重置当前节点的连接，不动直连"),
+            enabled = !s.stallMonitorOff,
+        ) { patch("stallNoRecover", !it) }
     }
     SetGroup(T("最近的断流"), foot = T("只存在这台手机上，保留最近 20 条、最多 7 天，卸载应用时一起删除。")) {
         if (records.isEmpty()) {
@@ -335,9 +347,14 @@ fun ColumnScope.StallSettingsPage(onOpen: (String) -> Unit) {
                 Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable { onOpen(stallPage(r.id)) }.padding(start = 14.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(r.dur, style = NbType.bodyBold, color = c.text, maxLines = 1)
-                    Text(stallDay(r.start), style = NbType.small, color = c.muted, maxLines = 1)
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    // (end 0: the stall is going on, and its length is the one last written down)
+                    Text(if (r.end == 0L) T("还在断流") else r.dur, style = NbType.bodyBold, color = c.text, maxLines = 1)
+                    // what ended it, when that was not the connection coming back
+                    Text(
+                        listOf(stallDay(r.start), r.endedBy).filter { it.isNotEmpty() }.joinToString(" · "),
+                        style = NbType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 StallPill(r.label, r.verdict)
                 Icon(NbIcons.Chevron, null, tint = c.muted.copy(alpha = 0.7f), modifier = Modifier.padding(start = 4.dp).size(18.dp))

@@ -62,7 +62,8 @@ object Updater {
 
     /**
      * Downloads the APK of r into Download/NextBox (through the local proxy in
-     * proxy-only mode, see open). A failed or cancelled download is removed.
+     * proxy-only mode, see open). A failed or cancelled download is removed;
+     * a copy downloaded earlier is replaced only by a complete one.
      */
     fun download(ctx: Context, r: Release) {
         if (fetchJob?.isActive == true) return
@@ -72,14 +73,21 @@ object Updater {
         fetchJob = Repo.scope.launch(Dispatchers.IO) {
             val resolver = ctx.contentResolver
             val name = r.apk.substringAfterLast('/')
+            // under another name until it is complete: the copy downloaded
+            // earlier stays until this one can take its place (still ".apk",
+            // or the system adds the ending the file type asks for)
+            val partName = name.removeSuffix(".apk") + ".part.apk"
+            val folder = Environment.DIRECTORY_DOWNLOADS + "/NextBox"
+            // only in NextBox's folder (the system keeps the path with a "/" at the end)
+            val inFolder = MediaStore.Downloads.DISPLAY_NAME + "=? AND " + MediaStore.Downloads.RELATIVE_PATH + "=?"
             var uri: Uri? = null
             try {
-                // an earlier copy of the same file would get a " (1)" name
-                resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, MediaStore.Downloads.DISPLAY_NAME + "=?", arrayOf(name))
+                // what a download that was killed left behind
+                runCatching { resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, inFolder, arrayOf(partName, "$folder/")) }
                 uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.DISPLAY_NAME, partName)
                     put(MediaStore.Downloads.MIME_TYPE, APK)
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NextBox")
+                    put(MediaStore.Downloads.RELATIVE_PATH, folder)
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }) ?: error("cannot create the file")
                 val conn = open(r.apk).apply { readTimeout = 30000 }
@@ -108,7 +116,17 @@ object Updater {
                 } finally {
                     conn.disconnect()
                 }
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                // now the earlier copy of the same file can go: left in place, this one would be named " (1)"
+                // (a copy this installation does not own, from before a reinstall, cannot be deleted:
+                // the new file then keeps the name it was downloaded under, and installs all the same)
+                val renamed = runCatching {
+                    resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, inFolder, arrayOf(name, "$folder/"))
+                    resolver.update(uri, ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                    }, null, null)
+                }.isSuccess
+                if (!renamed) resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
                 _fetch.value = Fetch(r, 1, 1, file = uri)
             } catch (e: Throwable) {
                 uri?.let { u -> runCatching { resolver.delete(u, null, null) } }

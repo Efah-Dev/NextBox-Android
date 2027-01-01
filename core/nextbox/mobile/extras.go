@@ -219,8 +219,9 @@ func AddWarpMASQUETo(proxy string, groupID int64) (string, error) {
 func AdBlockSources() (string, error) { return marshal(config.AdBlockSources) }
 
 // RefreshRuleSets downloads again the rule-sets given by address (the chosen
-// ad-blocking list among them) that are a day old or missing, and asks again
-// for the rule-sets the config last built went without (RuleSetsUnused),
+// ad-blocking list among them) that are a day old or missing, asks again
+// for the rule-sets the config last built went without (RuleSetsUnused), and
+// for the built-in ad list while it is still the copy from inside the app,
 // through proxy when given. The core reloads a rule-set file when it changes,
 // but a rule-set that was missing was left out of the config (for the ad
 // list, the built-in one stood in): it returns how many of those are there
@@ -251,6 +252,15 @@ func RefreshRuleSets(ruleSetDir, proxy string) (int32, error) {
 		if !slices.Contains(stale, m.Tag) && ruleset.Known(m.Tag) && !config.HasRuleSet(ruleSetDir, m.Tag) {
 			missing = append(missing, m.Tag)
 			stale = append(stale, m.Tag)
+		}
+	}
+	// a list that is still the copy from inside the app though a newer one is
+	// to be had (the ad list): downloaded now that the connection is up. The
+	// core takes up a rule-set file that changed by itself; a download that
+	// fails leaves the copy in use.
+	for _, name := range config.RequiredRuleSets(phoneSettings(set)) {
+		if ruleset.StandIn(name) && !slices.Contains(stale, name) && ruleset.IsBundledCopy(name, filepath.Join(ruleSetDir, name+".srs")) {
+			stale = append(stale, name)
 		}
 	}
 	if len(stale) == 0 {

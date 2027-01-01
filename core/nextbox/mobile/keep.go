@@ -102,7 +102,9 @@ func PickPolicyNode(id, node int64) (string, error) {
 		if wasSelector && target != 0 {
 			if in, err := connectInput(s, phoneSettings(s.Settings())); err == nil {
 				_, ntags, ptags := in.Tags()
-				if g, n := ptags[id], ntags[target]; g != "" && n != "" {
+				// (not in place when the remote DNS would be another subscription's
+				// by now: that is written into the config, and needs the reload)
+				if g, n := ptags[id], ntags[target]; g != "" && n != "" && !dnsOwnerChanged(in) {
 					sw = policySwitch{Group: g, Node: n}
 				}
 			}
@@ -134,6 +136,14 @@ func choosePinned(policy int64, latency map[int64]int) (pick int64, done bool, a
 	p, ok := s.Policy(policy)
 	if !ok || !p.IsPinned() {
 		return 0, false, ok && p.Mode == store.PolicyAuto
+	}
+	// An OpenVPN member is never tested (the tests leave it out: the running
+	// core holds its one session), so there is no result to judge it by: it
+	// stays as the user fixed it, and is not counted as failed. (Once "not
+	// tested" let the group pick by itself, and it moved off a member that
+	// worked.)
+	if n, ok := s.Profile(p.Pinned); ok && store.OneSession(n) {
+		return p.Pinned, true, false
 	}
 	ms, tested := latency[p.Pinned]
 	if !tested {
@@ -237,7 +247,8 @@ func WebDAVBackup(android, device string, now bool) (string, error) {
 		return "", nil
 	}
 	st := backups.LoadState(s.Dir)
-	hash := backups.Hash(s)
+	// (the phone's own preferences are in the backup too: a change of theirs is a change)
+	hash := backups.HashWith(s, []byte(android))
 	if !now {
 		due, _ := backups.AutoDue(c, st, hash)
 		if !due || !backups.HasData(s) {

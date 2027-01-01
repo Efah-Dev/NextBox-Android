@@ -9,6 +9,7 @@ package nbcore
 import (
 	"fmt"
 	"slices"
+	"sync/atomic"
 
 	"nextbox/internal/config"
 	"nextbox/internal/i18n"
@@ -52,6 +53,31 @@ func connectInput(s *store.Store, set store.Settings) (config.Input, error) {
 		in.Policies = append(in.Policies, config.PolicyInput{Policy: p, Members: members})
 	}
 	return in, nil
+}
+
+// The remote DNS is part of the config: the subscription's own when what the
+// connection uses comes from one that has it (config.Input.RemoteDNSGroup),
+// else the one of the settings. A running core cannot go over to another by
+// moving a selector, so whose it was built with is kept (-1: none was built
+// yet), and a switch in place is only offered while that still holds.
+var builtDNSOwner atomic.Int64
+
+func init() { builtDNSOwner.Store(-1) }
+
+// dnsOwner is whose remote DNS a config built from in has.
+func dnsOwner(in config.Input) int64 {
+	if in.Node == nil {
+		return 0
+	}
+	return in.RemoteDNSGroup(in.Main, in.Node.GroupID)
+}
+
+// dnsOwnerChanged reports whether a config built from in now would have
+// another remote DNS than the one the core runs with: the core is then
+// restarted instead of switched in place.
+func dnsOwnerChanged(in config.Input) bool {
+	built := builtDNSOwner.Load()
+	return built >= 0 && built != dnsOwner(in)
 }
 
 type policyRuntime struct {

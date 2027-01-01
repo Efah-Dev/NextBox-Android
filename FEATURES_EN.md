@@ -31,7 +31,7 @@
 - **Rules**: sites (common services in one tap), apps (searchable, or type a package name), IPs and IP regions; rules can be named; an optional text mode
 - **Rule sets**: domains, IPs, apps, site categories, IP regions and online sing-box rule-sets or Clash rule providers (YAML / text) in one named set with one target
 - **Tester**: type an address or pick an app, and the path shows the step that catches it, and why
-- **Bypass mainland China**: built-in Chinese domain and IP rules, no download. Known foreign sites and sites on the mainland China list are not resolved; the rest are resolved smartly (default: the direct DNS first, its answer kept when it is in mainland China, else the remote DNS through the proxy), with the remote DNS through the proxy (never poisoned) or with the direct DNS, switched with the small tag on the home page
+- **Bypass mainland China**: built-in Chinese domain and IP rules, no download. Known foreign sites and sites on the mainland China list are not resolved; the rest are resolved with the remote DNS through the proxy (the default of a new installation: never poisoned), smartly (the direct DNS first, its answer kept when it is in mainland China, else the remote DNS through the proxy) or with the direct DNS, switched with the small tag on the home page
 - **Policy groups**: nodes picked by region, keywords or by hand, the fastest or a chosen one; you can connect through a policy group: Home shows the node it uses and the group's name before the exit IP, and traffic is still counted per node; an automatic group has its own test interval and is tested again right after a network change; the node picker can test and sort by latency; each policy group card tests and sorts its own nodes by latency and download speed
 - **Proxy scope**: all apps, only the selected apps, or all but the selected apps; leaving apps out, common apps of mainland China can be ticked by kind (chat, payment, banks, food, shopping, travel, study and work …)
 
@@ -44,7 +44,7 @@
 - **Quick settings tile**: connect / disconnect in one tap
 - **Usage**: today, this month (billing day of your choice), the last 30 days, and per node
 - **Activity**: live connections (with the matched rule and exit node) and the core log; tap a connection to add its site or app to a rule; copy the whole log at once
-- **Modes**: VPN, or proxy only (local HTTP + SOCKS5 port)
+- **Mode**: always a VPN; the local HTTP + SOCKS5 port can be opened in the settings, also to the LAN
 - **Appearance**: light / dark / system, custom accent colour or a two-colour theme; glass effect (can be turned off); can be hidden from the recent apps
 - **Backups**: shared with the Windows app; nodes and subscriptions, routing rules, appearance and other settings each optional; local settings such as ports and TUN stay as they are
 - **Updates**: check in *About*, or turn on the automatic check (off by default)
@@ -60,7 +60,7 @@
 ## FAQ
 
 **A Chinese site still goes through the proxy with the bypass on?** Sites on the mainland China list go direct; others are resolved first and judged by the region of their IP.
-The default smart resolve asks the direct DNS first, so Chinese sites get the address nearest to you; if one still looks foreign, add a direct rule for it.
+A new installation resolves through the proxy, which can make a Chinese site look foreign; smart resolve asks the direct DNS first, so Chinese sites get the address nearest to you. If one still looks foreign, add a direct rule for it.
 
 **What is subscription DNS?** Some providers name their own DNS servers in Clash or sing-box subscriptions. NextBox offers them on import (ticked by default);
 while one of that subscription's nodes is connected they replace the remote DNS and look up its nodes' addresses. Other subscriptions are not affected.

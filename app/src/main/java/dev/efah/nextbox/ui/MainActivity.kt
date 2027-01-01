@@ -378,7 +378,8 @@ private fun NextBoxApp(intents: MutableStateFlow<Intent?>) {
                 tab = Tab.Nodes
             }
             "nodes" -> importNodes(text)
-            else -> toast(T("没有找到可以导入的节点或订阅"))
+            // (a node that was read and cannot be used: why, as nbcore says it)
+            else -> if (what.why.isNotEmpty()) toast.error(what.why) else toast(T("没有找到可以导入的节点或订阅"))
         }
     }
 

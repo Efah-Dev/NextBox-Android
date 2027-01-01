@@ -1321,7 +1321,7 @@ fun NodesScreen(
                 onDismissRequest = { dialog = null },
                 title = { Text(T("删除分组")) },
                 text = { Text(if (dg.id == group?.id) T("“%s”和其中的 %d 个节点都会被删除。", dg.displayName, profiles.size) else T("“%s”和其中的节点都会被删除。", dg.displayName)) },
-                confirmButton = { NbButton(T("删除"), { close { dialog = null; scope.launch { Repo.deleteGroup(dg.id) } } }, kind = BtnKind.Danger) },
+                confirmButton = { NbButton(T("删除"), { close { dialog = null; scope.launch { Repo.deleteGroup(dg.id).onFailure { toast.error(it.message ?: T("删除失败")) } } } }, kind = BtnKind.Danger) },
                 dismissButton = { NbButton(T("取消"), { dismiss() }, kind = BtnKind.Secondary) },
             )
         }
@@ -1339,8 +1339,12 @@ fun NodesScreen(
                     NbButton(T("删除"), {
                         close {
                             dialog = null
-                            picked = null
-                            scope.launch { Repo.deleteProfiles(ids) }
+                            // (nodes that could not be deleted stay selected)
+                            scope.launch {
+                                Repo.deleteProfiles(ids)
+                                    .onSuccess { picked = null }
+                                    .onFailure { toast.error(it.message ?: T("删除失败")) }
+                            }
                         }
                     }, kind = BtnKind.Danger)
                 },

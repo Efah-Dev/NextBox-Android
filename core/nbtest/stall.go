@@ -5,16 +5,18 @@ package nbtest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/url"
 	"runtime/pprof"
 	"slices"
 	"strconv"
 	"sync/atomic"
-	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
 	box "github.com/sagernet/sing-box/experimental/libbox"
 
@@ -46,6 +48,7 @@ func (stallProbe) Conns() string {
 		Proxy bool   `json:"proxy"`
 		Probe bool   `json:"probe"`
 		TCP   bool   `json:"tcp"`
+		Dest  string `json:"dest"`
 	}
 	list := instance.TrafficManager().Connections()
 	out := make([]conn, 0, len(list))
@@ -62,6 +65,7 @@ func (stallProbe) Conns() string {
 			// (the monitor's own requests come in through the probe's port)
 			Probe: c.Metadata.Inbound == nbcore.StallProbeTag,
 			TCP:   c.Metadata.Network == "tcp",
+			Dest:  connDest(c),
 		})
 	}
 	b, err := json.Marshal(out)
@@ -71,60 +75,79 @@ func (stallProbe) Conns() string {
 	return string(b)
 }
 
-// Reset closes the connections of the running core that go through a node
-// and has every node forget the connections it keeps open to its server
-// (what a node does when the phone moves to another network); the direct
-// connections stay: the core's own ResetProxied, which NextBox for Windows
-// reaches through the core's API. With all, everything is closed and the
-// network reset.
-func (stallProbe) Reset(all bool) bool {
+// connDest is where a connection goes, as host:port: the name when the core
+// knows one (sniffed, or behind a fake address), else the address.
+func connDest(c *trafficcontrol.TrackerMetadata) string {
+	host := cmp.Or(c.Metadata.Domain, c.Metadata.Destination.Fqdn)
+	if host == "" && c.Metadata.Destination.Addr.IsValid() {
+		host = c.Metadata.Destination.Addr.String()
+	}
+	if host == "" {
+		return ""
+	}
+	return net.JoinHostPort(host, strconv.Itoa(int(c.Metadata.Destination.Port)))
+}
+
+// Reset closes the connections of the running core that go through the
+// outbound tag and has that outbound forget the connections it keeps open to
+// its server (what a node does when the phone moves to another network): the
+// core's own ResetOutbound. With tag "", the same for every node
+// (ResetProxied). Both are what NextBox for Windows reaches through the
+// core's API. The direct connections stay, and the network is not reset:
+// neither has anything to do with a node that went silent.
+func (stallProbe) Reset(tag string) error {
 	server := running.Load()
 	if server == nil || server.StartedService == nil {
-		return false
+		return errNoCore
 	}
 	instance := server.StartedService.Instance()
 	if instance == nil {
-		return false
+		return errNoCore
 	}
-	manager := instance.TrafficManager()
-	if all {
-		if manager != nil {
-			manager.CloseAllConnections()
-		}
-		server.ResetNetwork()
-		return true
-	}
-	core := instance.Box()
+	manager, core := instance.TrafficManager(), instance.Box()
 	if core == nil || manager == nil {
-		return false
+		return errNoCore
 	}
-	manager.ResetProxied(context.Background(), core.Outbound().Outbounds(), core.Endpoint().Endpoints())
-	return true
+	outbounds, endpoints := core.Outbound().Outbounds(), core.Endpoint().Endpoints()
+	if tag == "" {
+		manager.ResetProxied(context.Background(), outbounds, endpoints)
+		return nil
+	}
+	// (a tag nothing has closes nothing, and that must not pass for a reset:
+	// the node was renamed since the core was started, or is not loaded)
+	if !hasTag(tag, outbounds, endpoints) {
+		return errors.New("the running core has no outbound " + strconv.Quote(tag))
+	}
+	manager.ResetOutbound(context.Background(), tag, outbounds, endpoints)
+	return nil
+}
+
+var errNoCore = errors.New("no core to tell")
+
+func hasTag(tag string, outbounds []adapter.Outbound, endpoints []adapter.Endpoint) bool {
+	return slices.ContainsFunc(outbounds, func(o adapter.Outbound) bool { return o.Tag() == tag }) ||
+		slices.ContainsFunc(endpoints, func(e adapter.Endpoint) bool { return e.Tag() == tag })
 }
 
 // Node measures one node through a core of its own, as the nodes page does.
+// When that core does not come up (no port to be had, a configuration it does
+// not take), nothing was asked of the node: "?" and why, which the monitor
+// takes for "not measured", not for a node that is down.
 func (stallProbe) Node(id int64, testURL string, timeoutMs int32) string {
 	port, err := freePort()
 	if err != nil {
-		return "!" + err.Error()
+		return "?" + err.Error()
 	}
 	secret := randomSecret()
 	stop, err := startTestCore(strconv.FormatInt(id, 10), int32(port), secret)
 	if err != nil {
-		return "!" + err.Error()
+		return "?" + err.Error()
 	}
 	defer stop()
-	timeout := time.Duration(max(1000, timeoutMs)) * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), 2*timeout+time.Second)
-	defer cancel()
 	via := &url.URL{Scheme: "http", User: url.UserPassword("n"+strconv.FormatInt(id, 10), secret), Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
-	// (the first request's time, the connecting and the handshakes included:
-	// what a probe has to get done in its three seconds, see stall.SlowMs)
-	ms, first, err := measure(ctx, via, testURL, timeout)
-	if err != nil {
-		return "!" + err.Error()
-	}
-	return strconv.Itoa(max(ms, int(first.Milliseconds())))
+	// whether the node works is the question, not whether the test address
+	// does: the address that stands in for it is asked beside it
+	return nbcore.StallMeasure(via.String(), testURL, timeoutMs)
 }
 
 // Snapshot is what every task of this process is doing: the core runs in it.

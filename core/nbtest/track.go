@@ -24,23 +24,49 @@ type proxyTracker struct {
 
 var tracker proxyTracker
 
+// viaProxy reports whether a routed connection leaves through the selected
+// node. The outbound a rule names is rarely the proxy itself: every rule step
+// has its own selector in front of it, so the whole chain is looked at.
+func viaProxy(metadata adapter.InboundContext, matchOutbound adapter.Outbound) bool {
+	for _, outbound := range metadata.OutboundChain {
+		if outbound != nil && outbound.Tag() == proxyTag {
+			return true
+		}
+	}
+	return matchOutbound != nil && matchOutbound.Tag() == proxyTag
+}
+
 func (t *proxyTracker) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
-	if matchOutbound == nil || matchOutbound.Tag() != proxyTag {
+	if !viaProxy(metadata, matchOutbound) {
 		return conn
 	}
 	return bufio.NewInt64CounterConn(conn, []*atomic.Int64{&t.up}, []*atomic.Int64{&t.down})
 }
 
 func (t *proxyTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
-	if matchOutbound == nil || matchOutbound.Tag() != proxyTag {
+	if !viaProxy(metadata, matchOutbound) {
 		return conn
 	}
 	return bufio.NewInt64CounterPacketConn(conn, []*atomic.Int64{&t.up}, nil, []*atomic.Int64{&t.down}, nil)
 }
 
+// RoutedFlow covers the connections the TUN hands straight to an outbound
+// (MASQUE, OpenVPN): they never pass RoutedConnection.
 func (t *proxyTracker) RoutedFlow(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) tun.FlowTracker {
-	return nil
+	if !viaProxy(metadata, matchOutbound) {
+		return nil
+	}
+	return flowCounter{t}
 }
+
+// flowCounter adds a forwarded flow's bytes to the proxy counters.
+type flowCounter struct{ t *proxyTracker }
+
+func (c flowCounter) AttachFlow(tun.FlowHandle)     {}
+func (c flowCounter) CountForward(n int)            { c.t.up.Add(int64(n)) }
+func (c flowCounter) CountReverse(n int)            { c.t.down.Add(int64(n)) }
+func (c flowCounter) FlowEstablished()              {}
+func (c flowCounter) CloseFlow(tun.FlowCloseReason) {}
 
 // TrackProxy attaches the proxy traffic counter to the box instance the
 // command server currently runs. Call it after every start or reload: each

@@ -138,6 +138,22 @@ fun SubscriptionEditScreen(id: Long, onClose: () -> Unit) {
                 NbField(name, { name = it }, label = { Text(T("名称")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             if (sub) Part(T("订阅链接")) {
+                // the last update read only part of it (a source of nodes its configuration names did
+                // not download): said until an update reads all of it. As it is now, not as it was
+                // when the page opened: trying again from here changes it.
+                val updating by Repo.updating.collectAsState()
+                state.groups.firstOrNull { it.id == id }?.partial?.let { p ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.mid.copy(alpha = 0.14f)).padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            T("只读到一部分：%d 个来源里有 %d 个没下载到，它原来的节点先留着", p.sources, p.failed),
+                            style = NbType.small, color = c.mid, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                        )
+                        dev.efah.nextbox.ui.NbTextButton(T("重试"), { Repo.updateInBackground(id) }, enabled = id !in updating)
+                    }
+                }
                 links.forEachIndexed { i, link ->
                     LinkRow(
                         index = i, link = link, many = links.size > 1,
@@ -287,12 +303,13 @@ private fun LinkRow(index: Int, link: String, many: Boolean, read: dev.efah.next
         val today = remember(link) { Repo.linkToday(link) }
         val note = when {
             read != null && read.error.isNotEmpty() -> T("上次读取失败：%s", read.error)
+            read != null && many && read.partial != null -> T("%d 个节点", read.nodes) + " · " + T("只读到一部分")
             read != null && many -> T("%d 个节点", read.nodes)
             else -> ""
         }
         if (note.isNotEmpty()) {
             Text(
-                note, style = NbType.small, color = if (read?.error?.isNotEmpty() == true) c.bad else c.muted,
+                note, style = NbType.small, color = if (read?.error?.isNotEmpty() == true) c.bad else if (read?.partial != null) c.mid else c.muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
         }

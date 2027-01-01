@@ -37,7 +37,7 @@ NextBox for Android 和 [NextBox for Windows](https://github.com/Efah-Dev/NextBo
 - **路由路径**：屏蔽广告、绕过中国大陆、规则和规则集按顺序排列，长按拖动调整；卡片可选简约或详细
 - **试一试**：输入网址或选一个应用，路径上标出它停在哪一步、为什么；常用网址和最近记录一点即测
 - **规则集**：域名、IP、应用、网站分类、IP 归属地和网上的规则集归到一起，统一指定去向；去向可以是直连、代理、屏蔽、分组代理或单个节点
-- **绕过中国大陆**：内置国内规则，无需下载；默认「智能解析」，国内网站连到最近的 CDN，境外网站经代理解析，不怕 DNS 污染
+- **绕过中国大陆**：内置国内规则，无需下载；新安装默认「接管 DNS」，域名经代理解析，不怕 DNS 污染；也可以改用「智能解析」，国内网站连到最近的 CDN
 - **屏蔽广告**：内置规则，也可以换用 anti-AD、AdRules 等第三方列表，每天自动更新
 - **代理范围**：所有应用、只代理选中的，或排除选中的；常用国内应用可以按类别一键勾选
 
@@ -123,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core)：以 sing-box 1.15.0-beta.7 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard`。
+内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core) 1.0.6：以 sing-box 1.15.0-beta.7 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard, with_openvpn`（完整的一行见 `core/build-core.ps1`）。
 
 <details>
 <summary>目录结构</summary>

@@ -81,6 +81,8 @@ data class Group(
     val landing: Long = 0,
     /** How the last update went for each link, in the order of [links]; empty with one link. */
     val linkState: List<LinkState> = emptyList(),
+    /** The last update read only part of the subscription (the nodes it had are kept); null once one read all of it. */
+    val partial: PartialRead? = null,
 ) {
     /** Every link of the subscription, the first one first. */
     val links: List<String> get() = if (url.isEmpty()) emptyList() else listOf(url) + moreUrls
@@ -273,7 +275,11 @@ data class Place(val code: String, val name: String)
  * server calls it.
  */
 @Serializable
-data class Classified(val kind: String = "none", val url: String = "", val name: String = "", val named: Boolean = false, val count: Int = 0, val likelyProxy: Boolean = false)
+data class Classified(
+    val kind: String = "none", val url: String = "", val name: String = "", val named: Boolean = false, val count: Int = 0, val likelyProxy: Boolean = false,
+    /** With kind "none": what is wrong with the node the text holds, when it was read as one and cannot be used. */
+    val why: String = "",
+)
 
 @Serializable
 data class RouteMatch(
@@ -290,7 +296,13 @@ data class RouteMatch(
     /** The address the domain was resolved to before the steps that match IP addresses. */
     val resolved: String = "",
     val note: String = "",
+    /** The steps the test went past that also match by something it cannot judge (a port, TCP or UDP, the source address). */
+    val unsure: List<RouteUnsure> = emptyList(),
 )
+
+/** A step the route tester could not judge all of: its index in Settings.rules and the rule kinds it could not check. */
+@Serializable
+data class RouteUnsure(val rule: Int = -1, val kinds: List<String> = emptyList())
 
 @Serializable
 data class DataSummary(val groups: Int = 0, val subscriptions: Int = 0, val nodes: Int = 0, val chains: Int = 0, val policies: Int = 0)
@@ -329,11 +341,17 @@ data class BackupParts(
     val replace: Boolean = false,
 )
 
-/** A stall as lists and cards show it (nextbox/internal/stall). */
+/**
+ * A stall as lists and cards show it (nextbox/internal/stall). [end] 0: it is going on now (the
+ * record is kept from the moment the stall is declared). [endedBy]: what ended it when that was not
+ * the connection coming back (another node, another network, the app going away: [interrupted]).
+ * [noReport]: not worth sending to us whatever the verdict says.
+ */
 @Serializable
 data class StallBrief(
     val id: String = "", val start: Long = 0, val end: Long = 0, val seconds: Int = 0, val dur: String = "",
     val verdict: String = "", val label: String = "", val text: String = "",
+    val endedBy: String = "", val noReport: Boolean = false, val interrupted: Boolean = false,
 )
 
 @Serializable
@@ -349,7 +367,11 @@ data class StallCheck(val kind: String = "", val ok: Boolean = false, val ms: In
 data class StallNote(val at: Long = 0, val text: String = "")
 
 @Serializable
-data class StallInfo(val mode: String = "", val route: String = "", val nodeType: String = "", val nodeName: String = "", val network: String = "")
+data class StallInfo(
+    val mode: String = "", val route: String = "", val nodeType: String = "", val nodeName: String = "", val network: String = "",
+    /** The node reaches its server over UDP only. */
+    val udp: Boolean = false,
+)
 
 /** One stall in full. */
 @Serializable
@@ -358,6 +380,7 @@ data class StallRecord(
     val verdict: String = "", val label: String = "", val text: String = "", val info: StallInfo = StallInfo(),
     val pending: Int = 0, val probes: List<StallMark>? = null, val checks: List<StallCheck>? = null,
     val notes: List<StallNote>? = null, val logs: List<String>? = null, val snapshot: Boolean = false, val endedBy: String = "",
+    val noReport: Boolean = false, val interrupted: Boolean = false,
 )
 
 @Serializable
@@ -368,9 +391,13 @@ data class Settings(
     val keepDuplicates: Boolean = false,
     /** The notice about policy groups of the same name (left by backups restored several times) was shown and answered. */
     val dupPoliciesAsked: Boolean = false,
-    /** The stall monitor is on unless set; stallQuiet: records without a card on the home page. */
+    /**
+     * The stall monitor is on unless set; stallQuiet: no card on the home page; stallNoRecover: it
+     * only records, and drops no connection that went dead (自动恢复 off).
+     */
     val stallMonitorOff: Boolean = false,
     val stallQuiet: Boolean = false,
+    val stallNoRecover: Boolean = false,
     val theme: String = "auto",
     val accentColor: String = "#F472B6",
     /** "duo": two theme colours, accentColor and accentColor2; "" one */
@@ -586,4 +613,11 @@ fun protocolName(type: String): String = when (type) {
 
 /** How the last update went for one link of a subscription: how many nodes it listed, or why it could not be read. */
 @Serializable
-data class LinkState(val nodes: Int = 0, val error: String = "")
+data class LinkState(val nodes: Int = 0, val error: String = "", val partial: PartialRead? = null)
+
+/**
+ * An update read only part of a subscription (store.PartialRead): its configuration names further
+ * sources of nodes, and [failed] of those [sources] could not be downloaded.
+ */
+@Serializable
+data class PartialRead(val sources: Int = 0, val failed: Int = 0)

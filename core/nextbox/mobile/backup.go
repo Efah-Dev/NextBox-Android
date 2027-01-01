@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 
+	"nextbox/internal/config"
 	"nextbox/internal/i18n"
 	"nextbox/internal/store"
 	"nextbox/internal/vault"
@@ -51,7 +52,7 @@ var appearanceSettings = []string{
 // Other settings that mean the same on every platform (as in the desktop app).
 var portableSettings = []string{
 	"remoteDns", "remoteDnsBackup", "directDns", "dnsOverrides", "fakeOverSubDns", "enableIpv6", "sniff",
-	"stallMonitorOff", "stallQuiet",
+	"stallMonitorOff", "stallQuiet", "stallNoRecover",
 	"testUrl", "testTimeout", "testConcurrency", "testMode",
 	"subUserAgent", "subUpdateByProxy", "subAutoUpdate", "subUpdateHours", "keepDuplicates",
 	"countrySource", "autoCheckUpdate", "updateMode", "sortAfterTest",
@@ -275,26 +276,12 @@ func ImportBackup(content, options string) (string, error) {
 	if encrypted && o.Password == "" {
 		return "", errors.New(i18n.T("请输入备份密码"))
 	}
-	var done []string // the parts taken besides the node list
-	nodes := ""       // what happened to the node list
-	var res importResult
-	var ids store.IDMap
-	imported := false
-	if o.Nodes && len(doc.Profiles) > 0 {
-		m, err := s.ImportData(doc.Profiles, o.Replace)
-		if err != nil {
-			return "", fmt.Errorf(i18n.T("导入节点失败: %w"), err)
-		}
-		ids, imported = m, true
-		sum, _ := store.SummarizeData(doc.Profiles)
-		nodes = ids.Stats.Told(sum.Nodes + sum.Chains)
-	}
-	if len(doc.Settings) > 0 {
+	if (o.Rules || o.Appearance || o.Settings) && len(doc.Settings) > 0 {
 		// only the parts the backup has: a backup of the other settings must
 		// not clear the rules here (nor turn ad blocking off)
 		var in map[string]json.RawMessage
 		if json.Unmarshal(doc.Settings, &in) != nil {
-			return "", errors.New(i18n.T("备份里的设置已损坏"))
+			return "", unchanged(errors.New(i18n.T("备份里的设置已损坏")))
 		}
 		has := map[string]bool{}
 		for k := range in {
@@ -304,12 +291,63 @@ func ImportBackup(content, options string) (string, error) {
 		o.Appearance = o.Appearance && has["appearance"]
 		o.Settings = o.Settings && has["settings"]
 	}
-	if (o.Rules || o.Appearance || o.Settings) && len(doc.Settings) > 0 {
-		keys := importKeys(doc, o)
-		next, err := mergeSettings(s.Settings(), doc.Settings, keys, o.Rules)
-		if err != nil {
-			return "", err
+	takeNodes := o.Nodes && len(doc.Profiles) > 0
+	takeSettings := (o.Rules || o.Appearance || o.Settings) && len(doc.Settings) > 0
+	if !takeNodes && !takeSettings {
+		return "", errors.New(i18n.T("备份里没有选中的内容"))
+	}
+	// Everything that can be wrong with the backup is found before anything
+	// of it is taken (3.1.1). Before, the node list went in first: a backup
+	// whose settings could not be read answered "the settings are damaged"
+	// with the list already replaced by the backup's, and the rules here
+	// pointing at nodes that were gone.
+	var sum store.DataSummary
+	if takeNodes {
+		if sum, err = store.SummarizeData(doc.Profiles); err != nil {
+			return "", unchanged(errors.New(i18n.T("备份里的节点数据已损坏")))
 		}
+	}
+	var keys []string
+	var next store.Settings
+	if takeSettings {
+		cur := s.Settings()
+		keys = importKeys(doc, o)
+		if next, err = mergeSettings(cur, doc.Settings, keys, o.Rules); err != nil {
+			return "", unchanged(err)
+		}
+		if next.RemoteDNSBackup != cur.RemoteDNSBackup {
+			if err := config.CheckBackupDNS(next.RemoteDNSBackup); err != nil {
+				return "", unchanged(err)
+			}
+		}
+	}
+	// And what is here is kept until all of it is in: a step that fails
+	// after the first (a file that cannot be written) puts it back.
+	snap, err := s.Snapshot()
+	if err != nil {
+		return "", unchanged(err)
+	}
+	undo := func(err error) (string, error) {
+		if rerr := s.Restore(snap); rerr != nil {
+			// (then "nothing changed" would not be true)
+			return "", fmt.Errorf("%w (%v)", err, rerr)
+		}
+		return "", unchanged(err)
+	}
+	var done []string // the parts taken besides the node list
+	nodes := ""       // what happened to the node list
+	var res importResult
+	var ids store.IDMap
+	imported := false
+	if takeNodes {
+		m, err := s.ImportData(doc.Profiles, o.Replace)
+		if err != nil {
+			return undo(fmt.Errorf(i18n.T("导入节点失败: %w"), err))
+		}
+		ids, imported = m, true
+		nodes = ids.Stats.Told(sum.Nodes + sum.Chains)
+	}
+	if takeSettings {
 		if o.Rules && doc.Platform == backupPlatform && doc.Route < routeOrdered {
 			next = migrateRules(next, legacyDirectOnly(doc.Android))
 		}
@@ -332,7 +370,7 @@ func ImportBackup(content, options string) (string, error) {
 		}
 		next.TunEnabled = true // the phone always runs as a VPN (3.0), whatever a backup of 2.x says
 		if err := s.SaveSettings(next); err != nil {
-			return "", err
+			return undo(err)
 		}
 		if o.Rules {
 			done = append(done, i18n.T("分流规则"))
@@ -343,7 +381,8 @@ func ImportBackup(content, options string) (string, error) {
 		if o.Settings {
 			done = append(done, i18n.T("设置"))
 		}
-		// the app applies the Android preferences of the chosen parts
+		// the app applies the Android preferences of the chosen parts: only
+		// now that the rest is in
 		if (o.Appearance || o.Settings) && len(doc.Android) > 0 && json.Valid(doc.Android) {
 			res.Android = doc.Android
 		}
@@ -352,16 +391,19 @@ func ImportBackup(content, options string) (string, error) {
 		// policy groups and nodes again when the list under it was replaced
 		if set := s.Settings(); store.RemapImported(&set, ids, ids, false, false, false) {
 			if err := s.SaveSettings(set); err != nil {
-				return "", err
+				return undo(err)
 			}
 		}
-	}
-	if nodes == "" && len(done) == 0 {
-		return "", errors.New(i18n.T("备份里没有选中的内容"))
 	}
 	s.Flush()
 	res.Message = store.ImportMessage(nodes, done, ids.Stats)
 	return marshal(res)
+}
+
+// unchanged is the error of an import that took nothing: it says so, since
+// "failed" alone leaves the user wondering what of the backup is in now.
+func unchanged(err error) error {
+	return fmt.Errorf(i18n.T("没有导入，原来的节点和设置都没有改动: %w"), err)
 }
 
 // legacyTestMode takes the speed test method of a backup made before it was

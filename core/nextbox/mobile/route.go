@@ -167,6 +167,37 @@ type routeMatch struct {
 	// that match IP addresses, as the core does.
 	Resolved string `json:"resolved,omitempty"`
 	Note     string `json:"note,omitempty"`
+	// Unsure are the steps the test went past that also match by something
+	// it cannot judge (unjudged): a real connection may be caught by one of
+	// them first. The app says so under the result, with its own numbers of
+	// the steps (it leaves out the scenes the phone does not show).
+	Unsure []routeUnsure `json:"unsure,omitempty"`
+}
+
+// routeUnsure is a step the rule tester could not judge all of: its place in
+// Settings.Rules, and the kinds of conditions it could not check (rule kinds:
+// "port", "network", "srcip").
+type routeUnsure struct {
+	Rule  int      `json:"rule"`
+	Kinds []string `json:"kinds"`
+}
+
+// unjudged names the kinds of conditions of a step that the rule tester
+// cannot check: it has a name or an address (and the app, when one is
+// picked), not a connection with a port, a protocol and a source behind it.
+// (Rules by program are the desktop's, and the phone's config leaves them
+// out; rules by app are judged here, with the app picked.)
+func unjudged(e config.Entry) []string {
+	var kinds []string
+	for _, k := range []struct {
+		values []string
+		kind   string
+	}{{e.Ports(), "port"}, {e.Networks(), "network"}, {e.SourceIPs(), "srcip"}} {
+		if len(k.values) > 0 {
+			kinds = append(kinds, k.kind)
+		}
+	}
+	return kinds
 }
 
 var hostOnly = regexp.MustCompile(`^[a-z0-9.\-_:\[\]]+$`)
@@ -252,6 +283,9 @@ func TestRoute(ruleSetDir, input, pkg string) (string, error) {
 		}
 		value, hit := entryMatches(ruleSetDir, e, host, isDomain, addrs, pkg)
 		if !hit {
+			if kinds := unjudged(e); len(kinds) > 0 && e.Source == "rule" {
+				res.Unsure = append(res.Unsure, routeUnsure{Rule: e.Index, Kinds: kinds})
+			}
 			continue
 		}
 		res.Target, res.Value = e.Target, value
@@ -379,6 +413,21 @@ var foldedScenes = []foldedScene{
 	{"media", "流媒体", []string{"youtube", "netflix", "disney", "spotify", "hbo", "primevideo", "tiktok"}},
 }
 
+// sites are the sites the scene stands for: all of them, or only those of
+// the services picked in it (store.Scene.Only), as the desktop routes the
+// scene (config.SceneDef.SetsFor).
+func (f foldedScene) sites(only []string) []string {
+	di := slices.IndexFunc(config.SceneDefs, func(d config.SceneDef) bool { return d.ID == f.id })
+	if di < 0 {
+		return f.geosite
+	}
+	var out []string
+	for _, set := range config.SceneDefs[di].SetsFor(only) {
+		out = append(out, strings.TrimPrefix(set, "geosite-"))
+	}
+	return out
+}
+
 func isFolded(id string) bool {
 	return slices.ContainsFunc(foldedScenes, func(f foldedScene) bool { return f.id == id })
 }
@@ -399,30 +448,50 @@ func phoneSettings(set store.Settings) store.Settings {
 // foldScenes turns the AI and streaming scenes that are on into rule sets
 // with the same sites and target, in the scene's place, and turns the scenes
 // off, so that routing stays as it was after they left the route page (also
-// for a backup from Windows). It reports whether anything changed.
+// for a backup from Windows). The schemes that are not in use are folded
+// too: a scene left on in one of them would be hidden, and route nothing,
+// from the moment that scheme is used. It reports whether anything changed.
 func foldScenes(set *store.Settings) bool {
+	changed := foldTable(&set.Rules, &set.Scenes)
+	for i := range set.Schemes {
+		c := set.Schemes[i]
+		if foldTable(&c.Rules, &c.Scenes) {
+			if !changed {
+				set.Schemes = slices.Clone(set.Schemes) // the list may be the store's own
+			}
+			set.Schemes[i], changed = c, true
+		}
+	}
+	return changed
+}
+
+// foldTable is foldScenes for one table of rules and its scenes. What it
+// changes is a copy: the slices it was given may still be the store's.
+func foldTable(rules *[]store.Rule, scenes *[]store.Scene) bool {
 	changed := false
 	for _, f := range foldedScenes {
-		si := slices.IndexFunc(set.Scenes, func(sc store.Scene) bool { return sc.ID == f.id && sc.Enabled })
+		si := slices.IndexFunc(*scenes, func(sc store.Scene) bool { return sc.ID == f.id && sc.Enabled })
 		if si < 0 {
 			continue
 		}
-		target := set.Scenes[si].Target
+		sc := (*scenes)[si]
+		target := sc.Target
 		if target == "" {
 			target = store.TargetProxy
 		}
 		rs := store.Rule{
 			Kind: store.KindSet, Name: i18n.T(f.name), Target: target, Values: []string{},
-			Items: []store.RuleItem{{Kind: "geosite", Values: f.geosite}},
+			Items: []store.RuleItem{{Kind: "geosite", Values: slices.Clone(f.sites(sc.Only))}},
 		}
-		at := slices.IndexFunc(set.Rules, func(r store.Rule) bool {
+		at := slices.IndexFunc(*rules, func(r store.Rule) bool {
 			return r.Kind == store.KindScene && len(r.Values) > 0 && r.Values[0] == f.id
 		})
 		if at < 0 {
-			at = len(set.Rules)
+			at = len(*rules)
 		}
-		set.Rules = slices.Insert(set.Rules, at, rs)
-		set.Scenes[si].Enabled = false
+		*rules = slices.Insert(slices.Clone(*rules), at, rs)
+		*scenes = slices.Clone(*scenes)
+		(*scenes)[si].Enabled = false
 		changed = true
 	}
 	return changed

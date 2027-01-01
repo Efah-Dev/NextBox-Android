@@ -206,9 +206,10 @@ fun GroupSheet(
                             ),
                     ) {
                         GroupRow(
-                            if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, if (g.id in updating) T("正在更新…") else if (g.updateError.isNotEmpty()) T("更新失败：%s", g.updateError) else subtitle(g, counts[g.id]),
+                            if (g.isSubscription) NbIcons.Rss else NbIcons.Folder, g.displayName, if (g.id in updating) T("正在更新…") else if (g.updateError.isNotEmpty()) T("更新失败：%s", g.updateError) else if (g.partial != null) T("只读到一部分，原来的节点先留着") else subtitle(g, counts[g.id]),
                             selected = !showingPolicies && !allSelected && g.id == current, draggable = canDrag, onClick = { onPick(g) },
                             bad = g.updateError.isNotEmpty() && g.id !in updating,
+                            warn = g.partial != null && g.updateError.isEmpty() && g.id !in updating,
                         )
                         NbMenu(menuFor == g.id, { menuFor = null }, offset = DpOffset(24.dp, 0.dp)) {
                             if (g.default) {
@@ -235,7 +236,7 @@ private fun subtitle(g: Group, count: Int?): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-private fun GroupRow(icon: ImageVector, title: String, subtitle: String, selected: Boolean, draggable: Boolean, bad: Boolean = false, onClick: () -> Unit) {
+private fun GroupRow(icon: ImageVector, title: String, subtitle: String, selected: Boolean, draggable: Boolean, bad: Boolean = false, warn: Boolean = false, onClick: () -> Unit) {
     val c = Nb.c
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -250,7 +251,7 @@ private fun GroupRow(icon: ImageVector, title: String, subtitle: String, selecte
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = NbType.bodyBold, color = dev.efah.nextbox.ui.selColor(selected, c.accentInk, c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle.isNotEmpty()) Text(subtitle, style = NbType.small, color = if (bad) c.bad else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) Text(subtitle, style = NbType.small, color = if (bad) c.bad else if (warn) c.mid else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         dev.efah.nextbox.ui.NbPop(selected) { Icon(NbIcons.Check, T("当前分组"), tint = c.accentInk, modifier = Modifier.padding(start = 8.dp).size(18.dp)) }
         if (draggable) Icon(NbIcons.Grip, null, tint = c.muted.copy(alpha = 0.6f), modifier = Modifier.padding(start = 8.dp).size(18.dp))

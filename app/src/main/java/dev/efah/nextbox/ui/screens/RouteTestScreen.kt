@@ -256,7 +256,7 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                     else -> steps.getOrNull(at)?.title.orEmpty()
                 }
                 // what the step is about, when that needs a word
-                val note = listOfNotNull(
+                val note = (listOfNotNull(
                     when {
                         res.step == "final" && s.routeMode == "direct" -> T("现在是全部直连。")
                         res.step == "final" && s.routeMode == "global" -> T("现在是全局代理，规则不生效，走首页选中的节点。")
@@ -264,7 +264,14 @@ fun RouteTestScreen(initialHost: String, initialPkg: String, onClose: () -> Unit
                         else -> null
                     },
                     res.note.ifEmpty { null },
-                ).joinToString("\n")
+                ) + run {
+                    // the steps gone past that a real connection might have left at: numbered as this page numbers them
+                    val lines = res.unsure.mapNotNull { u ->
+                        val i = steps.indexOfFirst { it.index == u.rule }
+                        if (i < 0) null else T("第 %d 步「%s」里有按%s的条件，这里判断不了。实际可能在那一步就命中了", i + 1, steps[i].title, u.kinds.joinToString(" / ") { RuleUi.kindLabel(it) })
+                    }
+                    lines.take(3) + if (lines.size > 3) listOf(T("另有 %d 步也是这样", lines.size - 3)) else emptyList()
+                }).joinToString("\n")
                 val (pillBg, pillFg) = RuleUi.targetColors(exitTarget, c)
                 NbCard(padding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

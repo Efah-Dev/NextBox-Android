@@ -243,7 +243,7 @@ object Repo {
 
     suspend fun editGroup(g: Group, name: String, url: String, userAgent: String = g.userAgent) = call { Nbcore.editGroup(g.id, name, url, userAgent) }
 
-    suspend fun deleteGroup(id: Long) = call { Nbcore.deleteGroup(id) }
+    suspend fun deleteGroup(id: Long) = reloadIfConfigChanges { call { Nbcore.deleteGroup(id) } }
 
     /** A subscription's name, links (one a line), User-Agent and whether updates keep what still works (3.0.6). */
     suspend fun editSubscription(g: Group, name: String, links: String, userAgent: String, keepWorking: Boolean) =
@@ -552,11 +552,13 @@ object Repo {
     }
 
     /**
-     * Runs an update of the node list (a subscription) and, while connected,
-     * reloads the core when the configuration it would now build differs: a
-     * node's address, port or password changed, or the node servers the route
-     * sends direct. Without it the core keeps using the old node until the
-     * user reconnects.
+     * Runs a change of the node list (a subscription's update, a node edited
+     * or deleted) and, while connected, reloads the core when the
+     * configuration it would now build differs: a node's address, port or
+     * password changed, or the node servers the route sends direct. Without
+     * it the core keeps using the old node until the user reconnects: not only
+     * the selected node is in the configuration, the members of policy groups,
+     * front and landing proxies and the hops of chains are too.
      */
     private suspend fun <T> reloadIfConfigChanges(block: suspend () -> T): T {
         val before = if (Box.isRunning) withContext(Dispatchers.IO) { runCatching { configPrint() }.getOrNull() } else null
@@ -597,13 +599,11 @@ object Repo {
         }
     }
 
-    suspend fun saveProfile(p: Profile): Result<Profile> {
-        val r = call { NbJson.decodeFromString<Profile>(Nbcore.saveProfile(NbJson.encodeToString(Profile.serializer(), p))) }
-        if (r.isSuccess && r.getOrNull()?.id == _state.value.selectedId) Box.reloadIfRunning()
-        return r
+    suspend fun saveProfile(p: Profile): Result<Profile> = reloadIfConfigChanges {
+        call { NbJson.decodeFromString<Profile>(Nbcore.saveProfile(NbJson.encodeToString(Profile.serializer(), p))) }
     }
 
-    suspend fun deleteProfiles(ids: Collection<Long>) = call { Nbcore.deleteProfiles(ids.joinToString(",")) }
+    suspend fun deleteProfiles(ids: Collection<Long>) = reloadIfConfigChanges { call { Nbcore.deleteProfiles(ids.joinToString(",")) } }
 
     /** The nodes of all groups that connect the same way as another one, each set with the one kept. */
     suspend fun findDuplicates(): List<DupSet> = withContext(Dispatchers.IO) {
@@ -1118,12 +1118,10 @@ object Repo {
     @kotlinx.serialization.Serializable
     private data class ChainInput(val id: Long, val groupId: Long, val name: String, val chain: List<Long>)
 
-    suspend fun saveChain(id: Long, groupId: Long, name: String, chain: List<Long>): Result<Profile> {
-        val r = call {
+    suspend fun saveChain(id: Long, groupId: Long, name: String, chain: List<Long>): Result<Profile> = reloadIfConfigChanges {
+        call {
             NbJson.decodeFromString<Profile>(Nbcore.saveChain(NbJson.encodeToString(ChainInput.serializer(), ChainInput(id, groupId, name, chain))))
         }
-        if (r.isSuccess && r.getOrThrow().id == _state.value.selectedId) Box.reloadIfRunning()
-        return r
     }
 
     /** Names of the chain proxies that would break if these nodes were deleted. */

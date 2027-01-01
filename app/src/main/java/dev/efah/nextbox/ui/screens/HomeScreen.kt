@@ -130,6 +130,9 @@ private fun RouteSection(onPickApps: () -> Unit) {
     val routeScope by Prefs.routeScope.collectAsState()
     val apps by Prefs.perAppList.collectAsState()
     val appMode by Prefs.perAppMode.collectAsState()
+    // "only the selected apps" with nothing selected proxies no app: say so here
+    val own = androidx.compose.ui.platform.LocalContext.current.packageName
+    val noApps = routeScope == Prefs.SCOPE_APPS && appMode != Prefs.APPS_EXCLUDE && apps.none { it != own }
     // one card, one line per row: the connect button above takes the height left
     NbCard(padding = PaddingValues(0.dp)) {
         Column {
@@ -166,9 +169,10 @@ private fun RouteSection(onPickApps: () -> Unit) {
                     when {
                         routeScope != Prefs.SCOPE_APPS -> T("所有应用")
                         appMode == Prefs.APPS_EXCLUDE -> T("排除 %d 个应用", apps.size)
+                        noApps -> T("还没选应用")
                         else -> T("只代理 %d 个应用", apps.size)
                     },
-                    style = NbType.small, color = c.muted, maxLines = 1,
+                    style = NbType.small, color = if (noApps) c.mid else c.muted, maxLines = 1,
                 )
                 Icon(NbIcons.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 4.dp).size(16.dp))
             }

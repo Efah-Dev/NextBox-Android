@@ -81,5 +81,6 @@ fun speedWhy(reason: String): String = when {
     reason == "connect" -> T("连不上")
     reason == "nodata" -> T("无数据")
     reason == "stalled" -> T("被限速")
+    reason == "cut" -> T("中断")
     else -> T("失败")
 }

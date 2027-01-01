@@ -187,5 +187,6 @@ func ResetThroughNode() bool {
 	stallNow.Lock()
 	p := stallNow.probe
 	stallNow.Unlock()
-	return p != nil && p.Reset(false)
+	// (every node's: after a sleep nobody knows which node's connections died)
+	return p != nil && p.Reset("") == nil
 }

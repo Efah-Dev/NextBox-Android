@@ -15,6 +15,7 @@ func openTemp(t *testing.T) *store.Store {
 	mu.Lock()
 	st = nil
 	mu.Unlock()
+	builtDNSOwner.Store(-1) // no core runs with a config of the test before
 	if err := Open(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

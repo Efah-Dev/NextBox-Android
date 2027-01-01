@@ -209,10 +209,12 @@ private fun CardPage(
                     // an update under way takes the line's place, and gives it back, with a fade
                     // (3.0.6) and so does the reason its last update failed, until one gets through
                     val failed = g?.updateError.orEmpty()
-                    NbSwap(if (busy) "busy" else failed) { what ->
+                    // (3.1.1) and that the last update read only part of it: the button beside it tries again
+                    val part = g?.partial != null
+                    NbSwap(if (busy) "busy" else if (failed.isEmpty() && part) "part" else failed) { what ->
                         Text(
-                            when (what) { "busy" -> T("节点正在更新，请等待……"); "" -> sub; else -> T("更新失败：%s", what) },
-                            style = NbType.small, color = when (what) { "busy" -> c.accentInk; "" -> c.muted; else -> c.bad }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            when (what) { "busy" -> T("节点正在更新，请等待……"); "part" -> T("只读到一部分，原来的节点先留着"); "" -> sub; else -> T("更新失败：%s", what) },
+                            style = NbType.small, color = when (what) { "busy" -> c.accentInk; "part" -> c.mid; "" -> c.muted; else -> c.bad }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

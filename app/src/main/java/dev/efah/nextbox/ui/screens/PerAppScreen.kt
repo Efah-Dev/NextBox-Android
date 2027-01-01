@@ -1,14 +1,19 @@
 package dev.efah.nextbox.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.efah.nextbox.bg.Box
 import dev.efah.nextbox.data.Prefs
@@ -39,6 +44,9 @@ fun PerAppScreen(onClose: () -> Unit) {
         mode == Prefs.APPS_EXCLUDE -> 2
         else -> 1
     }
+    // NextBox itself is always inside the VPN and is no choice of the user's
+    val own = LocalContext.current.packageName
+    val nothing = choice == 1 && selected.none { it != own }
 
     GlassScreen(header = {
         TopBar(T("代理范围"), leading = { BarIcon(NbIcons.Back, T("返回"), onClose) }) {
@@ -53,6 +61,16 @@ fun PerAppScreen(onClose: () -> Unit) {
             topPadding = pad.calculateTopPadding() + 4.dp,
             enabled = choice != 0,
         ) {
+            // an empty list used to mean every app to Android; now it means none
+            item(key = "nothing") {
+                androidx.compose.animation.AnimatedVisibility(nothing, enter = dev.efah.nextbox.ui.Motion.reveal(), exit = dev.efah.nextbox.ui.Motion.conceal()) {
+                    Text(
+                        T("还没有选应用。现在连接，没有任何应用会走代理。"),
+                        style = NbType.small, color = c.text,
+                        modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.mid.copy(alpha = 0.14f)).padding(12.dp),
+                    )
+                }
+            }
             item(key = "mode") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                     Segmented(

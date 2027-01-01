@@ -1484,5 +1484,16 @@
   "本机应用可以填 127.0.0.1:%d": "Apps on this phone can use 127.0.0.1:%d",
   "被限速": "Throttled",
   "节点对一个地址限速时，换另一个": "When a node throttles one address, take the other",
-  "自己填": "Own"
+  "自己填": "Own",
+  "还没选应用": "No apps selected",
+  "还没有选应用。现在连接，没有任何应用会走代理。": "No apps selected yet. If you connect now, no app will use the proxy.",
+  "这类节点的地址写在「对端」里。": "This kind of node keeps its address in its peers.",
+  "这个节点有 %d 个服务器，在 JSON 里修改。": "This node has %d servers. Edit them in JSON.",
+  "只读到一部分，原来的节点先留着": "Read only in part; the old nodes are kept",
+  "只读到一部分": "read only in part",
+  "还在断流": "Still stalled",
+  "断流结束后，首页出现一张卡片": "A card on the home page once a stall is over",
+  "自动恢复": "Recover automatically",
+  "查出只是旧连接断了时，重置当前节点的连接，不动直连": "When only old connections went dead, reset those of the node in use; direct connections are left alone",
+  "中断": "Cut off"
 }

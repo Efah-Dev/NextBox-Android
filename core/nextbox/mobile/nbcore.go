@@ -571,18 +571,28 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result, how []sub
 		}
 		profiles = append(profiles, p)
 	}
-	failed := map[int]bool{}
+	// failed: the links that could not be read; partial: the ones read only
+	// in part (a proxy-provider of theirs did not download). The nodes either
+	// kind had stay, since the update cannot tell which of them are gone.
+	failed, partial := map[int]bool{}, map[int]bool{}
 	var states []store.LinkState
 	for i, h := range how {
-		st := store.LinkState{Nodes: h.Nodes, Usage: h.Usage}
+		st := store.LinkState{Nodes: h.Nodes, Usage: h.Usage, Partial: h.Partial}
 		if h.Err != nil {
 			failed[i] = true
 			st.Error = errtext.Short(h.Err.Error())
+		}
+		if h.Partial != nil {
+			partial[i] = true
 		}
 		states = append(states, st)
 	}
 	if len(how) < 2 {
 		states = nil
+	}
+	// (a subscription that was downloaded before it was added comes without how)
+	if how == nil && res.Partial != nil {
+		partial[0] = true
 	}
 	// copies within one subscription are left out, as on Windows, unless the
 	// user keeps them
@@ -591,7 +601,7 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result, how []sub
 		profiles, gone = store.Dedupe(profiles)
 	}
 	// the nodes keep their order; new ones are added at the end
-	if err := s.ReplaceGroupProfilesExcept(groupID, profiles, true, failed); err != nil {
+	if err := s.ReplaceGroupProfilesPartly(groupID, profiles, true, failed, partial); err != nil {
 		return "", err
 	}
 	g, _ := s.Group(groupID)
@@ -616,12 +626,17 @@ func applySubscription(s *store.Store, groupID int64, res *sub.Result, how []sub
 	if len(failed) > 0 {
 		g.UpdateError = fmt.Sprintf(i18n.T("%d 条链接读取失败"), len(failed))
 	}
+	// read only in part: the row says so until an update reads all of it
+	g.Partial = res.Partial
 	if err := s.UpdateGroup(g); err != nil {
 		return "", err
 	}
 	msg := fmt.Sprintf(i18n.T("“%s”更新完成：%d 个节点"), g.Name, len(profiles))
 	if len(failed) > 0 {
 		msg += "，" + g.UpdateError
+	}
+	if p := g.Partial; p != nil {
+		msg += "，" + fmt.Sprintf(i18n.T("只读到一部分：%d 个来源里有 %d 个没下载到，它原来的节点先留着"), p.Sources, p.Failed)
 	}
 	msg += dedupeNote(g, gone)
 	msg += skipNote(res.Skipped)

@@ -232,6 +232,10 @@ class BoxRunner(
         if (tag != p.tag) return
         val id = p.nodes[outbound] ?: return
         if (id == nodeId) return
+        // the monitor first, before another member is the node in use: what it was looking at
+        // was the other member's (nothing to tell when the status names the member for the
+        // first time after a start or a reload, which told it already)
+        if (nodeId != 0L) runCatching { Nbcore.stallMoved() }
         nodeId = id
         Box._via.value = runCatching { NbJson.decodeFromString<dev.efah.nextbox.data.Profile>(Nbcore.profile(id)).name }.getOrDefault(outbound)
         Box._runningNode.value = id
@@ -291,9 +295,11 @@ class BoxRunner(
                     Repo.tellRuleSetsUnused()
                     Box.ownerLookup = needsOwner(config)
                     Box.coreStartedAt = System.currentTimeMillis()
+                    // the monitor first: what it was looking at ends here, before the core runs
+                    // another config and before another node is the one in use (applyNodeInfo)
+                    runCatching { Nbcore.stallReloaded() }
                     s.startOrReloadService(config, overrideOptions())
                     Nbtest.trackProxy(s)
-                    runCatching { Nbcore.stallReloaded() }
                     // B3: connections opened before keep their old way (chat
                     // apps, downloads): closed, they reconnect under the new rules
                     closeConnections()
@@ -552,10 +558,12 @@ class BoxRunner(
         // apps through the TUN interface. Latency tests are not slowed down
         // by this: nbcore routes every node server direct.
         val list = Prefs.perAppList.value - service.packageName
-        if (Prefs.routeScope.value == Prefs.SCOPE_APPS && list.isNotEmpty()) {
+        if (Prefs.routeScope.value == Prefs.SCOPE_APPS) {
             if (Prefs.perAppMode.value == Prefs.APPS_EXCLUDE) {
-                excludePackage = StringArray(list.toList())
+                if (list.isNotEmpty()) excludePackage = StringArray(list.toList())
             } else {
+                // also with nothing selected: a VPN that names no app takes
+                // every app, the opposite of "only the selected ones"
                 includePackage = StringArray((list + service.packageName).toList())
             }
         }

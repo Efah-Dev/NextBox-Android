@@ -86,6 +86,7 @@ object StallWatch : StallHost {
         return runCatching { NbJson.decodeFromString<Report>(Nbcore.stallReport(id, keepHosts)) }.getOrNull()
     }
 
+    /** Removes the records; the one of a stall that is going on stays (the list keeps that row). */
     fun clear() {
         runCatching { Nbcore.stallClear() }
         _state.value = _state.value.copy(last = null)
@@ -127,9 +128,13 @@ object StallWatch : StallHost {
 
     override fun node(): Long = Box.runningNode.value
 
-    /** A request on the network under the VPN: the core has no part in it. */
+    /**
+     * A request on the network under the VPN: the core has no part in it. Its time in ms; -1 when
+     * it was asked and did not answer; -2 when there is no network to ask on, which is "not
+     * measured" to the monitor and not a network that is down.
+     */
     override fun direct(url: String?, timeoutMs: Int): Int {
-        val net = underlying() ?: return -1
+        val net = underlying() ?: return -2
         val t0 = System.currentTimeMillis()
         return runCatching {
             val c = net.openConnection(URL(url)) as HttpURLConnection

@@ -37,7 +37,7 @@ the same rules route the same way on your phone and your PC, encrypted backups m
 - **Route path**: ad blocking, bypassing mainland China, rules and rule sets in one order; long-press to drag, simple or detailed cards
 - **Try it**: type a URL or pick an app and see the step it stops at, and why; common sites and recent tries are one tap away
 - **Rule sets**: domains, IPs, apps, site categories, IP regions and online rule sets grouped under one target; a target can be direct, the proxy, blocked, a policy group or a single node
-- **Bypass mainland China**: built-in rules, nothing to download; the default *Smart resolve* sends Chinese sites to the nearest CDN and resolves foreign ones through the proxy, out of reach of DNS poisoning
+- **Bypass mainland China**: built-in rules, nothing to download; a new installation resolves names through the proxy (*Remote DNS*), out of reach of DNS poisoning; *Smart resolve*, which sends Chinese sites to the nearest CDN, can be chosen instead
 - **Ad blocking**: built-in rules, or third-party lists such as anti-AD and AdRules, updated daily
 - **Per-app proxy** (*Apps*): all apps, only the chosen ones, or all but the chosen ones; common Chinese apps can be ticked by category
 
@@ -123,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core): sing-box 1.15.0-beta.7 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard`.
+The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core) 1.0.6: sing-box 1.15.0-beta.7 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard, with_openvpn` (the whole line is in `core/build-core.ps1`).
 
 <details>
 <summary>Layout</summary>

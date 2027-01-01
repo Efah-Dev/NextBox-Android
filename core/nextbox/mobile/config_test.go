@@ -5,10 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"nextbox/internal/config"
+	"nextbox/internal/link"
 	"nextbox/internal/ruleset"
 	"nextbox/internal/store"
 )
@@ -168,6 +170,98 @@ func TestDirectNodeServers(t *testing.T) {
 	want := `{"domain":["a.example.com"],"ip_cidr":["1.2.3.4/32","2001:db8::1/128"],"outbound":"direct"}`
 	if string(b) != want {
 		t.Fatalf("rule = %s, want %s", b, want)
+	}
+}
+
+// The direct rules name the nodes' ports too: another service at a node's
+// address follows the user's rules. Addresses with the same ports share a
+// rule; a WireGuard node's server is its peer, an OpenVPN profile's its
+// remotes.
+func TestDirectNodeServersPorts(t *testing.T) {
+	build := func(profiles []store.Profile) string {
+		cfg := map[string]any{"route": map[string]any{"rules": []any{map[string]any{"action": "sniff"}}}}
+		directNodeServers(cfg, profiles)
+		rules := cfg["route"].(map[string]any)["rules"].([]any)
+		b, _ := json.Marshal(rules[:len(rules)-1])
+		return string(b)
+	}
+	nodes := []store.Profile{
+		{Outbound: map[string]any{"type": "vless", "server": "192.0.2.7", "server_port": float64(8443)}},
+		{Outbound: map[string]any{"type": "trojan", "server": "b.example.com", "server_port": 443}},
+		{Outbound: map[string]any{"type": "trojan", "server": "a.example.com", "server_port": 443}},
+		// two nodes at one address
+		{Outbound: map[string]any{"type": "vless", "server": "192.0.2.7", "server_port": 2053}},
+		// port hopping, a range that is none, and a node reached through another
+		{Outbound: map[string]any{"type": "hysteria2", "server": "hop.example.com", "server_port": 443, "server_ports": []any{"20000:30000", "x:y"},
+			link.ViaKey: map[string]any{"type": "socks", "server": "198.51.100.1", "server_port": 1080}}},
+		{Outbound: map[string]any{"type": "mieru", "server": "192.0.2.9", "server_port": 2000, "port_bindings": []any{
+			map[string]any{"port": 2000, "transport": "tcp"}, map[string]any{"port_range": "3000-3100", "transport": "udp"}}}},
+		// no server of their own
+		{Outbound: map[string]any{"type": "wireguard", "peers": []any{map[string]any{"address": "198.51.100.9", "port": 51820}, map[string]any{"address": "2001:db8::9", "port": 51821}}}},
+		{Outbound: map[string]any{"type": "openvpn-client", "servers": []any{map[string]any{"server": "vpn.example.com", "server_port": 1194}}}},
+		// a port that is not known: every port, as before
+		{Outbound: map[string]any{"type": "vless", "server": "any.example.com"}},
+	}
+	want := "[" + strings.Join([]string{
+		`{"domain":["any.example.com"],"outbound":"direct"}`,
+		`{"ip_cidr":["198.51.100.1/32"],"outbound":"direct","port":[1080]}`,
+		`{"domain":["vpn.example.com"],"outbound":"direct","port":[1194]}`,
+		`{"ip_cidr":["192.0.2.9/32"],"outbound":"direct","port":[2000],"port_range":["3000:3100"]}`,
+		`{"domain":["hop.example.com"],"outbound":"direct","port":[443],"port_range":["20000:30000"]}`,
+		`{"ip_cidr":["192.0.2.7/32"],"outbound":"direct","port":[2053,8443]}`,
+		`{"domain":["a.example.com","b.example.com"],"outbound":"direct","port":[443]}`,
+		`{"ip_cidr":["198.51.100.9/32"],"outbound":"direct","port":[51820]}`,
+		`{"ip_cidr":["2001:db8::9/128"],"outbound":"direct","port":[51821]}`,
+	}, ",") + "]"
+	got := build(nodes)
+	if got != want {
+		t.Fatalf("rules =\n%s\nwant\n%s", got, want)
+	}
+	// the store's order changes with every update of a subscription: the rules must not
+	slices.Reverse(nodes)
+	if again := build(nodes); again != got {
+		t.Fatalf("another order of the nodes gave other rules:\n%s", again)
+	}
+}
+
+// The core takes the direct rules with ports and port ranges (checked with a
+// core at hand, NEXTBOX_CORE).
+func TestDirectNodeServersCoreCheck(t *testing.T) {
+	bin := os.Getenv("NEXTBOX_CORE")
+	if bin == "" {
+		t.Skip("NEXTBOX_CORE is not set")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"geosite-cn", "geoip-cn", config.ForeignSites} {
+		if err := ruleset.Install(name, filepath.Join(dir, name+".srs")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	node := &store.Profile{ID: 1, Name: "n", Type: "vless", Outbound: map[string]any{
+		"type": "vless", "server": "node.example.com", "server_port": 443, "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811",
+	}}
+	s := store.DefaultSettings()
+	s.TunEnabled, s.TunFakeIP, s.RouteMode = true, true, "rule"
+	cfg, err := config.Build(config.Input{Settings: s, Node: node, RuleSetDir: dir, SkipMissingRuleSets: true, Probe: newProbe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adaptForAndroid(cfg, s, androidOptions{FakeIP: true})
+	directNodeServers(cfg, []store.Profile{
+		*node,
+		{Outbound: map[string]any{"type": "hysteria2", "server": "hop.example.com", "server_port": 443, "server_ports": []any{"20000:30000"}}},
+		{Outbound: map[string]any{"type": "mieru", "server": "192.0.2.9", "server_port": 2000, "port_bindings": []any{map[string]any{"port_range": "3000-3100", "transport": "udp"}}}},
+		{Outbound: map[string]any{"type": "wireguard", "peers": []any{map[string]any{"address": "2001:db8::9", "port": 51821}}}},
+		{Outbound: map[string]any{"type": "vless", "server": "any.example.com"}},
+	})
+	if n := len(cfg["route"].(map[string]any)["rules"].([]any)); n < 5 {
+		t.Fatalf("%d rules", n)
+	}
+	b, _ := json.MarshalIndent(cfg, "", "  ")
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, b, 0o644)
+	if out, err := exec.Command(bin, "check", "-c", path).CombinedOutput(); err != nil {
+		t.Errorf("the core refuses the configuration: %v\n%s", err, out)
 	}
 }
 

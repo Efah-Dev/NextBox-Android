@@ -119,6 +119,21 @@ private fun JsonObject.with(path: String, value: JsonElement?): JsonObject {
 }
 
 /**
+ * The servers of a node that keeps them in a list and has no "server" of its
+ * own: the peers of a WireGuard node (WARP, a .conf file), the remotes of an
+ * OpenVPN profile that names several.
+ */
+private fun JsonObject.listedServers(): List<JsonObject> {
+    if (text("server").isNotBlank()) return emptyList()
+    val list = when (text("type")) {
+        "wireguard" -> this["peers"]
+        "openvpn-client" -> this["servers"]
+        else -> null
+    }
+    return (list as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+}
+
+/**
  * Edits a node with a form for the common fields of each protocol, or as the
  * raw sing-box outbound JSON (everything the form does not show is kept).
  * id 0 creates a node in the current group.
@@ -151,7 +166,8 @@ fun NodeEditorScreen(id: Long, newType: String = "vless", onClose: () -> Unit) {
         var out = if (mode == 1) parseJson() ?: return else ob
         val type = out.text("type")
         if (type in tlsAlways) out = out.with("tls.enabled", JsonPrimitive(true))
-        if (out.text("server").isBlank()) {
+        // (a node whose servers are a list is checked by nbcore when it is saved)
+        if (out.text("server").isBlank() && out.listedServers().isEmpty()) {
             error = T("请填写服务器地址")
             return
         }
@@ -254,8 +270,35 @@ private fun ColumnScope.Form(name: String, onName: (String) -> Unit, ob: JsonObj
         Choice(T("协议"), type, (types + type).distinct().map { it to protocolName(it) }) { t ->
             if (t != type) set(blank(t).with("server", ob.at("server")).with("server_port", ob.at("server_port")))
         }
-        Field(T("服务器地址"), "server", hint = "example.com")
-        Field(T("端口"), "server_port", number = true)
+        val listed = ob.listedServers()
+        if (listed.isEmpty()) {
+            Field(T("服务器地址"), "server", hint = "example.com")
+            Field(T("端口"), "server_port", number = true)
+        } else {
+            // the first of the list is shown; it can be changed here while it is the only peer
+            val wg = type == "wireguard"
+            val hostKey = if (wg) "address" else "server"
+            val portKey = if (wg) "port" else "server_port"
+            val editable = wg && listed.size == 1 && (ob["peers"] as? JsonArray)?.size == 1
+            fun setPeer(key: String, value: JsonElement?) = set(ob.with("peers", JsonArray(listOf(listed[0].with(key, value)))))
+            NbField(
+                listed[0].text(hostKey),
+                { v -> v.trim().let { setPeer(hostKey, if (it.isEmpty()) null else JsonPrimitive(it)) } },
+                readOnly = !editable, label = { Text(T("服务器地址")) }, singleLine = true,
+                textStyle = TextStyle(fontSize = 15.sp, color = Nb.c.text), modifier = Modifier.fillMaxWidth(),
+            )
+            NbField(
+                listed[0].text(portKey),
+                { v -> v.trim().let { t -> if (t.isEmpty()) setPeer(portKey, null) else t.toIntOrNull()?.let { setPeer(portKey, JsonPrimitive(it)) } } },
+                readOnly = !editable, label = { Text(T("端口")) }, singleLine = true,
+                textStyle = TextStyle(fontSize = 15.sp, color = Nb.c.text),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                if (wg) T("这类节点的地址写在「对端」里。") else T("这个节点有 %d 个服务器，在 JSON 里修改。", listed.size),
+                style = NbType.small, color = Nb.c.muted, modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
     }
 
     // (a type with nothing to fill in here, WireGuard or MASQUE, gets no empty card)
