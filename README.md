@@ -123,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APK
 Linux / macOS 用 `bash core/build-core.sh` 和 `./gradlew assembleRelease`。正式版签名：在仓库根目录放 `keystore.properties`
 （`storeFile`、`storePassword`、`keyAlias`、`keyPassword`），没有时使用调试密钥。
 
-内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core)：以 sing-box 1.15.0-beta.6 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard`。
+内核是 [NextBox-core](https://github.com/Efah-Dev/NextBox-core)：以 sing-box 1.15.0-beta.7 为基础，加上 XHTTP 传输、VLESS 加密、Mieru、Juicity、TrustTunnel 和 WARP over MASQUE。它通过 `core/go.mod` 里的 `replace` 固定在某一次提交上，编译标签为 `with_quic, with_utls, with_naive_outbound, with_wireguard`。
 
 <details>
 <summary>目录结构</summary>

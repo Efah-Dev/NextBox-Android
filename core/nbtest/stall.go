@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -43,6 +44,7 @@ func (stallProbe) Conns() string {
 		Down  int64  `json:"down"`
 		Start int64  `json:"start"`
 		Proxy bool   `json:"proxy"`
+		Probe bool   `json:"probe"`
 		TCP   bool   `json:"tcp"`
 	}
 	list := instance.TrafficManager().Connections()
@@ -53,7 +55,13 @@ func (stallProbe) Conns() string {
 		}
 		out = append(out, conn{
 			ID: c.ID.String(), Up: c.Upload.Load(), Down: c.Download.Load(), Start: c.CreatedAt.UnixMilli(),
-			Proxy: trafficcontrol.IsProxyType(c.OutboundType), TCP: c.Metadata.Network == "tcp",
+			// through the node in use, which is what the probe asks; a
+			// connection the rules send through another node says nothing
+			// about this one
+			Proxy: trafficcontrol.IsProxyType(c.OutboundType) && (c.Outbound == nbcore.StallProxyTag || slices.Contains(c.Chain, nbcore.StallProxyTag)),
+			// (the monitor's own requests come in through the probe's port)
+			Probe: c.Metadata.Inbound == nbcore.StallProbeTag,
+			TCP:   c.Metadata.Network == "tcp",
 		})
 	}
 	b, err := json.Marshal(out)
@@ -110,11 +118,13 @@ func (stallProbe) Node(id int64, testURL string, timeoutMs int32) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*timeout+time.Second)
 	defer cancel()
 	via := &url.URL{Scheme: "http", User: url.UserPassword("n"+strconv.FormatInt(id, 10), secret), Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
-	ms, err := measureRTT(ctx, via, testURL, timeout)
+	// (the first request's time, the connecting and the handshakes included:
+	// what a probe has to get done in its three seconds, see stall.SlowMs)
+	ms, first, err := measure(ctx, via, testURL, timeout)
 	if err != nil {
 		return "!" + err.Error()
 	}
-	return strconv.Itoa(ms)
+	return strconv.Itoa(max(ms, int(first.Milliseconds())))
 }
 
 // Snapshot is what every task of this process is doing: the core runs in it.

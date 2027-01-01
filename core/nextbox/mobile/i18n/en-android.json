@@ -1474,5 +1474,15 @@
   "选一个节点": "Pick one node",
   "节点列表不显示地址": "No addresses in the node list",
   "%d 个方案 · %d 条规则": "%d schemes · %d rules",
-  "%d 个方案，%d 条，会替换现有规则": "%d schemes, %d rules, replacing the current rules"
+  "%d 个方案，%d 条，会替换现有规则": "%d schemes, %d rules, replacing the current rules",
+  "节点列表": "Node list",
+  "局域网可连": "open to the LAN",
+  "仅本机": "this phone only",
+  "未开放": "closed",
+  "要手动填代理地址的应用用这个端口。VPN 模式下默认不开放：开着的端口没有密码，手机上的应用都能用它。": "Apps that are given a proxy address by hand use this port. In VPN mode it is closed by default: an open port has no password, and every app on the phone could use it.",
+  "开放本机端口": "Open the port to this phone",
+  "本机应用可以填 127.0.0.1:%d": "Apps on this phone can use 127.0.0.1:%d",
+  "被限速": "Throttled",
+  "节点对一个地址限速时，换另一个": "When a node throttles one address, take the other",
+  "自己填": "Own"
 }

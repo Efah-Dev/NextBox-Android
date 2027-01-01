@@ -142,7 +142,7 @@ private fun DupRow(p: Profile, badge: String, keep: Boolean, group: String) {
                 color = if (keep) c.text else c.muted, textDecoration = if (keep) null else TextDecoration.LineThrough,
             )
             Text(
-                (if (keep) protocolName(p.type) + " · " else "") + group,
+                (if (keep) protocolName(p) + " · " else "") + group,
                 style = NbType.small.copy(fontSize = 11.5.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

@@ -112,6 +112,29 @@ func TestAndroidLocalPortKept(t *testing.T) {
 	if got := strings.Join(inboundTypes(buildAndroid(t, s, androidOptions{})), ","); got != "mixed,tun" {
 		t.Fatalf("allow-LAN keeps the mixed port, inbounds = %s", got)
 	}
+	// 3.1.1: in VPN mode the port is closed unless it is asked for, and then
+	// open to this phone only (an app that is given 127.0.0.1:7890 by hand
+	// got "connection refused" with 允许局域网连接 off, and nothing said why)
+	listen := func(s store.Settings) string {
+		for _, in := range buildAndroid(t, s, androidOptions{})["inbounds"].([]any) {
+			if m := in.(map[string]any); m["type"] == "mixed" && m["tag"] != config.TagProbe {
+				return m["listen"].(string)
+			}
+		}
+		return ""
+	}
+	s.AllowLAN = false
+	if got := listen(s); got != "" {
+		t.Fatalf("VPN mode with nothing asked for opens the port on %s", got)
+	}
+	s.LocalPort = true
+	if got := listen(s); got != "127.0.0.1" {
+		t.Fatalf("开放本机端口: the port listens on %q, want 127.0.0.1", got)
+	}
+	s.AllowLAN = true
+	if got := listen(s); got == "127.0.0.1" || got == "" {
+		t.Fatalf("允许局域网连接: the port listens on %q", got)
+	}
 }
 
 func TestNoFakeIPWhenDirect(t *testing.T) {

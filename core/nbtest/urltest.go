@@ -176,6 +176,13 @@ func report(h LatencyHandler, id int64, ms int32, msg string) {
 // second: the first one pays for the TCP / TLS / QUIC handshakes, the second
 // shows the round trip a user feels on an open connection (like NekoBox).
 func measureRTT(ctx context.Context, proxy *url.URL, testURL string, timeout time.Duration) (int, error) {
+	ms, _, err := measure(ctx, proxy, testURL, timeout)
+	return ms, err
+}
+
+// measure is measureRTT with the time of the first request (the connecting
+// and the handshakes included).
+func measure(ctx context.Context, proxy *url.URL, testURL string, timeout time.Duration) (int, time.Duration, error) {
 	tr := &http.Transport{
 		Proxy:               http.ProxyURL(proxy),
 		MaxIdleConnsPerHost: 1,
@@ -205,14 +212,14 @@ func measureRTT(ctx context.Context, proxy *url.URL, testURL string, timeout tim
 	// geo.Measure on both systems)
 	start := time.Now()
 	if err := get(); err != nil {
-		return -1, simplify(err)
+		return -1, 0, simplify(err)
 	}
 	first := time.Since(start)
 	start = time.Now()
 	if err := get(); err != nil {
-		return max(1, int(first.Milliseconds())), nil
+		return max(1, int(first.Milliseconds())), first, nil
 	}
-	return max(1, int(time.Since(start).Milliseconds())), nil
+	return max(1, int(time.Since(start).Milliseconds())), first, nil
 }
 
 func simplify(err error) error {

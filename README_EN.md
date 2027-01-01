@@ -123,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File build-apk.ps1 -Release     # APKs
 On Linux / macOS use `bash core/build-core.sh` and `./gradlew assembleRelease`. For release signing put a `keystore.properties`
 (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repository root; without it the debug key is used.
 
-The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core): sing-box 1.15.0-beta.6 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard`.
+The core is [NextBox-core](https://github.com/Efah-Dev/NextBox-core): sing-box 1.15.0-beta.7 with the XHTTP transport, VLESS encryption, Mieru, Juicity, TrustTunnel and WARP over MASQUE added. It is pinned to one commit by the `replace` line in `core/go.mod` and built with the tags `with_quic, with_utls, with_naive_outbound, with_wireguard`.
 
 <details>
 <summary>Layout</summary>

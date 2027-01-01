@@ -80,5 +80,6 @@ fun speedWhy(reason: String): String = when {
     reason.startsWith("http:") -> T("被拒 %s", reason.removePrefix("http:"))
     reason == "connect" -> T("连不上")
     reason == "nodata" -> T("无数据")
+    reason == "stalled" -> T("被限速")
     else -> T("失败")
 }

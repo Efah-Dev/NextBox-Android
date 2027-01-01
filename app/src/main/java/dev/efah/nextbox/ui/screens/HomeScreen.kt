@@ -446,7 +446,7 @@ private fun NodeCard(node: Profile?, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(if (node != null) shownName else T("还没有选择节点"), style = NbType.bodyBold.copy(fontSize = 16.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    node?.let { protocolName(it.type) } ?: T("到「节点」页导入订阅或分享链接"),
+                    node?.let { protocolName(it) } ?: T("到「节点」页导入订阅或分享链接"),
                     style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1,
                 )
             }
@@ -488,7 +488,7 @@ private fun PolicyCard(policy: dev.efah.nextbox.data.PolicyView, member: Profile
                     style = NbType.bodyBold.copy(fontSize = 16.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (member != null) protocolName(member.type) + " · " + T("分组代理")
+                    if (member != null) protocolName(member) + " · " + T("分组代理")
                     else T("分组代理") + " · " + T("%d 个节点", policy.nodes.size),
                     style = NbType.small.copy(fontSize = 13.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

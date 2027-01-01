@@ -79,6 +79,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.efah.nextbox.data.Group
+import dev.efah.nextbox.data.isAmnezia
 import dev.efah.nextbox.data.Profile
 import dev.efah.nextbox.data.protocolName
 import dev.efah.nextbox.data.Prefs
@@ -1372,13 +1373,22 @@ internal fun GroupMenuItems(g: Group, close: () -> Unit, onAction: (String) -> U
 internal fun serverOf(p: Profile): String {
     var from: kotlinx.serialization.json.JsonObject = p.outbound
     var host = runCatching { from["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    var portKey = "server_port"
     if (host.isEmpty()) {
         // an OpenVPN node made from a profile with several servers has them in a list: the first one
-        from = runCatching { (p.outbound["servers"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return ""
-        host = runCatching { from["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+        val first = runCatching { (p.outbound["servers"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject }.getOrNull()
+        if (first != null) {
+            from = first
+            host = runCatching { from["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+        } else {
+            // a WireGuard node (AmneziaWG too) has its servers as peers: the first one
+            from = runCatching { (p.outbound["peers"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return ""
+            host = runCatching { from["address"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+            portKey = "port"
+        }
     }
     if (host.isEmpty()) return ""
-    val port = runCatching { from["server_port"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+    val port = runCatching { from[portKey]?.jsonPrimitive?.content }.getOrNull().orEmpty()
     val h = if (':' in host) "[$host]" else host
     return if (port.isEmpty()) h else "$h:$port"
 }
@@ -1513,7 +1523,7 @@ private fun NodeRow(
             Row(Modifier.padding(top = 3.dp).height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 // a tight line height: the default one made the tag, and the row, taller than the text
                 Text(
-                    if (p.info) T("信息") else protocolTag(p.type), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c.muted, maxLines = 1,
+                    if (p.info) T("信息") else if (p.isAmnezia) "AWG" else protocolTag(p.type), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = c.muted, maxLines = 1,
                     style = androidx.compose.ui.text.TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
                     modifier = Modifier.border(1.dp, c.muted.copy(alpha = 0.45f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
@@ -1738,7 +1748,7 @@ private fun nodeQrDetails(p: Profile): List<Pair<String, String>> {
     val host = runCatching { p.outbound["server"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
     val port = runCatching { p.outbound["server_port"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
     return listOfNotNull(
-        T("协议") to protocolName(p.type),
+        T("协议") to protocolName(p),
         if (p.region.isNotEmpty()) T("地区") to (dev.efah.nextbox.ui.flagOf(p.region) + " " + Places.name(p.region)) else null,
         if (host.isNotEmpty()) T("地址") to maskHost(host) else null,
         if (port.isNotEmpty()) T("端口") to port else null,

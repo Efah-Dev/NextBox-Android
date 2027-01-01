@@ -136,7 +136,7 @@ fun ChainEditorScreen(id: Long, exit: Long = 0, onClose: () -> Unit) {
                                     style = NbType.small.copy(fontSize = 11.sp), color = c.muted,
                                 )
                                 dev.efah.nextbox.ui.FlagText(p?.label ?: T("节点已不存在"), style = NbType.body, color = if (p == null) c.bad else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (p != null) Text(protocolName(p.type), style = NbType.small, color = c.muted)
+                                if (p != null) Text(protocolName(p), style = NbType.small, color = c.muted)
                             }
                             IconButton(onClick = { hops = hops.filterIndexed { j, _ -> j != i } }) {
                                 Icon(NbIcons.Close, T("移除"), tint = c.muted, modifier = Modifier.size(16.dp))

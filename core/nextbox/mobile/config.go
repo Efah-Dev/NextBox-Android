@@ -284,9 +284,12 @@ func adaptForAndroid(cfg map[string]any, s store.Settings, opt androidOptions) {
 		kept := inbounds[:0]
 		for _, in := range inbounds {
 			m, ok := in.(map[string]any)
-			if ok && m["type"] == "mixed" && m["tag"] != config.TagProbe && s.TunEnabled && !s.AllowLAN {
-				// In VPN mode nothing needs the local proxy port, and an open,
-				// unauthenticated port lets any app on the phone use or detect it.
+			if ok && m["type"] == "mixed" && m["tag"] != config.TagProbe && s.TunEnabled && !s.AllowLAN && !s.LocalPort {
+				// In VPN mode most apps need no proxy port, and an open,
+				// unauthenticated port lets any app on the phone use or detect
+				// it: it is opened when asked for (设置 → 高级 → 开放本机端口, for
+				// apps that are given a proxy address by hand; 3.1.1), or for
+				// other devices (允许局域网连接).
 				continue
 			}
 			kept = append(kept, in)

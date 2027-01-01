@@ -381,6 +381,8 @@ data class Settings(
     val language: String = "zh-CN",
     val mixedPort: Int = 2080,
     val allowLan: Boolean = false,
+    /** The mixed port is open to the apps of this phone in VPN mode too (3.1.1). */
+    val localPort: Boolean = false,
     val tunEnabled: Boolean = true,
     /** The daily backup on the phone is off (2.5.0; on by default). */
     val noLocalBackup: Boolean = false,
@@ -551,6 +553,13 @@ data class UsageReport(
     val days: List<DayUsage> = emptyList(),
     val nodes: List<NodeUsage> = emptyList(),
 )
+
+/** Whether a node is an AmneziaWG one: a WireGuard node with `amnezia` settings (3.1.1). */
+val Profile.isAmnezia: Boolean
+    get() = type == "wireguard" && (outbound["amnezia"] as? JsonObject)?.isNotEmpty() == true
+
+/** What a node's protocol is called. */
+fun protocolName(p: Profile): String = if (p.isAmnezia) "AmneziaWG" else protocolName(p.type)
 
 /** Display name of a sing-box outbound type. */
 fun protocolName(type: String): String = when (type) {

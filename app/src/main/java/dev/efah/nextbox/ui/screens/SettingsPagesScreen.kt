@@ -224,8 +224,6 @@ private fun ColumnScope.TestPage() {
         SetLine()
         // 3.0.5: the marks on nodes whose own parameters make them risky (Risk.kt)
         SetSwitch(T("节点安全提示"), !s.hideRisk, sub = T("标记未加密、跳过证书验证的节点")) { on -> patch(false) { put("hideRisk", !on) } }
-        SetLine()
-        SetSwitch(T("隐藏服务器地址"), s.hideServer, sub = T("节点列表不显示地址")) { on -> patch(false) { put("hideServer", on) } }
     }
     // the download speed test (节点页顶栏的下载按钮), the same settings as NextBox for Windows
     SetGroup(T("下载测速")) {
@@ -233,7 +231,11 @@ private fun ColumnScope.TestPage() {
         SetLine()
         SetNav(T("每个节点最多下载"), "${s.speedTestMb.takeIf { it > 0 } ?: 100} MB", sub = T("下够就换下一个节点，也是每个节点最多消耗的流量")) { edit = "speedMb" }
         SetLine()
-        SetNav(T("测试文件"), s.speedTestUrl.ifEmpty { T("默认") }, sub = T("留空使用 Cloudflare 的测速文件")) { edit = "speedUrl" }
+        // (3.1.1) two files to choose from, each the other's fallback; or an address of one's own
+        SetNav(
+            T("测试文件"), when (s.speedTestUrl) { "" -> "Cloudflare"; SPEED_FILE_2 -> "CacheFly"; else -> s.speedTestUrl },
+            sub = T("节点对一个地址限速时，换另一个"),
+        ) { edit = "speedFile" }
     }
     when (edit) {
         "sort" -> dev.efah.nextbox.ui.ChoiceSheet(
@@ -257,6 +259,15 @@ private fun ColumnScope.TestPage() {
             val n = v.toIntOrNull()
             if (n == null || n !in 1..1024) toast.error(T("请输入 1 到 1024")) else patch(false) { put("speedTestMb", n) }
         }
+        "speedFile" -> dev.efah.nextbox.ui.ChoiceSheet(
+            T("测试文件"),
+            listOf(
+                dev.efah.nextbox.ui.ChoiceOption("", "Cloudflare", T("默认")),
+                dev.efah.nextbox.ui.ChoiceOption(SPEED_FILE_2, "CacheFly", ""),
+                dev.efah.nextbox.ui.ChoiceOption("own", T("自己填"), ""),
+            ),
+            when (s.speedTestUrl) { "", SPEED_FILE_2 -> s.speedTestUrl; else -> "own" }, { edit = null },
+        ) { v -> if (v == "own") edit = "speedUrl" else { edit = null; patch(false) { put("speedTestUrl", v) } } }
         "speedUrl" -> TextDialog(T("测试文件"), s.speedTestUrl, "https://…", { edit = null }) { v ->
             edit = null
             val u = v.trim()
@@ -407,6 +418,9 @@ private fun ColumnScope.NotifyStylePage() {
 // ---------------------------------------------------------------- theme and background
 
 /** 主题与背景: light or dark, the colours, the background picture and the glass — one page (they were two sheets and two rows). */
+/** The second download test file offered (speedtest.Files in the core). */
+private const val SPEED_FILE_2 = "https://cachefly.cachefly.net/100mb.test"
+
 @Composable
 private fun ColumnScope.LookPage() {
     val state by Repo.state.collectAsState()
@@ -422,6 +436,10 @@ private fun ColumnScope.LookPage() {
         }
     }
     BackgroundGroup()
+    // (3.1.1: from 设置 → 测速, where nobody looked for it)
+    SetGroup(T("节点列表")) {
+        SetSwitch(T("隐藏服务器地址"), s.hideServer, sub = T("节点列表不显示地址")) { on -> patch(false) { put("hideServer", on) } }
+    }
 }
 
 // ---------------------------------------------------------------- advanced
@@ -476,10 +494,20 @@ private fun ColumnScope.AdvancedPage(onOpen: (String) -> Unit) {
             info = T("手机休眠，或者熄屏超过 10 分钟后，经过节点的旧连接常常已经失效，应用会一直等到超时。打开后这时重置它们，直连的不动。"),
         ) { on -> patch(false) { put("noResetOnWake", !on) } }
         SetLine()
+        // (3.1.1) who can reach the port is said on its row: in VPN mode nobody, unless one of the two switches below is on
+        val portOpen = !s.tunEnabled || s.localPort || s.allowLan
         SetNav(
-            T("本地代理端口"), s.mixedPort.toString(), sub = T("HTTP + SOCKS5 混合端口"),
-            info = T("开启「允许局域网连接」后，其他设备用这个端口连到这台手机；本机的应用不需要它。"),
+            T("本地代理端口"), s.mixedPort.toString(),
+            sub = "HTTP + SOCKS5 · " + (if (s.allowLan) T("局域网可连") else if (portOpen) T("仅本机") else T("未开放")),
+            info = T("要手动填代理地址的应用用这个端口。VPN 模式下默认不开放：开着的端口没有密码，手机上的应用都能用它。"),
         ) { edit = "mixedPort" }
+        SetLine()
+        SetSwitch(
+            T("开放本机端口"), s.localPort || s.allowLan, sub = T("本机应用可以填 127.0.0.1:%d", s.mixedPort),
+        ) { on ->
+            // (other devices reach the port only while it is open: closing it closes that too)
+            patch(true) { put("localPort", on); if (!on) put("allowLan", false) }
+        }
         SetLine()
         SetSwitch(T("允许局域网连接"), s.allowLan, sub = T("其他设备可以用这台手机的代理端口")) { on -> patch(true) { put("allowLan", on) } }
         SetLine()

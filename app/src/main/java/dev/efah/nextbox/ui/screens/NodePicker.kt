@@ -236,7 +236,7 @@ fun NodePicker(
                         dev.efah.nextbox.ui.FlagText(p.label, style = NbType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             listOfNotNull(
-                                protocolName(p.type),
+                                protocolName(p),
                                 p.region.takeIf { it.isNotEmpty() }?.let { placeName[it] ?: it },
                                 groupName[p.groupId],
                             ).joinToString(" · "),

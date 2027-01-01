@@ -781,6 +781,10 @@ func SaveProfile(js string) (string, error) {
 		return "", errors.New(i18n.T("出站配置缺少 type 字段"))
 	}
 	delete(p.Outbound, "tag")
+	// (AmneziaWG settings the core refuses would keep the whole core from starting)
+	if err := link.CheckWireGuard(p.Outbound); err != nil {
+		return "", err
+	}
 	p.Type = typ
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" {

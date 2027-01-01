@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"nextbox/internal/config"
 	"nextbox/internal/geo"
 	"nextbox/internal/i18n"
 	"nextbox/internal/stall"
@@ -64,6 +65,14 @@ var stallNow struct {
 }
 
 // SetStallProbe is called by package nbtest when it is loaded.
+// StallProxyTag is the tag of the node in use in a running configuration:
+// the connections that count for the monitor go through it.
+const StallProxyTag = config.TagProxy
+
+// StallProbeTag is the tag of the port the monitor's own requests come in
+// through: they are not the user's traffic.
+const StallProbeTag = config.TagProbe
+
 func SetStallProbe(p StallProbe) {
 	stallNow.Lock()
 	stallNow.probe = p
@@ -206,6 +215,7 @@ func (stallEnv) Conns(context.Context) ([]stall.Conn, error) {
 		Down  int64  `json:"down"`
 		Start int64  `json:"start"`
 		Proxy bool   `json:"proxy"`
+		Probe bool   `json:"probe"`
 		TCP   bool   `json:"tcp"`
 	}
 	if err := json.Unmarshal([]byte(js), &list); err != nil {
@@ -213,7 +223,7 @@ func (stallEnv) Conns(context.Context) ([]stall.Conn, error) {
 	}
 	out := make([]stall.Conn, len(list))
 	for i, c := range list {
-		out[i] = stall.Conn{ID: c.ID, Up: c.Up, Down: c.Down, Start: time.UnixMilli(c.Start), Proxy: c.Proxy, TCP: c.TCP}
+		out[i] = stall.Conn{ID: c.ID, Up: c.Up, Down: c.Down, Start: time.UnixMilli(c.Start), Proxy: c.Proxy, Probe: c.Probe, TCP: c.TCP}
 	}
 	return out, nil
 }

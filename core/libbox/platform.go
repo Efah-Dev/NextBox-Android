@@ -149,7 +149,7 @@ func (p *platform) ClearDNSCache()                {}
 func (p *platform) RegisterMyInterface(string)    {}
 func (p *platform) UsePlatformShell() bool        { return false }
 func (p *platform) CheckPlatformShell() error     { return errNotOffered }
-func (p *platform) TailscaleHostname() string     { return "" }
+func (p *platform) DeviceHostname() string        { return "" }
 func (p *platform) UsePlatformBridge() bool       { return false }
 func (p *platform) UsePlatformAutoRedirect() bool { return false }
 

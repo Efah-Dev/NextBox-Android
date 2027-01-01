@@ -74,11 +74,15 @@ import java.util.Locale
 /** The page key of the record [id] (SettingsPageScreen). */
 fun stallPage(id: String) = "stall/$id"
 
+/** A stall's verdict (stall.Ours, stall.Reportable): the program may be at fault; the record is worth sending to us. */
+private fun stallOurs(verdict: String) = verdict == "core" || verdict == "stuck"
+private fun stallReportable(verdict: String) = stallOurs(verdict) || verdict == "tun" || verdict == "unknown"
+
 @Composable
 private fun stallTone(verdict: String): Color {
     val c = Nb.c
     return when (verdict) {
-        "node" -> c.mid
+        "node", "slow", "conn" -> c.mid
         "core", "stuck" -> c.bad
         "dns", "tun" -> c.accentInk
         else -> c.muted
@@ -136,7 +140,7 @@ fun StallHomeCard(onOpen: (String) -> Unit, onNodes: () -> Unit) {
     val now = st.now
     val last = if (now == null) st.last else null
     val it: StallBrief = now ?: last ?: return
-    val ours = it.verdict == "core" || it.verdict == "stuck"
+    val ours = stallOurs(it.verdict)
     val scope = rememberCoroutineScope()
     val toast = LocalToast.current
     val ctx = LocalContext.current
@@ -180,7 +184,8 @@ fun StallHomeCard(onOpen: (String) -> Unit, onNodes: () -> Unit) {
                 NbButton(T("重新连接"), { scope.launch { StallWatch.reconnect() } }, Modifier.weight(1f), BtnKind.Secondary, icon = NbIcons.Refresh)
             } else {
                 NbButton(T("查看"), { onOpen(stallPage(it.id)) }, Modifier.weight(1f), BtnKind.Secondary)
-                NbButton(
+                // (what the node or the network did is not for us: no button asks for it)
+                if (stallReportable(it.verdict)) NbButton(
                     T("去反馈"), { scope.launch { stallFeedback(ctx, it.id, false, toast) } }, Modifier.weight(1f),
                     if (ours) BtnKind.Primary else BtnKind.Secondary, icon = NbIcons.Bug,
                 )
@@ -298,7 +303,7 @@ fun ColumnScope.StallRecordPage(id: String) {
                 if (r == null) toast.error(T("读取记录失败")) else { copyToClipboard(r.title + "\n\n" + r.body); toast.ok(T("报告已复制")) }
             }
         }, Modifier.weight(1f), BtnKind.Secondary, icon = NbIcons.Copy)
-        NbButton(T("去反馈"), { scope.launch { stallFeedback(ctx, rec.id, keep, toast) } }, Modifier.weight(1f), BtnKind.Primary, icon = NbIcons.Bug)
+        if (stallReportable(rec.verdict)) NbButton(T("去反馈"), { scope.launch { stallFeedback(ctx, rec.id, keep, toast) } }, Modifier.weight(1f), BtnKind.Primary, icon = NbIcons.Bug)
     }
 }
 
