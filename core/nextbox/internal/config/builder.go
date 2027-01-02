@@ -918,7 +918,7 @@ func startMembers(p store.Policy, members []store.Profile) (ordered []store.Prof
 		}
 		start = autotest.Choose(0, lat, speed)
 	case store.PolicyFallback:
-		start = autotest.ChooseFirst(idsOf(members), lat)
+		start = autotest.ChooseFirst(0, idsOf(members), lat)
 	default:
 		start = p.Selected
 	}

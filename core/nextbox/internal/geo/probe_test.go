@@ -50,6 +50,44 @@ func TestMeasureSecondRequestFails(t *testing.T) {
 	}
 }
 
+// NB-68: a test stopped while a node is on its second request measured
+// nothing. The first request's time (704 ms for a node that answers in a
+// few) was returned as its latency, stored and shown. A deadline of the
+// caller's that passes there still leaves the first one's time standing.
+func TestMeasureStoppedOnSecondRequest(t *testing.T) {
+	second := make(chan struct{}, 2)
+	release := make(chan struct{})
+	proxy := proxyServer(t, func(n int64, w http.ResponseWriter, r *http.Request) {
+		if n%2 == 1 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		second <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+	defer close(release)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-second
+		cancel()
+	}()
+	r, err := Measure(ctx, proxy, "http://test.example/generate_204", 5*time.Second)
+	if !errors.Is(err, context.Canceled) || r.MS > 0 {
+		t.Errorf("stopped on the second request: %+v, %v", r, err)
+	}
+
+	ctx, cancel = context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	r, err = Measure(ctx, proxy, "http://test.example/generate_204", 5*time.Second)
+	if err != nil || r.MS < 1 {
+		t.Errorf("the caller's time ran out on the second request: %+v, %v", r, err)
+	}
+}
+
 func TestProbeExitNoTestURL(t *testing.T) {
 	proxy := proxyServer(t, func(n int64, w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusBadGateway)

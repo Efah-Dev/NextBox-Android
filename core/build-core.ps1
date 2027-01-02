@@ -53,9 +53,9 @@ $env:Path = (Join-Path $env:JAVA_HOME "bin") + ";" + $env:Path
 # The core is NextBox-core (github.com/Efah-Dev/NextBox-core, sing-box 1.15 with NextBox's
 # additions), taken through the replace line in go.mod. No with_gvisor: since 1.15 the TUN
 # uses sing-tun's own TCP/IP stack.
-$tags = "with_quic,with_utls,with_naive_outbound,with_wireguard,with_openvpn,badlinkname,tfogo_checklinkname0"
-$version = "1.15.0-beta.7"
-$own = "1.0.6"
+$tags = "with_quic,with_utls,with_naive_outbound,with_wireguard,with_openvpn,badlinkname,tfogo_checklinkname0,grpcnotrace"
+$version = "1.15.0-beta.8"
+$own = "1.0.7"
 $ldflags = "-X github.com/sagernet/sing-box/constant.Version=$version -X github.com/sagernet/sing-box/constant.NextBoxVersion=$own -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0"
 if (-not $DebugBuild) { $ldflags += " -s -w -buildid=" }
 

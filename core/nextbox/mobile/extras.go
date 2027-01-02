@@ -56,29 +56,18 @@ func UnlockServices() (string, error) {
 
 // UnlockCheck asks the streaming and AI services through each node (ids
 // comma separated), three nodes at a time, through a temporary core. It
-// blocks until done or CancelTest; results are saved on the nodes.
-func UnlockCheck(ids string, proxy TestProxy, h UnlockHandler) error {
+// blocks until done or CancelTest; results are saved on the nodes. token: see
+// BeginTest (the check is always the user's own).
+func UnlockCheck(ids string, token int64, proxy TestProxy, h UnlockHandler) error {
 	s, err := current()
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	testMu.Lock()
-	if testCancel != nil {
-		testCancel()
+	ctx, end, ok := BeginTest(token, false)
+	if !ok {
+		return nil
 	}
-	testCancel = cancel
-	testRun++
-	run := testRun
-	testMu.Unlock()
-	defer func() {
-		testMu.Lock()
-		cancel()
-		if testRun == run {
-			testCancel = nil
-		}
-		testMu.Unlock()
-	}()
+	defer end()
 	var nodes []store.Profile
 	// (while a core runs, not the nodes whose server takes one session a login: store.OneSession)
 	for _, n := range testable(store.WithoutInfo(s.ProfilesByIDs(parseIDs(ids)))) {

@@ -35,6 +35,7 @@ import dev.efah.nextbox.nbtest.Nbtest
 import dev.efah.nextbox.ui.T
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -150,7 +151,7 @@ class BoxRunner(
                         return@withLock
                     }
                     is AutoSelect.Outcome.Switched -> Box._notice.value = switchedNotice(r)
-                    AutoSelect.Outcome.Kept -> {}
+                    AutoSelect.Outcome.Kept, AutoSelect.Outcome.Unchecked -> {}
                 }
             }
             DebugLog.trim()
@@ -280,7 +281,10 @@ class BoxRunner(
                 if (++ticks % 6 == 0) runCatching { Nbcore.flush() }
                 if (ticks % 60 == 0) Repo.autoUpdateSubscriptions()
                 if (ticks % 60 == 0) DebugLog.trim()
-                if (ticks % 30 == 0) watchNode()
+                // Beside this loop, not in it: the look may wait a minute for its turn behind a
+                // policy group's test, and the loop must go on meanwhile. One at a time: a look
+                // still waiting or testing, and this one is skipped.
+                if (ticks % 30 == 0 && watchJob?.isActive != true) watchJob = scope.launch { watchNode() }
             }
         }
     }
@@ -335,6 +339,7 @@ class BoxRunner(
         Box._status.value = Status.Stopping
         runCatching { Nbcore.stallConnected(false) }
         statsJob?.cancel()
+        watchJob?.cancel()
         disconnectStatus()
         runCatching { server?.closeService() }
         runCatching { server?.close() }
@@ -371,6 +376,7 @@ class BoxRunner(
     fun destroy() {
         if (Box.runner === this && Box.status.value != Status.Stopped) {
             statsJob?.cancel()
+            watchJob?.cancel()
             disconnectStatus()
             runCatching { Nbcore.stopAutoTest() }
             runCatching { server?.closeService() }
@@ -435,11 +441,12 @@ class BoxRunner(
         networkJob = scope.launch {
             delay(2_000) // let the new network settle (more changes restart the wait)
             // like watchNode, outside the lock: switching the node reloads
-            if (Box.status.value != Status.Started || AutoSelect.selectedWorks()) return@launch
+            // (null: not checked this round, which is neither a miss nor an answer)
+            if (Box.status.value != Status.Started || AutoSelect.selectedWorks() != false) return@launch
             when (val r = AutoSelect.check()) {
                 is AutoSelect.Outcome.Switched -> Box._notice.value = switchedNotice(r)
                 is AutoSelect.Outcome.NoNode -> Box._notice.value = r.message
-                AutoSelect.Outcome.Kept -> {}
+                AutoSelect.Outcome.Kept, AutoSelect.Outcome.Unchecked -> {}
             }
         }
     }
@@ -486,15 +493,19 @@ class BoxRunner(
         wakeJob = scope.launch {
             delay(1_500) // the radio wakes with the screen
             if (Box.status.value != Status.Started) return@launch
-            if (AutoSelect.selectedWorks()) {
-                watchFailures = 0
-                return@launch
+            when (AutoSelect.selectedWorks()) {
+                true -> {
+                    watchFailures = 0
+                    return@launch
+                }
+                null -> return@launch // not checked: the count of misses stays as it is
+                false -> {}
             }
             delay(3_000)
-            if (Box.status.value != Status.Started || AutoSelect.selectedWorks()) return@launch
+            if (Box.status.value != Status.Started || AutoSelect.selectedWorks() != false) return@launch
             Log.i(TAG, "the node does not answer ($why): picking another")
             when (val r = AutoSelect.check()) {
-                AutoSelect.Outcome.Kept -> {}
+                AutoSelect.Outcome.Kept, AutoSelect.Outcome.Unchecked -> {}
                 is AutoSelect.Outcome.Switched -> {
                     watchFailures = 0
                     Box._notice.value = switchedNotice(r)
@@ -504,25 +515,51 @@ class BoxRunner(
         }
     }
 
+    private var watchJob: Job? = null
+
     /**
      * "Also switch while connected": every five minutes with the screen on,
      * test the node in use; after two failures in a row pick another one.
+     *
+     * It runs in a job of its own (watchJob) and can take minutes: waiting
+     * for its turn, then the tests, which cancelling the job does not
+     * interrupt. So what it found only counts while the core it looked at is
+     * still the one that runs: not after the VPN stopped, and not after a
+     * reload (another node picked by hand, settings changed), which starts
+     * another core instance.
      */
     private suspend fun watchNode() {
         if (!Prefs.autoSelect.value || !Prefs.autoSelectWatch.value) return
         if (!service.getSystemService(PowerManager::class.java).isInteractive) return
-        if (AutoSelect.selectedWorks()) {
-            watchFailures = 0
-            return
+        val job = currentCoroutineContext()[Job]
+        val core = Box.coreStartedAt
+        val same = { job?.isActive != false && Box.runner === this && Box.status.value == Status.Started && Box.coreStartedAt == core }
+        if (!same()) return
+        val works = AutoSelect.selectedWorks()
+        if (!same()) return
+        when (works) {
+            true -> {
+                watchFailures = 0
+                return
+            }
+            null -> return // not checked: neither a miss nor a reason to forget the misses before it
+            false -> {}
         }
         if (++watchFailures < 2) return // one miss can be a hiccup
-        when (val r = AutoSelect.check()) {
+        // (it selects nothing once the core is another one; a switch it makes reloads the core
+        // itself, so from here on only the stop is looked at)
+        val r = AutoSelect.check(same)
+        if (job?.isActive == false || Box.runner !== this || Box.status.value != Status.Started) return
+        when (r) {
             AutoSelect.Outcome.Kept -> watchFailures = 0
+            // the miss was real, but nothing could be tried in its place: the next look tries again
+            AutoSelect.Outcome.Unchecked -> watchFailures--
             is AutoSelect.Outcome.Switched -> {
                 watchFailures = 0
                 Box._notice.value = switchedNotice(r)
             }
-            is AutoSelect.Outcome.NoNode -> if (watchFailures == 2) Box._notice.value = r.message
+            // (said about the core that was looked at only)
+            is AutoSelect.Outcome.NoNode -> if (watchFailures == 2 && same()) Box._notice.value = r.message
         }
     }
 

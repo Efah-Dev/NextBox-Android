@@ -18,10 +18,10 @@ func TestProbeResetTellsWhenNothingWasDone(t *testing.T) {
 		}
 	}
 	outbounds := []adapter.Outbound{tagOutbound{tag: "proxy"}, tagOutbound{tag: "tokyo"}}
-	if !hasTag("tokyo", outbounds, nil) {
+	if !hasTag("tokyo", outbounds) {
 		t.Error("the outbound tokyo was not found")
 	}
-	if hasTag("renamed", outbounds, nil) {
+	if hasTag("renamed", outbounds) {
 		t.Error("a tag nothing has was found")
 	}
 }

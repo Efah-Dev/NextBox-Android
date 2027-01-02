@@ -79,10 +79,16 @@ func (g Group) StartLatencyOnly(why Why) bool {
 func (g Group) Picked() bool { return g.Speed || g.Fallback || g.Pinned != 0 }
 
 // ChooseFirst is the first member in order that answered the latency test,
-// 0 when none did: a fallback group.
-func ChooseFirst(order []int64, latency map[int64]int) int64 {
+// 0 when none did: a fallback group. The member in use (current, 0 for none)
+// counts as one that answered when it has no entry in latency: it was not
+// tested (see Choose), which is not a failure. A member before it that did
+// answer is still taken, as the group's order asks.
+func ChooseFirst(current int64, order []int64, latency map[int64]int) int64 {
 	for _, id := range order {
 		if latency[id] > 0 {
+			return id
+		}
+		if _, tested := latency[id]; id == current && !tested {
 			return id
 		}
 	}
@@ -316,6 +322,16 @@ func (c *Clock) Len() int {
 // would make it switch back and forth.
 const Margin = 1.2
 
+// MinSpeed is the least a member must have downloaded at (bytes per second)
+// for a group to move to it. Any answer has a speed: an error page of 18
+// bytes reads as 360 B/s, and a group whose member had just failed its own
+// download moved to the node that sent it. 32 KiB/s is about what the least
+// download the test itself takes for a measurement (256 KiB, speedtest)
+// comes to over its usual ten seconds; nothing slower is a node to pick as
+// the fastest. Below it a member is not moved to for its speed; its download
+// still counts as one that did not fail (see the end of Choose).
+const MinSpeed = 32 << 10
+
 // Candidates are the members whose download speed is tested: the top with
 // the lowest latency (latency in ms, 0 or less = failed), and the current
 // member when it works, so that it can be compared.
@@ -340,18 +356,35 @@ func Candidates(latency map[int64]int, current int64, top int) []int64 {
 }
 
 // Choose is the member a download-speed group uses after a test: the one
-// that downloads fastest, unless the current member works and is within
-// Margin of it. Without speeds (a latency check, or every download failed)
-// a working current member stays and a broken one gives way to the member
-// with the lowest latency. 0 when no member works.
+// that downloads fastest (at MinSpeed or more), unless the current member
+// works and is within Margin of it. Without speeds (a latency check, or
+// every download failed) a working current member stays and a broken one
+// gives way to the member with the lowest latency. 0 when no member works.
+//
+// latency and speed hold the members that were measured in this round, with
+// -1 and 0 for one that failed; a member that was not measured has no entry.
+// A current member that was measured and failed gives way (without an answer
+// at once, with a failed download to a faster one). One that was not
+// measured stays, whatever the others did: it was left out of the test (an
+// OpenVPN node in use cannot be tested while it is connected) or the round
+// ended before its turn (for the download it is tested last), and there is
+// nothing to compare it with. Having no entry counted as having failed, and
+// the group moved off a member that was fine. current is 0 for a group that
+// never picked, or whose pick is no longer a member.
 func Choose(current int64, latency map[int64]int, speed map[int64]int64) int64 {
+	if _, tested := latency[current]; current != 0 && !tested {
+		return current
+	}
+	works := latency[current] > 0
+	if _, measured := speed[current]; works && !measured {
+		return current
+	}
 	var best int64
 	for id, v := range speed {
-		if v > 0 && latency[id] > 0 && (best == 0 || v > speed[best] || (v == speed[best] && id < best)) {
+		if v >= MinSpeed && latency[id] > 0 && (best == 0 || v > speed[best] || (v == speed[best] && id < best)) {
 			best = id
 		}
 	}
-	works := latency[current] > 0
 	if best != 0 {
 		if works && speed[current] > 0 && float64(speed[best]) < float64(speed[current])*Margin {
 			return current
@@ -361,7 +394,17 @@ func Choose(current int64, latency map[int64]int, speed map[int64]int64) int64 {
 	if works {
 		return current
 	}
+	// The lowest latency. No member downloaded at MinSpeed, but when one
+	// downloaded at all, a member whose download failed is not taken in its
+	// place for answering sooner.
+	some := false
+	for id, v := range speed {
+		some = some || (v > 0 && latency[id] > 0)
+	}
 	for id, ms := range latency {
+		if v, measured := speed[id]; some && measured && v <= 0 {
+			continue
+		}
 		if ms > 0 && (best == 0 || ms < latency[best] || (ms == latency[best] && id < best)) {
 			best = id
 		}

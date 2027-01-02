@@ -51,29 +51,19 @@ func SpeedLimits() string {
 }
 
 // SpeedTest downloads through each node in turn (ids comma separated). It
-// blocks until done or CancelTest; results are saved.
-func SpeedTest(ids string, proxy TestProxy, h SpeedHandler) error {
+// blocks until done or stopped (CancelTest, or a newer test of the user's)
+// and says whether it ran to its end: a round that did not is no ground for
+// choosing a node. Results are saved. token and background: see BeginTest.
+func SpeedTest(ids string, token int64, background bool, proxy TestProxy, h SpeedHandler) (bool, error) {
 	s, err := current()
 	if err != nil {
-		return err
+		return false, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	testMu.Lock()
-	if testCancel != nil {
-		testCancel()
+	ctx, end, ok := BeginTest(token, background)
+	if !ok {
+		return false, nil
 	}
-	testCancel = cancel
-	testRun++
-	run := testRun
-	testMu.Unlock()
-	defer func() {
-		testMu.Lock()
-		cancel()
-		if testRun == run {
-			testCancel = nil
-		}
-		testMu.Unlock()
-	}()
+	defer end()
 
 	var usable []store.Profile
 	// (while a core runs, not the nodes whose server takes one session a login: store.OneSession)
@@ -85,7 +75,7 @@ func SpeedTest(ids string, proxy TestProxy, h SpeedHandler) error {
 		usable = append(usable, n)
 	}
 	speedBatches(ctx, s, usable, proxy, h)
-	return s.Flush()
+	return ctx.Err() == nil, s.Flush()
 }
 
 // speedBatches tests the nodes with one core; when the core refuses a node,

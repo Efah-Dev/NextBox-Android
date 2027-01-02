@@ -119,5 +119,5 @@ func ApplyClash(groupID int64, options, proxy string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return sum.String(), nil
+	return sum.Imported(), nil
 }

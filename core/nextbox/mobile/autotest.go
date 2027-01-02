@@ -112,7 +112,7 @@ func ChoosePolicyMember(policy, current int64, latency, speed string) int64 {
 	}
 	autoMu.Unlock()
 	if fallback {
-		return autotest.ChooseFirst(order, intMap[int](latency))
+		return autotest.ChooseFirst(current, order, lat)
 	}
 	return ChooseMember(current, latency, speed)
 }

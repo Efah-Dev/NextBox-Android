@@ -2,6 +2,7 @@ package clash
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,6 +172,75 @@ func TestApply(t *testing.T) {
 	}
 	if len(st.Policies()) != 0 {
 		t.Errorf("policies left: %+v", st.Policies())
+	}
+}
+
+// NB-78: a load-balance group becomes a 延迟最低 group (the core has no
+// group that spreads connections), and the import says so: how many, and
+// which. A subscription without one says nothing about it.
+func TestApplyTellsLoadBalance(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, _ := st.AddGroup(store.Group{Name: "Sub", URL: "https://example.com/sub"})
+	var list []store.Profile
+	for _, n := range []string{"HK 01", "HK 02", "JP 01"} {
+		list = append(list, store.Profile{Name: n, Type: "shadowsocks", Outbound: map[string]any{"type": "shadowsocks"}})
+	}
+	if _, err := st.AddProfiles(g.ID, list); err != nil {
+		t.Fatal(err)
+	}
+	ex, err := Parse(`
+proxies:
+  - {name: HK 01, type: ss, server: hk1.example.com, port: 8388, cipher: aes-128-gcm, password: p}
+  - {name: HK 02, type: ss, server: hk2.example.com, port: 8388, cipher: aes-128-gcm, password: p}
+  - {name: JP 01, type: ss, server: jp1.example.com, port: 8388, cipher: aes-128-gcm, password: p}
+proxy-groups:
+  - {name: Spread, type: load-balance, proxies: [HK 01, HK 02], url: "http://example.com/generate_204", interval: 300, strategy: round-robin}
+  - {name: Auto, type: url-test, proxies: [HK 01, JP 01], interval: 300}
+  - {name: Hash, type: load-balance, proxies: [HK 02, JP 01], strategy: consistent-hashing}
+  - {name: Empty, type: load-balance, proxies: [Nowhere]}
+  - {name: Pick, type: select, proxies: [Spread, Auto]}
+rules:
+  - MATCH,Pick
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := Apply(st, ex, g, store.ClashImport{Groups: true}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// (a group without a node of the subscription is not made, and not counted)
+	if sum.Policies != 4 || !slices.Equal(sum.Balanced, []string{"Spread", "Hash"}) {
+		t.Fatalf("%d groups, load-balance among them: %q", sum.Policies, sum.Balanced)
+	}
+	pols := st.Policies()
+	for _, name := range sum.Balanced {
+		if p := pols[policyAt(pols, name)]; p.Mode != store.PolicyAuto {
+			t.Errorf("%s is kept as %q", name, p.Mode)
+		}
+	}
+	const note = "2 个负载均衡分组代理已按延迟最低导入"
+	if sum.BalanceNote() != note {
+		t.Errorf("the note: %q", sum.BalanceNote())
+	}
+	if got := sum.Imported(); got != sum.String()+"；"+note {
+		t.Errorf("the import says %q", got)
+	}
+	// what an update puts into its own message stays as it was
+	if strings.Contains(sum.String(), "负载均衡") {
+		t.Errorf("the summary of every update repeats it: %q", sum.String())
+	}
+	// the groups not taken over: nothing to say
+	if sum, err := Apply(st, ex, g, store.ClashImport{}, true); err != nil || len(sum.Balanced) != 0 || sum.BalanceNote() != "" || sum.Imported() != sum.String() {
+		t.Errorf("without the groups: %+v %v", sum, err)
+	}
+	// and a subscription without such a group
+	plain, _ := Parse(sample)
+	if sum, err := Apply(st, plain, g, store.ClashImport{Groups: true}, true); err != nil || len(sum.Balanced) != 0 || sum.Imported() != sum.String() {
+		t.Errorf("no load-balance group: %+v %v", sum, err)
 	}
 }
 

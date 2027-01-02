@@ -51,7 +51,11 @@ type RTT struct {
 // on an open connection (the same method NekoBox uses for "URL test").
 //
 // The node works when the first request is answered within timeout. Should
-// only the second one fail, the first one's time stands in for it.
+// only the second one fail, the first one's time stands in for it. Not when
+// it failed because the caller stopped the test (ctx was cancelled): then
+// nothing was measured, and the error is the context's. The first request's
+// time, handshakes and all, was stored as the latency of every node a press
+// of 停止 caught on its second request.
 func MeasureRTT(ctx context.Context, proxy *url.URL, testURL string, timeout time.Duration) (int, error) {
 	r, err := Measure(ctx, proxy, testURL, timeout)
 	return r.MS, err
@@ -101,6 +105,12 @@ func measure(ctx context.Context, proxy *url.URL, testURL string, timeout time.D
 	}
 	start = time.Now()
 	if err := get(); err != nil {
+		// (a deadline of the caller's that passes here is the second request
+		// failing: the stall monitor's checks have one, and a way that
+		// answered the first request works)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return RTT{MS: -1}, ctx.Err()
+		}
 		return RTT{MS: millis(first), First: first}, nil
 	}
 	return RTT{MS: millis(time.Since(start)), First: first}, nil

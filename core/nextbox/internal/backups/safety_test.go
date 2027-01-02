@@ -155,14 +155,16 @@ func TestAtRestFollowsTheKey(t *testing.T) {
 		{"no password", store.EncryptNone, ""},
 		{"a password again", store.EncryptPassword, "secret3"},
 	} {
-		kept := ReadAtRest(s, dir)
-		if err := s.SetEncryption(step.mode, step.password); err != nil {
-			t.Fatal(err)
-		}
-		if err := kept.Write(s); err != nil {
+		if err := rekey(s, dir, step.mode, step.password, nil); err != nil {
 			t.Fatal(err)
 		}
 		check(step.what)
+		if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(left) > 0 {
+			t.Errorf("%s: left beside the files: %v", step.what, left)
+		}
+		if left, _ := filepath.Glob(filepath.Join(Dir(dir), "*.tmp")); len(left) > 0 {
+			t.Errorf("%s: left beside the backups: %v", step.what, left)
+		}
 	}
 	// after a restart with the last password
 	re, err := store.Open(dir)

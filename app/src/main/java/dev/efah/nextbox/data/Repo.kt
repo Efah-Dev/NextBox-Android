@@ -10,6 +10,8 @@ import dev.efah.nextbox.nbtest.Nbtest
 import dev.efah.nextbox.ui.T
 import java.io.File
 import java.util.TimeZone
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,12 +54,22 @@ object Repo {
     /** Nodes whose server name the core could not look up: shown as 解析失败 (saved by nbcore). */
     fun markLookupFailed(ids: List<Long>) {
         val msg = T("解析失败")
-        ids.forEach { id -> updateNode(id) { it.copy(latency = -1, latencyError = msg) } }
+        updateNodes(ids.toSet()) { it.copy(latency = -1, latencyError = msg) }
     }
 
-    private fun updateNode(id: Long, change: (Profile) -> Profile) {
-        _profiles.update { list -> list.map { if (it.id == id) change(it) else it } }
-        _allNodes.update { list -> list.map { if (it.id == id) change(it) else it } }
+    private fun updateNode(id: Long, change: (Profile) -> Profile) = updateNodes(setOf(id), change)
+
+    /**
+     * Changes the nodes [ids] in both lists, each list built once for all of them: the results
+     * of a test come in by the dozen, and a list built anew for every one of them (two lists of
+     * 2000 nodes, 2000 times) kept the page busy. A list that holds none of them stays the one
+     * it is, so a page that shows another group is not drawn again.
+     */
+    private fun updateNodes(ids: Set<Long>, change: (Profile) -> Profile) {
+        if (ids.isEmpty()) return
+        val apply = { list: List<Profile> -> if (list.none { it.id in ids }) list else list.map { if (it.id in ids) change(it) else it } }
+        _profiles.update(apply)
+        _allNodes.update(apply)
     }
 
     /**
@@ -650,102 +662,281 @@ object Repo {
         if (id == 0L) null else runCatching { NbJson.decodeFromString<Profile>(Nbcore.profile(id)) }.getOrNull()
     }
 
-    // ---------------------------------------------------------------- latency
+    // ---------------------------------------------------------------- one test at a time
 
-    // reached over UDP (no TCP handshake to time), or a chain whose first hop is all a TCP test would reach
-    private val urlOnlyTypes = setOf("hysteria2", "hysteria", "tuic", "wireguard", "chain", "juicity", "masque-client", "openvpn-client")
-
-    private fun text(v: kotlinx.serialization.json.JsonElement?): String = (v as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+    private const val LATENCY = 0
+    private const val SPEED = 1
+    private const val UNLOCK = 2
+    private const val QUIET = 3 // a latency test that shows no progress (auto select)
 
     /**
-     * Measured by URL only, as core.URLOnly of NextBox for Windows: also naive over HTTP/3, vmess / vless / trojan
-     * over QUIC, and what NextBox-core adds over UDP (link.OverUDP): Mieru over UDP, TrustTunnel over HTTP/3 and
-     * XHTTP with only "h3" as ALPN.
+     * A test that was asked for: a latency test, a download speed test, an unlock check. One
+     * runs at a time. [token] is its place in the order they were asked for, which the core goes
+     * by (nbcore BeginTest): the calls of one test share it, and a test that was overtaken
+     * before it got to the core does not start there.
      */
-    private fun urlOnly(p: Profile): Boolean =
-        p.type in urlOnlyTypes ||
-            (p.type == "naive" && p.outbound["quic"]?.toString() == "true") ||
-            (p.type == "mieru" && text(p.outbound["transport"]).equals("udp", ignoreCase = true)) ||
-            (p.type == "trusttunnel" && text(p.outbound["upstream_protocol"]) == "http3") ||
-            (text((p.outbound["transport"] as? JsonObject)?.get("type")) == "xhttp" &&
-                ((p.outbound["tls"] as? JsonObject)?.get("alpn") as? kotlinx.serialization.json.JsonArray)?.map { text(it) } == listOf("h3")) ||
-            p.outbound.containsKey("nextbox_via") || // reached through another node (Clash dialer-proxy): a chain
-            ((p.outbound["transport"] as? JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content == "quic"
+    private class TestTask(val token: Long, val kind: Int, val background: Boolean) {
+        /** The user stopped it, or a test of the user's took its place. */
+        @Volatile var stopped = false
+
+        /** Set when it ends: it ran to its end, so its results say something about every node it was given. */
+        @Volatile var complete = false
+        lateinit var job: kotlinx.coroutines.Job
+    }
+
+    private val testTokens = java.util.concurrent.atomic.AtomicLong()
+    private val testLock = Any()
+    private var testTask: TestTask? = null // the test whose progress shows; read and written under testLock
+
+    /** Whether a test runs: of any kind, one that shows no progress (auto select) included. */
+    val testBusy: Boolean get() = synchronized(testLock) { testTask != null }
+
+    /**
+     * Takes the turn for a test and shows its progress ([show]); null when it has to stay out:
+     *  - a test nobody asked for ([background]: auto select, a policy group's own test) never
+     *    takes the place of a test that runs: it waits, or gives up this round;
+     *  - a test of the user's takes the place of a background one; a latency test that of the
+     *    user's own latency test (as before); and a latency or download test that of an unlock
+     *    check, which has no stop button and can take minutes. The user's other tests wait for
+     *    each other (one that was stopped and is only winding up holds nobody up), and the one
+     *    that has to wait says so ([refused]).
+     */
+    private fun claimTest(kind: Int, background: Boolean, show: () -> Unit = {}): TestTask? {
+        synchronized(testLock) {
+            val cur = testTask
+            if (cur != null) {
+                val gives = cur.background || cur.stopped || (kind == LATENCY && cur.kind == LATENCY) ||
+                    (cur.kind == UNLOCK && kind != UNLOCK)
+                if (background || !gives) return null
+                // (the core stops it when the new test gets there; it records nothing for the nodes it leaves)
+                cur.stopped = true
+                clearProgress(cur.kind)
+            }
+            show()
+            return TestTask(testTokens.incrementAndGet(), kind, background).also { testTask = it }
+        }
+    }
+
+    /** A test of the user's that did not get its turn is not dropped without a word. */
+    private fun refused(background: Boolean) {
+        if (!background) _notices.tryEmit(Notice(T("另一项测试还没结束，等它结束再试"), null))
+    }
+
+    /**
+     * While connected, a node is not tested by a core of its own when that core would log in
+     * to a server that takes one session a login (an OpenVPN node, nbcore store.OneSession):
+     * the second session throws the running connection off. That is the node itself, a hop of
+     * its chain, or the front or landing proxy its group gives it ([byId]: the nodes of every
+     * group). Such a node counts as not tested, never as failed. The latency tests (the user's,
+     * a policy group's own) and auto select all go by this.
+     */
+    fun untestable(p: Profile, byId: Map<Long, Profile>): Boolean {
+        if (!Box.isRunning) return false
+        fun oneSession(id: Long) = byId[id]?.type == "openvpn-client"
+        return p.type == "openvpn-client" || oneSession(p.front) || oneSession(p.landing) || p.chain.any(::oneSession)
+    }
+
+    /**
+     * The end of a test. Its progress goes only when it is still the one shown: a test that
+     * another one took the place of used to clear the progress of the new one as it ended.
+     */
+    private fun endTest(t: TestTask) = synchronized(testLock) {
+        if (testTask === t) {
+            testTask = null
+            clearProgress(t.kind)
+        }
+    }
+
+    /** Changes the progress shown, when it is still this test's. */
+    private inline fun TestTask.shown(change: () -> Unit) = synchronized(testLock) { if (testTask === this) change() }
+
+    private fun clearProgress(kind: Int) {
+        when (kind) {
+            LATENCY -> {
+                _testing.value = emptySet()
+                _testTotal.value = 0
+            }
+            SPEED -> _speedRun.value = null
+            UNLOCK -> _unlockRun.value = emptySet()
+        }
+    }
+
+    /** Stops the test that runs. The nodes it had not measured keep what they showed before. */
+    fun cancelTest() {
+        synchronized(testLock) { testTask?.stopped = true }
+        Nbcore.cancelTest()
+    }
+
+    // ---------------------------------------------------------------- latency
 
     /**
      * Tests the given nodes with the configured method (Settings.testMode, or
-     * [mode]); UDP based protocols and chain proxies always use the URL test. Results show up in [profiles] as they arrive.
-     * [sortBy] sorts the current group once the test is done: "latency", or
+     * [mode]); UDP based protocols, chain proxies and nodes behind a front or landing proxy
+     * always use the URL test (the core says which: nbcore URLOnly). Results show up in [profiles] as they arrive.
+     * [sortBy] sorts the group the test was started in once the test is done: "latency", or
      * "default" for the order of the subscription (null keeps the order).
      * [onEach] also gets each result; the job (null when there is nothing to
-     * test) ends with the test (the download-speed groups wait for it).
+     * test, or another test of the user's runs) ends with the test.
      */
     fun testLatency(
         all: List<Long>, sortBy: String? = null, mode: String? = null, among: List<Profile> = emptyList(),
         onEach: ((Long, Int) -> Unit)? = null,
-    ): kotlinx.coroutines.Job? {
+    ): kotlinx.coroutines.Job? = latencyTest(all, sortBy, mode, among, background = false, onEach)?.job
+
+    /**
+     * The latency test (by URL) of a policy group that picks its own member (SpeedPick): shown
+     * on the nodes page like the user's, but it gives way to theirs. id -> ms (-1 failed) of the
+     * nodes it measured; null when the round is nothing to go by: it did not start (another
+     * test runs, nothing to test) or did not run to its end (stopped, or the user's test took
+     * its place).
+     */
+    suspend fun latencyRound(ids: List<Long>): Map<Long, Int>? {
+        val out = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+        val task = latencyTest(ids, null, "url", emptyList(), background = true) { id, ms -> out[id] = ms } ?: return null
+        task.job.join()
+        return out.takeIf { task.complete }
+    }
+
+    private fun latencyTest(
+        all: List<Long>, sortBy: String?, mode: String?, among: List<Profile>, background: Boolean,
+        onEach: ((Long, Int) -> Unit)?,
+    ): TestTask? {
+        // the nodes by id, looked up once (among: nodes of other groups being tested, the node picker's)
+        val known = HashMap<Long, Profile>()
+        _allNodes.value.associateByTo(known) { it.id }
+        among.associateByTo(known) { it.id }
         // information entries of a subscription ("剩余流量…") are not nodes; and while connected an
         // OpenVPN node is not tested by a core of its own: its server takes one session a login,
-        // and the second one would throw the running connection off (3.0.6)
+        // and the second one would throw the running connection off (3.0.6). Nor is a node that
+        // is reached through one (front or landing proxy, a hop of a chain): the test core dials
+        // the whole path. Since a front proxy sends its group to the URL test whatever the
+        // method, that path is taken more often than it was.
         val ids = all.filter { id ->
-            val p = (among + _allNodes.value).firstOrNull { it.id == id }
-            p?.info != true && !(Box.isRunning && p?.type == "openvpn-client")
+            val p = known[id]
+            p == null || (!p.info && !untestable(p, known))
         }
         if (ids.isEmpty()) {
-            if (all.isNotEmpty() && Box.isRunning && all.all { id -> (among + _allNodes.value).firstOrNull { it.id == id }?.type == "openvpn-client" }) {
+            if (!background && all.isNotEmpty() && all.all { id -> known[id]?.let { untestable(it, known) } == true }) {
                 _notices.tryEmit(Notice(T("连接着的时候不能单独测试 OpenVPN 节点，断开后再测"), null))
             }
             return null
         }
-        // among: nodes of other groups being tested (the node picker)
-        val byId = (among + _profiles.value).associateBy { it.id }
         val s = _state.value.settings
         val (urlIds, tcpIds) = if ((mode ?: s.testMode) == "url") {
             ids to emptyList()
         } else {
-            // a node whose address another DNS than the direct one looks up: the TCP test would ask the system's
-            val ownDns = runCatching { Nbcore.ownNodeDNS(ids.joinToString(",")) }.getOrDefault("").split(",").mapNotNull { it.toLongOrNull() }.toSet()
-            ids.partition { id -> id in ownDns || byId[id]?.let(::urlOnly) == true }
+            // which nodes a TCP handshake cannot measure is decided in one place, the core
+            // (nbcore URLOnly), for nodes of any group: reached over UDP or through another node
+            // (a chain, a front or landing proxy of the group), or looked up by another DNS
+            // than the direct one. When it cannot be asked, all are tested by URL.
+            val only = runCatching { Nbcore.urlOnly(ids.joinToString(",")).split(",").mapNotNull { it.toLongOrNull() }.toSet() }.getOrNull()
+            if (only == null) ids to emptyList() else ids.partition { it in only }
         }
-        _testing.value = ids.toSet()
-        _testTotal.value = ids.size
-        cancelled = false
+        // the group the test is for: it is the one sorted afterwards, whichever the page shows by then
+        val groupId = _state.value.currentGroupId
+        val task = claimTest(LATENCY, background) {
+            _testing.value = ids.toSet()
+            _testTotal.value = ids.size
+        }
+        if (task == null) {
+            refused(background)
+            return null
+        }
+        // Results are shown ten times a second, all that came in meanwhile at once: shown one by
+        // one (from sixteen threads), each built both node lists anew.
+        val pending = java.util.concurrent.ConcurrentHashMap<Long, Pair<Int, String>>()
+        fun show() {
+            val batch = HashMap<Long, Pair<Int, String>>()
+            for (id in pending.keys) pending.remove(id)?.let { batch[id] = it }
+            if (batch.isEmpty()) return
+            task.shown { _testing.update { it - batch.keys } }
+            _latencies.update { m -> m + batch.mapValues { it.value.first } }
+            updateNodes(batch.keys) { p -> batch[p.id]?.let { (ms, msg) -> p.copy(latency = ms, latencyError = msg) } ?: p }
+        }
         fun onResult(id: Long, latency: Int, message: String) {
             onEach?.invoke(id, latency)
-            _testing.update { it - id }
-            _latencies.update { it + (id to latency) }
-            updateNode(id) { it.copy(latency = latency, latencyError = message) }
+            pending[id] = latency to message
         }
-        return scope.launch {
-            val jobs = listOf(
-                launch {
-                    if (tcpIds.isNotEmpty()) runCatching {
-                        Nbcore.tcpPing(tcpIds.joinToString(","), object : LatencyHandler {
-                            override fun onStart(id: Long) {}
-                            override fun onResult(id: Long, latency: Int, message: String) = onResult(id, latency, message)
-                        })
-                    }
-                },
-                launch {
-                    if (urlIds.isNotEmpty()) runCatching {
-                        Nbtest.urlTest(urlIds.joinToString(","), s.testUrl, s.testTimeout, s.testConcurrency, object : NbtestHandler {
-                            override fun onStart(id: Long) {}
-                            override fun onResult(id: Long, latency: Int, message: String) = onResult(id, latency, message)
-                        })
-                    }.onFailure { e -> urlIds.forEach { onResult(it, -1, e.message ?: T("测速失败")) } }
-                },
-            )
-            jobs.forEach { it.join() }
-            val stopped = cancelled
-            cancelled = false
-            _testing.value = emptySet()
-            _testTotal.value = 0
-            if (sortBy != null && !stopped) runCatching { Nbcore.sortAfterTest(_state.value.currentGroupId, sortBy) }
+        // what the core throws here is that the results could not be saved (they came all the same)
+        val notSaved = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        task.job = scope.launch {
+            val showing = launch {
+                while (true) {
+                    kotlinx.coroutines.delay(100)
+                    show()
+                }
+            }
+            val tcp = async {
+                tcpIds.isEmpty() || (!task.stopped && runCatching {
+                    Nbcore.tcpPing(tcpIds.joinToString(","), task.token, background, object : LatencyHandler {
+                        override fun onStart(id: Long) {}
+                        override fun onResult(id: Long, latency: Int, message: String) = onResult(id, latency, message)
+                    })
+                }.getOrElse { notSaved.set(it); false })
+            }
+            val url = async {
+                urlIds.isEmpty() || (!task.stopped && runCatching {
+                    Nbtest.urlTest(urlIds.joinToString(","), s.testUrl, s.testTimeout, s.testConcurrency, task.token, background, object : NbtestHandler {
+                        override fun onStart(id: Long) {}
+                        override fun onResult(id: Long, latency: Int, message: String) = onResult(id, latency, message)
+                    })
+                }.getOrElse { notSaved.set(it); false })
+            }
+            val done = tcp.await() and url.await()
+            showing.cancelAndJoin()
+            show()
+            task.complete = done && !task.stopped
+            endTest(task)
+            if (!background) notSaved.get()?.let { _notices.tryEmit(Notice(it.message ?: T("保存失败"), false)) }
+            if (sortBy != null && !task.stopped) runCatching { Nbcore.sortAfterTest(groupId, sortBy) }
             runCatching { refreshNow() }
         }
+        return task
     }
 
-    @Volatile private var cancelled = false
+    /**
+     * The tests nobody asked for take turns among themselves, in the order they came: the round
+     * of a policy group that picks its own member (SpeedPick holds it from its latency test to
+     * its choice) and auto select's test. Without it, of several groups due at the same moment
+     * one was tested and the others dropped their round, every time; and auto select, which
+     * comes a moment after the groups, never got to test the node in use.
+     */
+    val backgroundTurn = kotlinx.coroutines.sync.Mutex()
+
+    /** How long auto select waits for its turn behind a group's round: about as long as one takes. */
+    private const val QUIET_WAIT = 60_000L
+
+    /**
+     * A URL test nobody watches (auto select): it shows no progress and gives way to every
+     * test of the user's. id -> ms (-1 failed); null when the nodes were not tested this round
+     * or not to the end: a test of the user's runs or took its place, it was stopped, or a
+     * policy group's round held the turn for longer than [QUIET_WAIT]. That is no answer, not
+     * a failure of the nodes. Suspends until done (the test itself blocks the thread).
+     */
+    suspend fun urlTestQuietly(ids: List<Long>, url: String, timeoutMs: Int, concurrency: Int): Map<Long, Int>? {
+        // the user's test goes first, for as long as it takes: no waiting for that
+        if (synchronized(testLock) { testTask?.background == false }) return null
+        kotlinx.coroutines.withTimeoutOrNull(QUIET_WAIT) { backgroundTurn.lock() } ?: return null
+        try {
+            val task = claimTest(QUIET, background = true) ?: return null
+            try {
+                val out = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+                val done = runCatching {
+                    Nbtest.urlTest(ids.joinToString(","), url, timeoutMs, concurrency, task.token, true, object : NbtestHandler {
+                        override fun onStart(id: Long) {}
+                        override fun onResult(id: Long, latency: Int, message: String) {
+                            out[id] = latency
+                        }
+                    })
+                }.getOrDefault(true) // (thrown when the results could not be saved: they are there)
+                return out.takeIf { done && !task.stopped }
+            } finally {
+                endTest(task)
+            }
+        } finally {
+            backgroundTurn.unlock()
+        }
+    }
 
     // ---------------------------------------------------------------- download speed
 
@@ -760,30 +951,51 @@ object Repo {
      * in [speedRun]. Goes on in the background whatever page is shown.
      * [onEach] also gets each result; the job (null when nothing starts) ends with the test.
      */
-    fun testSpeed(ids: List<Long>, onEach: ((Long, Long) -> Unit)? = null): kotlinx.coroutines.Job? {
-        if (ids.isEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return null
-        _speedRun.value = SpeedRun(total = ids.size, waiting = ids.toSet())
-        for (id in ids) updateNode(id) { it.copy(speed = 0, speedError = "", speedReason = "", speedAt = 0) }
-        return scope.launch {
-            runCatching {
-                Nbtest.speedTest(ids.joinToString(","), object : SpeedHandler {
+    fun testSpeed(ids: List<Long>, onEach: ((Long, Long) -> Unit)? = null): kotlinx.coroutines.Job? =
+        speedTest(ids, background = false, onEach)?.job
+
+    /**
+     * The download test of a policy group that picks its own member (SpeedPick), as
+     * [latencyRound]: id -> bytes per second (0 failed); null when the round is nothing to
+     * choose a node by: it did not start, did not run to its end, or left one of [ids] out.
+     */
+    suspend fun speedRound(ids: List<Long>): Map<Long, Long>? {
+        val out = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+        val task = speedTest(ids, background = true) { id, v -> out[id] = v } ?: return null
+        task.job.join()
+        return out.takeIf { task.complete && it.keys.containsAll(ids) }
+    }
+
+    private fun speedTest(ids: List<Long>, background: Boolean, onEach: ((Long, Long) -> Unit)?): TestTask? {
+        if (ids.isEmpty()) return null
+        val task = claimTest(SPEED, background) { _speedRun.value = SpeedRun(total = ids.size, waiting = ids.toSet()) }
+        if (task == null) {
+            refused(background)
+            return null
+        }
+        updateNodes(ids.toSet()) { it.copy(speed = 0, speedError = "", speedReason = "", speedAt = 0) }
+        task.job = scope.launch {
+            val done = !task.stopped && runCatching {
+                Nbtest.speedTest(ids.joinToString(","), task.token, background, object : SpeedHandler {
                     override fun onStart(id: Long) {
-                        _speedRun.update { it?.copy(current = id, live = 0, waiting = it.waiting - id) }
+                        task.shown { _speedRun.update { it?.copy(current = id, live = 0, waiting = it.waiting - id) } }
                     }
                     override fun onTick(id: Long, speed: Long) {
-                        _speedRun.update { it?.copy(live = speed) }
+                        task.shown { _speedRun.update { it?.copy(live = speed) } }
                     }
                     override fun onResult(id: Long, speed: Long, message: String, reason: String) {
                         onEach?.invoke(id, speed)
                         val now = System.currentTimeMillis() / 1000
-                        _speedRun.update { it?.copy(done = it.done + 1, current = if (it.current == id) 0 else it.current, live = 0, waiting = it.waiting - id) }
+                        task.shown { _speedRun.update { it?.copy(done = it.done + 1, current = if (it.current == id) 0 else it.current, live = 0, waiting = it.waiting - id) } }
                         updateNode(id) { it.copy(speed = speed, speedError = message, speedReason = reason, speedAt = now) }
                     }
                 })
-            }
-            _speedRun.value = null
+            }.getOrDefault(false)
+            task.complete = done && !task.stopped
+            endTest(task)
             runCatching { refreshNow() }
         }
+        return task
     }
 
     /** B7: a Cloudflare WARP device as a WireGuard node in the "WARP" group (through NextBox while connected). */
@@ -902,21 +1114,22 @@ object Repo {
     /** Asks the streaming and AI services through the nodes (one test at a time); results land on the nodes. */
     fun checkUnlock(ids: List<Long>) {
         val list = ids.filter { id -> _allNodes.value.firstOrNull { it.id == id }?.info != true }
-        if (list.isEmpty() || _unlockRun.value.isNotEmpty() || _speedRun.value != null || _testing.value.isNotEmpty()) return
-        _unlockRun.value = list.toSet()
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                Nbtest.unlockCheck(list.joinToString(","), object : dev.efah.nextbox.nbcore.UnlockHandler {
+        if (list.isEmpty()) return
+        // (not while another test of the user's runs, as before; see claimTest)
+        val task = claimTest(UNLOCK, background = false) { _unlockRun.value = list.toSet() } ?: return refused(false)
+        task.job = scope.launch(Dispatchers.IO) {
+            if (!task.stopped) runCatching {
+                Nbtest.unlockCheck(list.joinToString(","), task.token, object : dev.efah.nextbox.nbcore.UnlockHandler {
                     override fun onStart(id: Long) {}
                     override fun onResult(id: Long, results: String, message: String) {
                         val now = System.currentTimeMillis() / 1000
                         val res = runCatching { NbJson.decodeFromString<List<UnlockResult>>(results) }.getOrNull()
                         if (res != null) updateNode(id) { it.copy(unlock = res, unlockAt = now) }
-                        _unlockRun.update { it - id }
+                        task.shown { _unlockRun.update { it - id } }
                     }
                 })
             }
-            _unlockRun.value = emptySet()
+            endTest(task)
         }
     }
 
@@ -926,12 +1139,6 @@ object Repo {
             if (latency) _latencies.update { m -> m - ids.toSet() }
             runCatching { refreshNow() }
         }
-    }
-
-    fun cancelTest() {
-        cancelled = true
-        Nbcore.cancelTest()
-        Nbtest.cancel()
     }
 
     // ---------------------------------------------------------------- usage & backup

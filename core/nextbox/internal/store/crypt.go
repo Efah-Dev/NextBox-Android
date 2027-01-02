@@ -145,28 +145,109 @@ func (s *Store) Unlock(password string) error {
 // SetEncryption changes how profiles.json is stored and rewrites it.
 // password is needed for EncryptPassword (also to change it).
 func (s *Store) SetEncryption(mode, password string) error {
+	next, err := s.NewSealing(mode, password)
+	if err != nil {
+		return err
+	}
+	return s.UseSealing(next)
+}
+
+// Sealing is a way to keep the node list, with its key: the one in use
+// (SealAtRest, OpenAtRest), or one made for a change that has not happened
+// yet (NewSealing). What is kept like the list (the WebDAV settings, the
+// daily backups) can so be written and read back the new way before the list
+// itself goes over to it (UseSealing); a new password's key exists nowhere
+// else, and what was sealed with the old one could not follow afterwards.
+type Sealing struct {
+	mode string
+	key  *vault.PasswordKey
+}
+
+// NewSealing makes the way SetEncryption(mode, password) would change to,
+// and changes nothing.
+func (s *Store) NewSealing(mode, password string) (*Sealing, error) {
+	if s.Locked() {
+		return nil, errors.New(i18n.T("配置已锁定"))
+	}
+	next := &Sealing{mode: mode}
+	switch mode {
+	case EncryptNone, EncryptWindows:
+	case EncryptPassword:
+		if len([]rune(password)) < 6 {
+			return nil, errors.New(i18n.T("密码至少 6 位"))
+		}
+		key, err := vault.NewPasswordKey(password)
+		if err != nil {
+			return nil, err
+		}
+		next.key = key
+	default:
+		return nil, errors.New(i18n.T("未知的加密方式"))
+	}
+	return next, nil
+}
+
+// Seal keeps plain this way.
+func (k *Sealing) Seal(plain []byte) ([]byte, error) {
+	switch k.mode {
+	case EncryptWindows:
+		return vault.SealWindows(plain)
+	case EncryptPassword:
+		if k.key == nil {
+			return nil, errors.New(i18n.T("配置已锁定"))
+		}
+		return k.key.Seal(plain)
+	}
+	return plain, nil
+}
+
+// Open opens what Seal wrote, or what was never sealed (with this key, for
+// a password; what another password sealed cannot be opened).
+func (k *Sealing) Open(b []byte) ([]byte, error) {
+	env, sealed := vault.Parse(b)
+	if !sealed {
+		return b, nil
+	}
+	if env.KDF == vault.KDFWindows {
+		return vault.OpenWindows(env)
+	}
+	if k.key == nil {
+		return nil, errors.New(i18n.T("配置已锁定"))
+	}
+	plain, err := k.key.Open(env)
+	if errors.Is(err, vault.ErrPassword) {
+		return nil, errors.New(i18n.T("这份备份是用以前的启动密码加密的，无法打开"))
+	}
+	return plain, err
+}
+
+// Wrote reports whether b is as Seal writes it: kept this way, and for a
+// password with this key. (Open takes more: what was never sealed, and what
+// the Windows account sealed, open whatever the way is.)
+func (k *Sealing) Wrote(b []byte) bool {
+	env, sealed := vault.Parse(b)
+	switch k.mode {
+	case EncryptWindows:
+		return sealed && env.KDF == vault.KDFWindows
+	case EncryptPassword:
+		if !sealed || env.KDF == vault.KDFWindows || k.key == nil {
+			return false
+		}
+		_, err := k.key.Open(env)
+		return err == nil
+	}
+	return !sealed
+}
+
+// UseSealing puts the node list on next (of NewSealing) and rewrites it.
+func (s *Store) UseSealing(next *Sealing) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.locked {
 		return errors.New(i18n.T("配置已锁定"))
 	}
 	old, oldKey := s.encryption, s.key
-	switch mode {
-	case EncryptNone, EncryptWindows:
-		s.key = nil
-	case EncryptPassword:
-		if len([]rune(password)) < 6 {
-			return errors.New(i18n.T("密码至少 6 位"))
-		}
-		key, err := vault.NewPasswordKey(password)
-		if err != nil {
-			return err
-		}
-		s.key = key
-	default:
-		return errors.New(i18n.T("未知的加密方式"))
-	}
-	s.encryption = mode
+	s.encryption, s.key = next.mode, next.key
 	// (the list itself does not change here: there is nothing of it to undo)
 	if err := s.writeDataLocked(); err != nil {
 		// the file is still kept the old way, with the old key: so is memory,
@@ -624,39 +705,22 @@ func groupKey(group int64, typ, name string) string {
 // SealAtRest keeps b the way profiles.json is kept (plain, bound to the
 // Windows account, or with the start-up password): the local backups.
 func (s *Store) SealAtRest(plain []byte) ([]byte, error) {
+	return s.sealing().Seal(plain)
+}
+
+// SealedNow reports whether b is kept exactly the way the list is kept now
+// (Sealing.Wrote): what SealAtRest would write.
+func (s *Store) SealedNow(b []byte) bool { return s.sealing().Wrote(b) }
+
+// sealing is the way the list is kept now.
+func (s *Store) sealing() *Sealing {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	switch s.encryption {
-	case EncryptWindows:
-		return vault.SealWindows(plain)
-	case EncryptPassword:
-		if s.key == nil {
-			return nil, errors.New(i18n.T("配置已锁定"))
-		}
-		return s.key.Seal(plain)
-	}
-	return plain, nil
+	return &Sealing{mode: s.encryption, key: s.key}
 }
 
 // OpenAtRest opens what SealAtRest wrote (with the current key, for a
 // password; a backup sealed before the password changed cannot be opened).
 func (s *Store) OpenAtRest(b []byte) ([]byte, error) {
-	env, sealed := vault.Parse(b)
-	if !sealed {
-		return b, nil
-	}
-	if env.KDF == vault.KDFWindows {
-		return vault.OpenWindows(env)
-	}
-	s.mu.RLock()
-	key := s.key
-	s.mu.RUnlock()
-	if key == nil {
-		return nil, errors.New(i18n.T("配置已锁定"))
-	}
-	plain, err := key.Open(env)
-	if errors.Is(err, vault.ErrPassword) {
-		return nil, errors.New(i18n.T("这份备份是用以前的启动密码加密的，无法打开"))
-	}
-	return plain, err
+	return s.sealing().Open(b)
 }

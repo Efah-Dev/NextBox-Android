@@ -463,6 +463,30 @@ type Summary struct {
 	Scheme   string `json:"scheme,omitempty"`
 	Switched bool   `json:"switched,omitempty"`
 	Kept     string `json:"kept,omitempty"`
+	// Balanced are the load-balance groups among Policies, by name. There is
+	// no such group here (the core has none): they were made 延迟最低 groups,
+	// which use one node where Clash spreads the connections over all.
+	Balanced []string `json:"balanced,omitempty"`
+}
+
+// BalanceNote says that load-balance groups were taken over as 延迟最低
+// groups ("" when there were none): the change of kind used to go unsaid.
+func (s Summary) BalanceNote() string {
+	if len(s.Balanced) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(i18n.T("%d 个负载均衡分组代理已按延迟最低导入"), len(s.Balanced))
+}
+
+// Imported is String for the moment the user takes the parts over, with
+// BalanceNote. The updates after that say it in the log only: the same
+// line after every update would be one to stop reading.
+func (s Summary) Imported() string {
+	msg, note := s.String(), s.BalanceNote()
+	if msg != "" && note != "" {
+		return msg + "；" + note
+	}
+	return msg + note
 }
 
 func (s Summary) String() string {
@@ -547,6 +571,9 @@ func Apply(st *store.Store, ex *Extras, g store.Group, opt store.ClashImport, us
 			targets[cg.Name] = store.PolicyTarget(saved.ID)
 			labels[targets[cg.Name]] = cg.Name
 			sum.Policies++
+			if cg.Type == "load-balance" {
+				sum.Balanced = append(sum.Balanced, cg.Name)
+			}
 		}
 	}
 	for _, p := range old {

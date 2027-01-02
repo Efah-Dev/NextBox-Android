@@ -227,7 +227,7 @@ fun PolicyEditorScreen(id: Long, onSaved: ((Policy) -> Unit)? = null, onClose: (
                         )
                     }
                     Text(
-                        T("先测全部节点的延迟，再对延迟最低的 %d 个测下载速度。每次最多用 %d MB 流量（%d 个 × %d MB，大小在「设置 → 测速」里改）。新节点要比正在用的快 20%% 以上才切换。", top, top * perNode, top, perNode),
+                        T("先测全部节点的延迟，再对延迟最低的 %d 个测下载速度。每次最多用 %d MB 流量（%d 个加正在用的节点，每个 %d MB，大小在「设置 → 测速」里改）。新节点要比正在用的快 20%% 以上才切换。", top, (top + 1) * perNode, top, perNode),
                         style = NbType.small, color = c.muted, modifier = Modifier.padding(start = 4.dp),
                     )
                 }

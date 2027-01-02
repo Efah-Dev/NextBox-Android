@@ -108,25 +108,25 @@ func (stallProbe) Reset(tag string) error {
 	if core == nil || manager == nil {
 		return errNoCore
 	}
-	outbounds, endpoints := core.Outbound().Outbounds(), core.Endpoint().Endpoints()
+	// (the endpoints are among the outbounds since sing-box 1.15.0-beta.8)
+	outbounds := core.Outbound().Outbounds()
 	if tag == "" {
-		manager.ResetProxied(context.Background(), outbounds, endpoints)
+		manager.ResetProxied(context.Background(), outbounds)
 		return nil
 	}
 	// (a tag nothing has closes nothing, and that must not pass for a reset:
 	// the node was renamed since the core was started, or is not loaded)
-	if !hasTag(tag, outbounds, endpoints) {
+	if !hasTag(tag, outbounds) {
 		return errors.New("the running core has no outbound " + strconv.Quote(tag))
 	}
-	manager.ResetOutbound(context.Background(), tag, outbounds, endpoints)
+	manager.ResetOutbound(context.Background(), tag, outbounds)
 	return nil
 }
 
 var errNoCore = errors.New("no core to tell")
 
-func hasTag(tag string, outbounds []adapter.Outbound, endpoints []adapter.Endpoint) bool {
-	return slices.ContainsFunc(outbounds, func(o adapter.Outbound) bool { return o.Tag() == tag }) ||
-		slices.ContainsFunc(endpoints, func(e adapter.Endpoint) bool { return e.Tag() == tag })
+func hasTag(tag string, outbounds []adapter.Outbound) bool {
+	return slices.ContainsFunc(outbounds, func(o adapter.Outbound) bool { return o.Tag() == tag })
 }
 
 // Node measures one node through a core of its own, as the nodes page does.

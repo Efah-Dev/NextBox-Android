@@ -30,54 +30,37 @@ import (
 // LatencyHandler receives the progress of a test.
 type LatencyHandler interface {
 	OnStart(id int64)
-	// OnResult reports a node's latency in ms, or -1 with a message.
+	// OnResult reports a node's latency in ms, or -1 with a message. A node
+	// the test was stopped at gets no result: what it had before stays.
 	OnResult(id int64, latency int32, message string)
 }
 
-var (
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	run    int
-)
-
 // URLTest tests the given nodes (comma separated ids) against testURL. It
-// blocks until done or Cancel; results are stored with nbcore.SetLatency.
-func URLTest(ids, testURL string, timeoutMs, concurrency int32, h LatencyHandler) error {
-	ctx, stop := context.WithCancel(context.Background())
-	mu.Lock()
-	if cancel != nil {
-		cancel()
+// blocks until done or stopped (Cancel, or a newer test of the user's) and
+// says whether it ran to its end; results are stored with nbcore.SetLatency.
+//
+// token and background (nbcore.BeginTest): one test runs at a time, and a
+// test nobody asked for (auto select, a policy group's own test) never takes
+// the place of one that runs: it returns false at once, having tested nothing.
+func URLTest(ids, testURL string, timeoutMs, concurrency int32, token int64, background bool, h LatencyHandler) (bool, error) {
+	ctx, end, ok := nbcore.BeginTest(token, background)
+	if !ok {
+		return false, nil
 	}
-	cancel = stop
-	run++
-	mine := run
-	mu.Unlock()
-	defer func() {
-		mu.Lock()
-		stop()
-		if run == mine {
-			cancel = nil
-		}
-		mu.Unlock()
-	}()
+	defer end()
 
 	list := splitIDs(ids)
 	if len(list) == 0 {
-		return nil
+		return true, nil
 	}
 	timeout := time.Duration(max(1000, timeoutMs)) * time.Millisecond
 	testBatches(ctx, list, testURL, timeout, int(max(1, concurrency)), h)
-	return nbcore.Flush()
+	return ctx.Err() == nil, nbcore.Flush()
 }
 
-// Cancel stops a running URLTest.
-func Cancel() {
-	mu.Lock()
-	defer mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-}
+// Cancel stops the test that runs (nbcore.CancelTest: there is one at a time,
+// of whatever kind).
+func Cancel() { nbcore.CancelTest() }
 
 // testBatches runs one instance for all nodes; if it refuses to start
 // because a node config is invalid, the batch is split until the broken nodes
@@ -115,20 +98,30 @@ func testBatch(ctx context.Context, ids []int64, testURL string, timeout time.Du
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	for _, id := range ids {
+		// waiting for a free place ends with the test, and a node whose turn
+		// comes after the test was stopped is not started
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+		}
 		if ctx.Err() != nil {
 			break
 		}
-		sem <- struct{}{}
 		wg.Add(1)
 		go func(id int64) {
 			defer func() { <-sem; wg.Done() }()
 			h.OnStart(id)
 			proxy := &url.URL{Scheme: "http", User: url.UserPassword("n"+strconv.FormatInt(id, 10), secret), Host: addr}
 			ms, err := measureRTT(ctx, proxy, testURL, timeout)
-			if err != nil {
-				report(h, id, -1, err.Error())
-			} else {
+			switch {
+			case err == nil:
 				report(h, id, int32(ms), "")
+			case ctx.Err() != nil:
+				// stopped while it was measured: that is no failure of the
+				// node, and saved as -1 it would count among the dead nodes
+				// (删除失效节点). What the node had before stays.
+			default:
+				report(h, id, -1, err.Error())
 			}
 		}(id)
 	}

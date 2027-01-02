@@ -166,6 +166,7 @@ func TestCandidates(t *testing.T) {
 }
 
 func TestChoose(t *testing.T) {
+	const mb = 1 << 20
 	lat := map[int64]int{1: 50, 2: 60, 3: -1, 4: 90}
 	cases := []struct {
 		name    string
@@ -173,13 +174,38 @@ func TestChoose(t *testing.T) {
 		speed   map[int64]int64
 		want    int64
 	}{
-		{"much faster", 1, map[int64]int64{1: 10, 2: 13}, 2},
-		{"within the margin", 1, map[int64]int64{1: 10, 2: 11}, 1},
-		{"current broken", 3, map[int64]int64{1: 10, 2: 11}, 2},
-		{"current failed its download", 1, map[int64]int64{1: 0, 2: 5}, 2},
+		{"much faster", 1, map[int64]int64{1: 10 * mb, 2: 13 * mb}, 2},
+		{"within the margin", 1, map[int64]int64{1: 10 * mb, 2: 11 * mb}, 1},
+		{"current broken", 3, map[int64]int64{1: 10 * mb, 2: 11 * mb}, 2},
+		{"current failed its download", 1, map[int64]int64{1: 0, 2: 5 * mb}, 2},
 		{"latency check only, current works", 2, nil, 2},
 		{"latency check only, current broken", 3, nil, 1},
-		{"never picked", 0, map[int64]int64{4: 7, 2: 6}, 4},
+		{"never picked", 0, map[int64]int64{4: 7 * mb, 2: 6 * mb}, 4},
+		// NB-70. Next to nothing is not a speed to move to: an answer of 18
+		// bytes reads as 360 B/s, and the group left a member whose download
+		// had failed for one that was not measured at all.
+		{"current failed its download, the other brought next to nothing", 1, map[int64]int64{1: 0, 2: 360}, 1},
+		{"current failed its download, one real sample among the tiny ones", 1, map[int64]int64{1: 0, 2: 360, 4: MinSpeed}, 4},
+		{"never picked, only a tiny sample: the lowest latency", 0, map[int64]int64{4: 1}, 1},
+		{"current broken, only a tiny sample: the lowest latency", 3, map[int64]int64{4: 1}, 1},
+		{"current slow but measured, the other clearly faster", 1, map[int64]int64{1: 500, 2: 5 * mb}, 2},
+		// The member in use was not measured in this round (it is tested last,
+		// and the round ended before its turn): nothing to compare it with, it
+		// stays. Measured and failed (above) still gives way.
+		{"current not measured, another fast", 1, map[int64]int64{2: 50 * mb}, 1},
+		{"current not measured, several measured", 4, map[int64]int64{1: 9 * mb, 2: 50 * mb}, 4},
+		{"current not measured and broken: it gives way", 3, map[int64]int64{2: 5 * mb, 1: 4 * mb}, 2},
+		// No speed reaches MinSpeed, so the lowest latency decides; but not
+		// for a member whose download failed while another one's did not
+		// (3.1.1 took the one that downloaded).
+		{"current broken, every speed under the floor: the one that downloaded", 3, map[int64]int64{1: 0, 2: 20 << 10}, 2},
+		{"current broken, every download failed: the lowest latency", 3, map[int64]int64{1: 0, 2: 0}, 1},
+		{"current broken, one failed, one downloaded a little: the lowest latency of the rest", 3, map[int64]int64{1: 0, 4: 20 << 10}, 2},
+		// The member in use has no latency result: it was left out of the test
+		// (an OpenVPN node cannot be tested while it is connected) or the
+		// round ended before its turn. It is not a member that failed: it stays.
+		{"current without a latency result, latency check", 5, nil, 5},
+		{"current without a latency result, others downloaded", 5, map[int64]int64{1: 9 * mb, 2: 50 * mb}, 5},
 	}
 	for _, c := range cases {
 		if got := Choose(c.current, lat, c.speed); got != c.want {
@@ -194,11 +220,32 @@ func TestChoose(t *testing.T) {
 // A fallback group takes the first member, in their order, that works.
 func TestChooseFirst(t *testing.T) {
 	lat := map[int64]int{1: -1, 2: 300, 3: 50}
-	if got := ChooseFirst([]int64{1, 2, 3}, lat); got != 2 {
+	if got := ChooseFirst(0, []int64{1, 2, 3}, lat); got != 2 {
 		t.Errorf("got %d", got)
 	}
-	if got := ChooseFirst([]int64{1}, lat); got != 0 {
+	if got := ChooseFirst(0, []int64{1}, lat); got != 0 {
 		t.Errorf("none works: %d", got)
+	}
+	// The member in use has no result (left out of the test, or the round
+	// ended before its turn): it is not passed over as one that failed. A
+	// member before it that answered is still the group's first choice.
+	for _, c := range []struct {
+		name    string
+		current int64
+		order   []int64
+		want    int64
+	}{
+		{"in use and first, not tested", 9, []int64{9, 2, 3}, 9},
+		{"in use, not tested, the ones before it failed", 9, []int64{1, 9, 2}, 9},
+		{"in use, not tested, one before it answered", 9, []int64{1, 2, 9}, 2},
+		{"in use, not tested, nothing else answered", 9, []int64{1, 9}, 9},
+		{"in use and failed: it gives way", 1, []int64{1, 2, 3}, 2},
+		{"in use and answered", 3, []int64{1, 3, 2}, 3},
+		{"not tested and not in use: passed over", 2, []int64{9, 2}, 2},
+	} {
+		if got := ChooseFirst(c.current, c.order, lat); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
 	}
 }
 
